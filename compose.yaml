@@ -1,0 +1,15 @@
+services:
+  circle:
+    build: .
+    ports:
+      - "127.0.0.1:${PORT:-8080}:8080"
+    environment:
+      DEMO_MODE: "${DEMO_MODE:-false}"
+      SECURE_COOKIES: "${SECURE_COOKIES:-false}"
+    volumes:
+      - circle-data:/data
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  circle-data:

@@ -1,0 +1,12 @@
+/data/
+/circle-server
+/server
+/web/node_modules/
+/web/dist/
+/web/test-results/
+/web/playwright-report/
+*.tsbuildinfo
+.env
+*.db
+*.db-wal
+*.db-shm
