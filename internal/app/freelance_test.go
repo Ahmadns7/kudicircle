@@ -40,9 +40,9 @@ func newTestServer(t *testing.T) (*Server, *httptest.Server) {
 func signup(t *testing.T, ts *httptest.Server, email, name string) *testClient {
 	t.Helper()
 	c := &testClient{t: t, server: ts}
-	status, body := c.do("POST", "/api/auth/signup", map[string]any{
+	status, body := c.do("POST", "/api/auth/signup", merge(map[string]any{
 		"email": email, "name": name, "password": "password123",
-	}, "")
+	}, captchaPayload(t, ts)), "")
 	if status != 201 {
 		t.Fatalf("signup %s: %d %v", email, status, body)
 	}

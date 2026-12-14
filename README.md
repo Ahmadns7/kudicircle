@@ -6,7 +6,25 @@ SQLite storage, single binary deployment.
 
 ## Implemented features
 
-- Accounts: signup/login/logout, bcrypt passwords, HttpOnly session cookie
+- Accounts: signup (name, chosen username with availability check, email,
+  password + confirm, strength meter, show/hide) and login by email OR
+  username (case/whitespace-insensitive), remember-me (30-day) vs
+  browser-session cookies, bcrypt passwords, hashed session tokens,
+  session list/revoke + sign-out-everywhere, login throttling (CAPTCHA
+  after 3 failures, 15-minute lockout after 10), generic errors that do
+  not reveal whether an account exists
+- Bot protection: self-hosted maths CAPTCHA (server-generated SVG, hashed
+  single-use answers, 5-minute expiry, refresh) on signup, forgot-password
+  and after failed logins, plus a honeypot field and minimum form-fill time
+- Password reset + email verification: expiring single-use tokens stored
+  hashed; no email service is connected yet, so links are written to the
+  server log via `sendAuthEmail` in `internal/app/auth.go` (the plug-in
+  point for SMTP later) and pending resets are listed for admins at
+  `GET /api/admin/password-resets`. Verification is non-blocking.
+  Set `PUBLIC_BASE_URL` for correct links behind a proxy, and
+  `TRUST_PROXY=true` to trust `X-Forwarded-For`/`CF-Connecting-IP` for
+  rate limiting (the cookie `Secure` flag already honours
+  `X-Forwarded-Proto`, e.g. behind the Cloudflare tunnel)
 - Profiles: name, bio, location, status/mood, avatar upload, online presence
   (active within 5 minutes), profile pages with wall comments (guestbook)
 - Feed: posts, photo posts (jpg/png/gif/webp, max 5MB), reactions

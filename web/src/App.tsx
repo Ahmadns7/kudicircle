@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { FreelanceView, WalletView } from './Freelance'
+import { AuthScreen, SessionsCard } from './Auth'
 
-type User = { id: number; email?: string; name: string; username: string; bio: string; location: string; status: string; avatarUrl: string; online: boolean; isAdmin: boolean; friendStatus?: string; followers: number; following: number; isFollowing: boolean }
+type User = { id: number; email?: string; emailVerified?: boolean; name: string; username: string; bio: string; location: string; status: string; avatarUrl: string; online: boolean; isAdmin: boolean; friendStatus?: string; followers: number; following: number; isFollowing: boolean }
 type PollOption = { id: number; label: string; votes: number; percent: number }
 type Poll = { options: PollOption[]; totalVotes: number; myVote: number }
 type Post = { id: number; authorId: number; author: string; authorAvatar: string; authorStatus: string; authorUsername: string; title: string; body: string; type: string; imageUrl: string; groupId: number; groupName: string; createdAt: string; likes: number; liked: boolean; saved: boolean; comments: number; audience: string; editedAt?: string; sharedPostId?: number; sharedPost?: Post; shares: number; reactions: Record<string, number>; myReaction?: string; poll?: Poll }
@@ -65,7 +66,6 @@ export default function App() {
   const [notifs, setNotifs] = useState<Notif[]>([])
   const [unread, setUnread] = useState(0)
   const [showNotifs, setShowNotifs] = useState(false)
-  const [error, setError] = useState('')
   const [chatWith, setChatWith] = useState<User | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
   const [searchQ, setSearchQ] = useState('')
@@ -109,13 +109,9 @@ export default function App() {
     return () => clearInterval(timer)
   }, [me, view.kind, posts])
 
-  async function auth(mode: 'login' | 'signup', email: string, name: string, password: string) {
-    setError('')
-    try {
-      const user = await api<User>(`/api/auth/${mode}`, { method: 'POST', body: JSON.stringify({ email, name, password }) })
-      setMe(user)
-      await Promise.all([loadPosts({ kind: 'home' }), refreshSide()])
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not sign in') }
+  async function onAuthed(user: User) {
+    setMe(user)
+    await Promise.all([loadPosts({ kind: 'home' }), refreshSide()])
   }
 
   async function openChat(person: User) {
@@ -124,7 +120,7 @@ export default function App() {
   }
 
   if (loading) return <div className="grid min-h-screen place-items-center bg-slate-50 text-slate-600 dark:bg-slate-950 dark:text-slate-300">Loading MercuReal Chat…</div>
-  if (!me) return <AuthScreen error={error} onAuth={auth} />
+  if (!me) return <AuthScreen onAuthed={onAuthed} />
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-700 dark:bg-slate-950 dark:text-slate-300">
@@ -171,6 +167,14 @@ export default function App() {
         </div>
       </header>
 
+      {me.emailVerified === false && (
+        <div className="mx-auto mt-4 flex max-w-6xl flex-wrap items-center gap-3 px-5">
+          <p className="flex-1 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">
+            Please verify your email address. Until email delivery is connected, the verification link is in the server log (ask the admin).
+          </p>
+          <button className={chip} onClick={async () => { try { const r = await api<{ message: string }>('/api/auth/resend-verification', { method: 'POST' }); alert(r.message) } catch (e) { alert(e instanceof Error ? e.message : 'Could not resend') } }}>Resend link</button>
+        </div>
+      )}
       <main className="mx-auto grid max-w-6xl gap-6 px-5 py-8 lg:grid-cols-[1fr_320px]">
         <section className="min-w-0">
           {view.kind === 'home' && <StoryTray me={me} goProfile={(id) => go({ kind: 'profile', userId: id })} />}
@@ -588,6 +592,7 @@ function ProfileView({ me, userId, setMe, openChat, refreshSide, goProfile, goFr
           </span>
         </button>
       )}
+      {isMe && <SessionsCard />}
       <div className="mt-6 border-t border-slate-200 pt-4 dark:border-slate-800">
         <h2 className="font-extrabold text-slate-900 dark:text-white">Wall</h2>
         <div className="mt-3 space-y-2">
@@ -889,30 +894,3 @@ function MarketplaceView({ me, openChat, goProfile }: { me: User; openChat: (u: 
 }
 
 
-function AuthScreen({ error, onAuth }: { error: string; onAuth: (mode: 'login' | 'signup', email: string, name: string, password: string) => void }) {
-  const [mode, setMode] = useState<'login' | 'signup'>('signup')
-  const [name, setName] = useState('')
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  return (
-    <div className="grid min-h-screen place-items-center bg-slate-50 px-5 text-slate-700 dark:bg-slate-950 dark:text-slate-300">
-      <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-8 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <p className="text-4xl" aria-hidden="true">◉</p>
-        <h1 className="mt-3 text-3xl font-extrabold text-slate-900 dark:text-white">MercuReal Chat</h1>
-        <p className="mt-2 text-sm">A modern social core by MercuReal Tech Solutions — feed, groups, photos, notes, and private messaging.</p>
-        {error && <p role="alert" className="mt-4 rounded-2xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-600 dark:bg-red-950">{error}</p>}
-        <div className="mt-6 space-y-3">
-          {mode === 'signup' && <input aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" className={input} />}
-          <input aria-label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" className={input} />
-          <input aria-label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password (8+ characters)" className={input} />
-          <button onClick={() => onAuth(mode, email, name, password)} className="w-full rounded-full bg-amber-500 py-3.5 font-bold text-white transition hover:bg-amber-600">
-            {mode === 'signup' ? 'Create account' : 'Sign in'}
-          </button>
-          <button onClick={() => setMode(mode === 'signup' ? 'login' : 'signup')} className="w-full text-sm font-semibold text-slate-500">
-            {mode === 'signup' ? 'Already have an account? Sign in' : 'New here? Create an account'}
-          </button>
-        </div>
-      </div>
-    </div>
-  )
-}

@@ -1,0 +1,338 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+
+export type AuthUser = {
+  id: number; email?: string; emailVerified?: boolean; name: string; username: string
+  bio: string; location: string; status: string; avatarUrl: string; online: boolean
+  isAdmin: boolean; friendStatus?: string; followers: number; following: number; isFollowing: boolean
+}
+
+type ApiError = Error & { captchaRequired?: boolean }
+
+async function authApi<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...init })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    const err = new Error((data as { error?: string }).error ?? 'Something went wrong') as ApiError
+    err.captchaRequired = (data as { captchaRequired?: boolean }).captchaRequired
+    throw err
+  }
+  return data as T
+}
+
+const input = 'w-full rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800'
+const label = 'block text-left text-sm font-semibold text-slate-600 dark:text-slate-300'
+
+function passwordScore(pw: string): { score: number; text: string } {
+  let score = 0
+  if (pw.length >= 8) score++
+  if (pw.length >= 12) score++
+  if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) score++
+  if (/\d/.test(pw)) score++
+  if (/[^A-Za-z0-9]/.test(pw)) score++
+  return { score, text: ['Too weak', 'Weak', 'Okay', 'Good', 'Strong', 'Excellent'][score] }
+}
+
+function Captcha({ value, onChange, reloadKey }: { value: string; onChange: (v: string) => void; reloadKey: number }) {
+  const [image, setImage] = useState('')
+  const [token, setToken] = useState('')
+  const load = useCallback(async () => {
+    try {
+      const c = await authApi<{ token: string; image: string }>('/api/auth/captcha')
+      setToken(c.token)
+      setImage(c.image)
+      onChange('')
+    } catch { /* keep previous challenge */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  useEffect(() => { load() }, [load, reloadKey])
+  // expose token to parent form via hidden field read on submit
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-800/60">
+      <label className={label} htmlFor="captcha-answer">Security check — solve the maths question</label>
+      <div className="mt-2 flex items-center gap-2">
+        {image
+          ? <img src={image} alt="Maths security question" className="h-16 w-[220px] max-w-full rounded-xl border border-amber-200" />
+          : <span className="grid h-16 w-[220px] place-items-center rounded-xl bg-amber-50 text-sm text-slate-500">Loading…</span>}
+        <button type="button" onClick={load} aria-label="New security question"
+          className="rounded-full border border-slate-300 px-3 py-2 text-sm font-semibold dark:border-slate-600">↻ New</button>
+      </div>
+      <input id="captcha-answer" data-captcha-token={token} inputMode="numeric" autoComplete="off"
+        value={value} onChange={(e) => onChange(e.target.value)} placeholder="Your answer" className={`${input} mt-2`} />
+    </div>
+  )
+}
+
+function captchaTokenFromDom(): string {
+  return document.getElementById('captcha-answer')?.dataset.captchaToken ?? ''
+}
+
+function PasswordField({ id, labelText, value, onChange, autoComplete, hint }: {
+  id: string; labelText: string; value: string; onChange: (v: string) => void; autoComplete: string; hint?: string
+}) {
+  const [show, setShow] = useState(false)
+  return (
+    <div>
+      <label className={label} htmlFor={id}>{labelText}</label>
+      <div className="relative mt-1">
+        <input id={id} type={show ? 'text' : 'password'} autoComplete={autoComplete} value={value}
+          onChange={(e) => onChange(e.target.value)} className={`${input} pr-16`} />
+        <button type="button" onClick={() => setShow(!show)} aria-label={show ? 'Hide password' : 'Show password'}
+          className="absolute right-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-slate-500">
+          {show ? 'Hide' : 'Show'}
+        </button>
+      </div>
+      {hint && <p className="mt-1 text-left text-xs text-slate-500">{hint}</p>}
+    </div>
+  )
+}
+
+type Mode = 'login' | 'signup' | 'forgot' | 'reset'
+
+export function AuthScreen({ onAuthed }: { onAuthed: (user: AuthUser) => void }) {
+  const params = new URLSearchParams(window.location.search)
+  const resetToken = params.get('reset') ?? ''
+  const verifyToken = params.get('verify') ?? ''
+  const [mode, setMode] = useState<Mode>(resetToken ? 'reset' : 'login')
+  const [name, setName] = useState('')
+  const [username, setUsername] = useState('')
+  const [usernameState, setUsernameState] = useState('')
+  const [identifier, setIdentifier] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [remember, setRemember] = useState(true)
+  const [captcha, setCaptcha] = useState('')
+  const [captchaReload, setCaptchaReload] = useState(0)
+  const [needCaptcha, setNeedCaptcha] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [honeypot, setHoneypot] = useState('')
+  const formStartedAt = useRef(Date.now())
+
+  const switchMode = (m: Mode) => {
+    setMode(m); setError(''); setNotice(''); formStartedAt.current = Date.now()
+    setCaptchaReload((n) => n + 1)
+  }
+
+  useEffect(() => {
+    if (!verifyToken) return
+    authApi('/api/auth/verify-email', { method: 'POST', body: JSON.stringify({ token: verifyToken }) })
+      .then(() => setNotice('Email verified — you can sign in now.'))
+      .catch((e) => setError(e instanceof Error ? e.message : 'Verification failed'))
+    window.history.replaceState({}, '', window.location.pathname)
+  }, [verifyToken])
+
+  useEffect(() => {
+    if (mode !== 'signup' || !username.trim()) { setUsernameState(''); return }
+    const t = setTimeout(async () => {
+      try {
+        const r = await authApi<{ available: boolean; reason?: string }>(
+          `/api/auth/username-available?username=${encodeURIComponent(username.trim())}`)
+        setUsernameState(r.available ? '✓ Username available' : `✗ ${r.reason ?? 'That username is taken'}`)
+      } catch { setUsernameState('') }
+    }, 400)
+    return () => clearTimeout(t)
+  }, [username, mode])
+
+  const botFields = () => ({
+    captchaToken: captchaTokenFromDom(),
+    captchaAnswer: captcha.trim(),
+    website: honeypot,
+    formStartedAt: formStartedAt.current,
+  })
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    setError(''); setNotice(''); setBusy(true)
+    try {
+      if (mode === 'signup') {
+        if (password !== confirm) throw new Error('Passwords do not match')
+        const user = await authApi<AuthUser>('/api/auth/signup', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: name.trim(), username: username.trim(), email: email.trim(),
+            password, confirmPassword: confirm, rememberMe: remember, ...botFields(),
+          }),
+        })
+        onAuthed(user)
+      } else if (mode === 'login') {
+        const user = await authApi<AuthUser>('/api/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({
+            identifier: identifier.trim(), password, rememberMe: remember,
+            captchaToken: captchaTokenFromDom(), captchaAnswer: captcha.trim(), website: honeypot,
+          }),
+        })
+        onAuthed(user)
+      } else if (mode === 'forgot') {
+        const r = await authApi<{ message: string }>('/api/auth/forgot-password', {
+          method: 'POST',
+          body: JSON.stringify({ identifier: identifier.trim(), ...botFields() }),
+        })
+        setNotice(r.message)
+        setCaptchaReload((n) => n + 1)
+      } else {
+        if (password !== confirm) throw new Error('Passwords do not match')
+        const r = await authApi<{ message: string }>('/api/auth/reset-password', {
+          method: 'POST',
+          body: JSON.stringify({ token: resetToken, password, confirmPassword: confirm }),
+        })
+        window.history.replaceState({}, '', window.location.pathname)
+        setNotice(r.message)
+        setMode('login')
+      }
+    } catch (err) {
+      const e2 = err as ApiError
+      setError(e2.message || 'Something went wrong')
+      if (e2.captchaRequired) {
+        setNeedCaptcha(true)
+        setCaptchaReload((n) => n + 1)
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const strength = passwordScore(password)
+  const showCaptcha = mode === 'signup' || mode === 'forgot' || (mode === 'login' && needCaptcha)
+
+  return (
+    <div className="grid min-h-screen place-items-center bg-slate-50 px-4 py-8 text-slate-700 dark:bg-slate-950 dark:text-slate-300">
+      <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8 dark:border-slate-800 dark:bg-slate-900">
+        <p className="text-4xl" aria-hidden="true">◉</p>
+        <h1 className="mt-3 text-3xl font-extrabold text-slate-900 dark:text-white">MercuReal Chat</h1>
+        <p className="mt-2 text-sm">
+          {mode === 'login' && 'Welcome back — sign in with your email or username.'}
+          {mode === 'signup' && 'Create your account — feed, groups, freelance work, and private messaging.'}
+          {mode === 'forgot' && 'Enter your email or username and we will create a reset link.'}
+          {mode === 'reset' && 'Choose a new password for your account.'}
+        </p>
+        {error && <p role="alert" className="mt-4 rounded-2xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-600 dark:bg-red-950">{error}</p>}
+        {notice && <p role="status" className="mt-4 rounded-2xl bg-green-50 px-4 py-3 text-sm font-semibold text-green-700 dark:bg-green-950 dark:text-green-300">{notice}</p>}
+
+        <form onSubmit={submit} className="mt-6 space-y-3" noValidate={false}>
+          {/* honeypot: hidden from humans, bots fill it */}
+          <input aria-hidden="true" tabIndex={-1} autoComplete="off" value={honeypot}
+            onChange={(e) => setHoneypot(e.target.value)} name="website"
+            className="absolute -left-[9999px] h-0 w-0 opacity-0" />
+          {mode === 'signup' && (
+            <>
+              <div>
+                <label className={label} htmlFor="name">Your name</label>
+                <input id="name" autoComplete="name" required value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Ahmad Nasir Sadiq" className={`${input} mt-1`} />
+              </div>
+              <div>
+                <label className={label} htmlFor="username">Username</label>
+                <input id="username" autoComplete="username" required value={username}
+                  onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
+                  placeholder="e.g. ahmad_dev" className={`${input} mt-1`} />
+                <p className="mt-1 text-left text-xs text-slate-500">
+                  3–30 lowercase letters, numbers, underscores. {usernameState && <span className="font-semibold">{usernameState}</span>}
+                </p>
+              </div>
+              <div>
+                <label className={label} htmlFor="email">Email</label>
+                <input id="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" className={`${input} mt-1`} />
+              </div>
+            </>
+          )}
+          {(mode === 'login' || mode === 'forgot') && (
+            <div>
+              <label className={label} htmlFor="identifier">Email or username</label>
+              <input id="identifier" autoComplete="username" required value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)} placeholder="you@example.com or ahmad_dev" className={`${input} mt-1`} />
+            </div>
+          )}
+          {mode !== 'forgot' && (
+            <PasswordField id="password" labelText={mode === 'reset' ? 'New password' : 'Password'}
+              value={password} onChange={setPassword}
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+              hint={mode === 'login' ? undefined : 'At least 8 characters with a letter and a number.'} />
+          )}
+          {(mode === 'signup' || mode === 'reset') && (
+            <>
+              <div aria-hidden="true" className="flex items-center gap-2">
+                <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+                  <div className={`h-full transition-all ${strength.score <= 1 ? 'bg-red-500' : strength.score <= 3 ? 'bg-amber-500' : 'bg-green-500'}`}
+                    style={{ width: `${(strength.score / 5) * 100}%` }} />
+                </div>
+                <span className="text-xs font-semibold text-slate-500">{password ? strength.text : ''}</span>
+              </div>
+              <PasswordField id="confirm" labelText="Confirm password" value={confirm} onChange={setConfirm} autoComplete="new-password" />
+              {confirm && confirm !== password && <p className="text-left text-xs font-semibold text-red-500">Passwords do not match</p>}
+            </>
+          )}
+          {showCaptcha && <Captcha value={captcha} onChange={setCaptcha} reloadKey={captchaReload} />}
+          {(mode === 'login' || mode === 'signup') && (
+            <label className="flex items-center gap-2 text-sm font-medium">
+              <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)}
+                className="h-4 w-4 accent-amber-500" />
+              Remember me on this device (30 days)
+            </label>
+          )}
+          <button type="submit" disabled={busy}
+            className="w-full rounded-full bg-amber-500 py-3.5 font-bold text-white transition enabled:hover:bg-amber-600 disabled:opacity-50">
+            {busy ? 'Please wait…' : mode === 'signup' ? 'Create account' : mode === 'login' ? 'Sign in' : mode === 'forgot' ? 'Create reset link' : 'Set new password'}
+          </button>
+        </form>
+
+        <div className="mt-4 space-y-2 text-center text-sm font-semibold text-slate-500">
+          {mode === 'login' && (
+            <>
+              <button onClick={() => switchMode('forgot')} className="block w-full">Forgot your password?</button>
+              <button onClick={() => switchMode('signup')} className="block w-full">New here? Create an account</button>
+            </>
+          )}
+          {mode === 'signup' && <button onClick={() => switchMode('login')} className="block w-full">Already have an account? Sign in</button>}
+          {(mode === 'forgot' || mode === 'reset') && <button onClick={() => switchMode('login')} className="block w-full">Back to sign in</button>}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+type Session = {
+  id: number; createdAt: string; lastUsedAt: string; userAgent: string
+  ip: string; remember: boolean; current: boolean; expiresAt: string
+}
+
+export function SessionsCard() {
+  const [sessions, setSessions] = useState<Session[]>([])
+  const [message, setMessage] = useState('')
+  const load = useCallback(async () => {
+    try { setSessions(await authApi<Session[]>('/api/auth/sessions')) } catch { setSessions([]) }
+  }, [])
+  useEffect(() => { load() }, [load])
+  return (
+    <div className="mt-6 border-t border-slate-200 pt-4 dark:border-slate-800">
+      <h2 className="font-extrabold text-slate-900 dark:text-white">Signed-in devices</h2>
+      {message && <p className="mt-2 text-sm font-semibold text-green-600">{message}</p>}
+      <ul className="mt-3 space-y-2 text-sm">
+        {sessions.map((s) => (
+          <li key={s.id} className="flex flex-wrap items-center gap-2 rounded-2xl bg-slate-50 px-4 py-3 dark:bg-slate-800/60">
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-semibold">{s.userAgent || 'Unknown device'}{s.current && ' · this device'}</span>
+              <span className="block text-xs text-slate-500">
+                {s.ip && `${s.ip} · `}signed in {s.createdAt || '—'} UTC · expires {s.expiresAt} UTC{s.remember ? ' · remembered' : ''}
+              </span>
+            </span>
+            {!s.current && (
+              <button className="rounded-full bg-red-100 px-3 py-1 text-xs font-bold text-red-600 dark:bg-red-950"
+                onClick={async () => { await authApi(`/api/auth/sessions/${s.id}`, { method: 'DELETE' }); setMessage('Device signed out.'); await load() }}>
+                Sign out
+              </button>
+            )}
+          </li>
+        ))}
+        {sessions.length === 0 && <li className="text-slate-500">No active sessions found.</li>}
+      </ul>
+      {sessions.length > 1 && (
+        <button className="mt-3 rounded-full border border-slate-300 px-4 py-1.5 text-sm font-semibold dark:border-slate-700"
+          onClick={async () => { await authApi('/api/auth/logout-all?keepCurrent=1', { method: 'POST' }); setMessage('All other devices signed out.'); await load() }}>
+          Sign out all other devices
+        </button>
+      )}
+    </div>
+  )
+}

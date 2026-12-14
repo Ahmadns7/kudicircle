@@ -28,26 +28,29 @@ type Server struct {
 	secure   bool
 	demoMode bool
 	// money-route rate limiting (in-memory; single-instance deployment)
-	rateMu    sync.Mutex
-	moneyHits map[string][]time.Time
+	rateMu     sync.Mutex
+	moneyHits  map[string][]time.Time
+	authHits   map[string][]time.Time
+	trustProxy bool
 }
 
 type User struct {
-	ID          int64  `json:"id"`
-	Email       string `json:"email,omitempty"`
-	Name        string `json:"name"`
-	Bio         string `json:"bio"`
-	Location    string `json:"location"`
-	Status      string `json:"status"`
-	AvatarURL   string `json:"avatarUrl"`
-	Online      bool   `json:"online"`
-	IsAdmin     bool   `json:"isAdmin"`
-	IsBanned    bool   `json:"isBanned,omitempty"`
-	Friend      string `json:"friendStatus,omitempty"` // none|pending_out|pending_in|accepted|self
-	Username    string `json:"username"`
-	Followers   int    `json:"followers"`
-	Following   int    `json:"following"`
-	IsFollowing bool   `json:"isFollowing"`
+	ID            int64  `json:"id"`
+	Email         string `json:"email,omitempty"`
+	Name          string `json:"name"`
+	Bio           string `json:"bio"`
+	Location      string `json:"location"`
+	Status        string `json:"status"`
+	AvatarURL     string `json:"avatarUrl"`
+	Online        bool   `json:"online"`
+	IsAdmin       bool   `json:"isAdmin"`
+	IsBanned      bool   `json:"isBanned,omitempty"`
+	Friend        string `json:"friendStatus,omitempty"` // none|pending_out|pending_in|accepted|self
+	Username      string `json:"username"`
+	EmailVerified bool   `json:"emailVerified"`
+	Followers     int    `json:"followers"`
+	Following     int    `json:"following"`
+	IsFollowing   bool   `json:"isFollowing"`
 }
 
 type Post struct {
@@ -144,10 +147,12 @@ func New() (*Server, error) {
 	db.SetMaxOpenConns(1)
 	s := &Server{
 		db: db, dataDir: dataDir,
-		webDir:    env("WEB_DIR", "./web/dist"),
-		secure:    os.Getenv("SECURE_COOKIES") == "true",
-		demoMode:  os.Getenv("DEMO_MODE") == "true",
-		moneyHits: map[string][]time.Time{},
+		webDir:     env("WEB_DIR", "./web/dist"),
+		secure:     os.Getenv("SECURE_COOKIES") == "true",
+		demoMode:   os.Getenv("DEMO_MODE") == "true",
+		moneyHits:  map[string][]time.Time{},
+		authHits:   map[string][]time.Time{},
+		trustProxy: os.Getenv("TRUST_PROXY") == "true",
 	}
 	if err := s.migrate(); err != nil {
 		return nil, err
@@ -353,7 +358,12 @@ CREATE TABLE IF NOT EXISTS shouts(
 	s.addColumn("comments", "parent_id", "INTEGER NOT NULL DEFAULT 0")
 	_, _ = s.db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username) WHERE username<>''`)
 	s.backfillUsernames()
-	if err := s.migrateFreelance(); err != nil { return err }
+	if err := s.migrateAuth(); err != nil {
+		return err
+	}
+	if err := s.migrateFreelance(); err != nil {
+		return err
+	}
 	return s.migrateMarket()
 }
 
@@ -388,9 +398,19 @@ func (s *Server) Handler() http.Handler {
 		}
 		writeJSON(w, 200, map[string]string{"status": "ready"})
 	})
+	mux.HandleFunc("GET /api/auth/captcha", s.captchaHandler)
+	mux.HandleFunc("GET /api/auth/username-available", s.usernameAvailable)
 	mux.HandleFunc("POST /api/auth/signup", s.signup)
 	mux.HandleFunc("POST /api/auth/login", s.login)
 	mux.HandleFunc("POST /api/auth/logout", s.requireAuth(s.logout))
+	mux.HandleFunc("POST /api/auth/forgot-password", s.forgotPassword)
+	mux.HandleFunc("POST /api/auth/reset-password", s.resetPassword)
+	mux.HandleFunc("POST /api/auth/verify-email", s.verifyEmail)
+	mux.HandleFunc("POST /api/auth/resend-verification", s.requireAuth(s.resendVerification))
+	mux.HandleFunc("GET /api/auth/sessions", s.requireAuth(s.listSessions))
+	mux.HandleFunc("DELETE /api/auth/sessions/{id}", s.requireAuth(s.revokeSession))
+	mux.HandleFunc("POST /api/auth/logout-all", s.requireAuth(s.logoutAll))
+	mux.HandleFunc("GET /api/admin/password-resets", s.requireAuth(s.adminPasswordResets))
 	mux.HandleFunc("GET /api/me", s.requireAuth(s.me))
 	mux.HandleFunc("PATCH /api/me", s.requireAuth(s.updateMe))
 	mux.HandleFunc("POST /api/me/avatar", s.requireAuth(s.uploadAvatar))
@@ -510,43 +530,15 @@ func (s *Server) requireAuth(next handlerFunc) http.HandlerFunc {
 	}
 }
 
-const userCols = `u.id,u.email,u.name,u.bio,u.location,u.status,u.avatar_url,u.is_admin,u.is_banned,u.username,
+const userCols = `u.id,u.email,u.name,u.bio,u.location,u.status,u.avatar_url,u.is_admin,u.is_banned,u.username,u.email_verified,
  (u.last_seen <> '' AND u.last_seen > datetime('now','-5 minutes'))`
 
 func scanUser(sc interface{ Scan(...any) error }) (User, error) {
 	var u User
-	var admin, banned, online int
-	err := sc.Scan(&u.ID, &u.Email, &u.Name, &u.Bio, &u.Location, &u.Status, &u.AvatarURL, &admin, &banned, &u.Username, &online)
-	u.IsAdmin, u.IsBanned, u.Online = admin == 1, banned == 1, online == 1
+	var admin, banned, online, verified int
+	err := sc.Scan(&u.ID, &u.Email, &u.Name, &u.Bio, &u.Location, &u.Status, &u.AvatarURL, &admin, &banned, &u.Username, &verified, &online)
+	u.IsAdmin, u.IsBanned, u.Online, u.EmailVerified = admin == 1, banned == 1, online == 1, verified == 1
 	return u, err
-}
-
-func (s *Server) currentUser(r *http.Request) (*User, error) {
-	cookie, err := r.Cookie("circle_session")
-	if err != nil || cookie.Value == "" {
-		return nil, errors.New("no session")
-	}
-	u, err := scanUser(s.db.QueryRow(`SELECT `+userCols+` FROM sessions s JOIN users u ON u.id=s.user_id
-WHERE s.token=? AND s.expires_at > datetime('now')`, cookie.Value))
-	return &u, err
-}
-
-func (s *Server) startSession(w http.ResponseWriter, userID int64) error {
-	raw := make([]byte, 32)
-	if _, err := rand.Read(raw); err != nil {
-		return err
-	}
-	token := hex.EncodeToString(raw)
-	expires := time.Now().Add(30 * 24 * time.Hour)
-	if _, err := s.db.Exec(`INSERT INTO sessions(token,user_id,expires_at) VALUES(?,?,?)`,
-		token, userID, expires.UTC().Format("2006-01-02 15:04:05")); err != nil {
-		return err
-	}
-	http.SetCookie(w, &http.Cookie{
-		Name: "circle_session", Value: token, Path: "/", HttpOnly: true,
-		Secure: s.secure, SameSite: http.SameSiteLaxMode, Expires: expires,
-	})
-	return nil
 }
 
 func (s *Server) notify(userID, actorID int64, kind, text string, refID int64) {
@@ -555,83 +547,6 @@ func (s *Server) notify(userID, actorID int64, kind, text string, refID int64) {
 	}
 	_, _ = s.db.Exec(`INSERT INTO notifications(user_id,actor_id,kind,text,ref_id) VALUES(?,?,?,?,?)`,
 		userID, actorID, kind, text, refID)
-}
-
-func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Email, Name, Password string }
-	if err := readJSON(r, &in); err != nil {
-		fail(w, 400, "invalid request")
-		return
-	}
-	in.Email = strings.ToLower(strings.TrimSpace(in.Email))
-	in.Name = strings.TrimSpace(in.Name)
-	if !strings.Contains(in.Email, "@") || in.Name == "" || len(in.Name) > 80 || len(in.Password) < 8 {
-		fail(w, 400, "name, valid email, and a password of 8+ characters are required")
-		return
-	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)
-	if err != nil {
-		fail(w, 500, "could not create account")
-		return
-	}
-	var count int
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&count)
-	isAdmin := 0
-	if count == 0 {
-		isAdmin = 1 // first account administers the instance
-	}
-	username := s.uniqueUsername(sanitizeUsername(strings.SplitN(in.Email, "@", 2)[0]), 0)
-	res, err := s.db.Exec(`INSERT INTO users(email,name,password_hash,is_admin,username,last_seen) VALUES(?,?,?,?,?,datetime('now'))`,
-		in.Email, in.Name, string(hash), isAdmin, username)
-	if err != nil {
-		fail(w, 409, "an account with that email already exists")
-		return
-	}
-	id, _ := res.LastInsertId()
-	if err := s.startSession(w, id); err != nil {
-		fail(w, 500, "could not start session")
-		return
-	}
-	writeJSON(w, 201, User{ID: id, Email: in.Email, Name: in.Name, Username: username, Online: true, IsAdmin: isAdmin == 1})
-}
-
-func (s *Server) login(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Email, Password string }
-	if err := readJSON(r, &in); err != nil {
-		fail(w, 400, "invalid request")
-		return
-	}
-	var hash string
-	row := s.db.QueryRow(`SELECT `+userCols+`,u.password_hash FROM users u WHERE u.email=?`,
-		strings.ToLower(strings.TrimSpace(in.Email)))
-	// scanUser can't take the extra column; scan manually
-	var u User
-	var admin, banned, online int
-	err := row.Scan(&u.ID, &u.Email, &u.Name, &u.Bio, &u.Location, &u.Status, &u.AvatarURL, &admin, &banned, &u.Username, &online, &hash)
-	if err != nil || bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Password)) != nil {
-		fail(w, 401, "invalid email or password")
-		return
-	}
-	if banned == 1 {
-		fail(w, 403, "this account is banned")
-		return
-	}
-	u.IsAdmin, u.Online = admin == 1, true
-	_, _ = s.db.Exec(`UPDATE users SET last_seen=datetime('now') WHERE id=?`, u.ID)
-	if err := s.startSession(w, u.ID); err != nil {
-		fail(w, 500, "could not start session")
-		return
-	}
-	writeJSON(w, 200, u)
-}
-
-func (s *Server) logout(w http.ResponseWriter, r *http.Request, user *User) {
-	if cookie, err := r.Cookie("circle_session"); err == nil {
-		_, _ = s.db.Exec(`DELETE FROM sessions WHERE token=?`, cookie.Value)
-	}
-	_, _ = s.db.Exec(`UPDATE users SET last_seen='' WHERE id=?`, user.ID)
-	http.SetCookie(w, &http.Cookie{Name: "circle_session", Value: "", Path: "/", HttpOnly: true, Secure: s.secure, MaxAge: -1})
-	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request, user *User) {
