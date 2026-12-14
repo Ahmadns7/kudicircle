@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -20,33 +21,49 @@ import (
 )
 
 type Server struct {
-	db         *sql.DB
-	webDir     string
-	secure     bool
-	demoMode   bool
+	db       *sql.DB
+	webDir   string
+	dataDir  string
+	secure   bool
+	demoMode bool
 }
 
 type User struct {
-	ID       int64  `json:"id"`
-	Email    string `json:"email"`
-	Name     string `json:"name"`
-	Bio      string `json:"bio"`
-	Location string `json:"location"`
+	ID        int64  `json:"id"`
+	Email     string `json:"email,omitempty"`
+	Name      string `json:"name"`
+	Bio       string `json:"bio"`
+	Location  string `json:"location"`
+	Status    string `json:"status"`
+	AvatarURL string `json:"avatarUrl"`
+	Online    bool   `json:"online"`
+	IsAdmin   bool   `json:"isAdmin"`
+	IsBanned  bool   `json:"isBanned,omitempty"`
+	Friend    string `json:"friendStatus,omitempty"` // none|pending_out|pending_in|accepted|self
 }
 
 type Post struct {
-	ID        int64  `json:"id"`
-	AuthorID  int64  `json:"authorId"`
-	Author    string `json:"author"`
-	Body      string `json:"body"`
-	CreatedAt string `json:"createdAt"`
-	Likes     int    `json:"likes"`
-	Liked     bool   `json:"liked"`
-	Comments  int    `json:"comments"`
+	ID           int64  `json:"id"`
+	AuthorID     int64  `json:"authorId"`
+	Author       string `json:"author"`
+	AuthorAvatar string `json:"authorAvatar"`
+	AuthorStatus string `json:"authorStatus"`
+	Title        string `json:"title"`
+	Body         string `json:"body"`
+	Type         string `json:"type"` // post|note
+	ImageURL     string `json:"imageUrl"`
+	GroupID      int64  `json:"groupId"`
+	GroupName    string `json:"groupName"`
+	CreatedAt    string `json:"createdAt"`
+	Likes        int    `json:"likes"`
+	Liked        bool   `json:"liked"`
+	Saved        bool   `json:"saved"`
+	Comments     int    `json:"comments"`
 }
 
 type Comment struct {
 	ID        int64  `json:"id"`
+	AuthorID  int64  `json:"authorId"`
 	Author    string `json:"author"`
 	Body      string `json:"body"`
 	CreatedAt string `json:"createdAt"`
@@ -60,9 +77,39 @@ type Message struct {
 	CreatedAt string `json:"createdAt"`
 }
 
+type Group struct {
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	OwnerID     int64  `json:"ownerId"`
+	Owner       string `json:"owner"`
+	Members     int    `json:"members"`
+	Joined      bool   `json:"joined"`
+	CreatedAt   string `json:"createdAt"`
+}
+
+type Notification struct {
+	ID        int64  `json:"id"`
+	Kind      string `json:"kind"`
+	Text      string `json:"text"`
+	ActorID   int64  `json:"actorId"`
+	Actor     string `json:"actor"`
+	RefID     int64  `json:"refId"`
+	Read      bool   `json:"read"`
+	CreatedAt string `json:"createdAt"`
+}
+
+type Shout struct {
+	ID        int64  `json:"id"`
+	AuthorID  int64  `json:"authorId"`
+	Author    string `json:"author"`
+	Body      string `json:"body"`
+	CreatedAt string `json:"createdAt"`
+}
+
 func New() (*Server, error) {
 	dataDir := env("DATA_DIR", "./data")
-	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dataDir, "uploads"), 0o755); err != nil {
 		return nil, err
 	}
 	db, err := sql.Open("sqlite3", filepath.Join(dataDir, "circle.db")+"?_journal_mode=WAL&_foreign_keys=on&_busy_timeout=5000")
@@ -71,7 +118,7 @@ func New() (*Server, error) {
 	}
 	db.SetMaxOpenConns(1)
 	s := &Server{
-		db:       db,
+		db: db, dataDir: dataDir,
 		webDir:   env("WEB_DIR", "./web/dist"),
 		secure:   os.Getenv("SECURE_COOKIES") == "true",
 		demoMode: os.Getenv("DEMO_MODE") == "true",
@@ -90,6 +137,24 @@ func env(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+func (s *Server) addColumn(table, col, def string) {
+	rows, err := s.db.Query(`PRAGMA table_info(` + table + `)`)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notnull, pk int
+		var dflt sql.NullString
+		if rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk) == nil && name == col {
+			return
+		}
+	}
+	_, _ = s.db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + col + ` ` + def)
 }
 
 func (s *Server) migrate() error {
@@ -138,8 +203,60 @@ CREATE TABLE IF NOT EXISTS friendships(
   addressee_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   status TEXT NOT NULL DEFAULT 'pending',
   PRIMARY KEY(requester_id, addressee_id)
+);
+CREATE TABLE IF NOT EXISTS groups(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS group_members(
+  group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY(group_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS notifications(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  actor_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  text TEXT NOT NULL,
+  ref_id INTEGER NOT NULL DEFAULT 0,
+  is_read INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS saved_posts(
+  post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY(post_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS wall_comments(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  profile_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS shouts(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );`)
-	return err
+	if err != nil {
+		return err
+	}
+	s.addColumn("users", "status", "TEXT NOT NULL DEFAULT ''")
+	s.addColumn("users", "avatar_url", "TEXT NOT NULL DEFAULT ''")
+	s.addColumn("users", "last_seen", "TEXT NOT NULL DEFAULT ''")
+	s.addColumn("users", "is_admin", "INTEGER NOT NULL DEFAULT 0")
+	s.addColumn("users", "is_banned", "INTEGER NOT NULL DEFAULT 0")
+	s.addColumn("posts", "title", "TEXT NOT NULL DEFAULT ''")
+	s.addColumn("posts", "type", "TEXT NOT NULL DEFAULT 'post'")
+	s.addColumn("posts", "image_url", "TEXT NOT NULL DEFAULT ''")
+	s.addColumn("posts", "group_id", "INTEGER NOT NULL DEFAULT 0")
+	return nil
 }
 
 func (s *Server) seedDemo() {
@@ -149,14 +266,18 @@ func (s *Server) seedDemo() {
 		return
 	}
 	hash, _ := bcrypt.GenerateFromPassword([]byte("demo-password"), bcrypt.DefaultCost)
-	res, err := s.db.Exec(`INSERT INTO users(email,name,password_hash,bio,location) VALUES(?,?,?,?,?)`,
-		"demo@mercureal.chat", "Demo User", string(hash), "Exploring MercuReal Chat.", "Kano, Nigeria")
+	res, err := s.db.Exec(`INSERT INTO users(email,name,password_hash,bio,location,status,is_admin) VALUES(?,?,?,?,?,?,1)`,
+		"demo@mercureal.chat", "Demo User", string(hash), "Exploring MercuReal Chat.", "Kano, Nigeria", "Building in public")
 	if err != nil {
 		return
 	}
 	id, _ := res.LastInsertId()
 	_, _ = s.db.Exec(`INSERT INTO posts(author_id,body) VALUES(?,?)`, id, "Welcome to MercuReal Chat — a modern social core built with Go and React.")
-	_, _ = s.db.Exec(`INSERT INTO posts(author_id,body) VALUES(?,?)`, id, "Create an account, post to the feed, like and comment, and message other members privately.")
+	_, _ = s.db.Exec(`INSERT INTO posts(author_id,body) VALUES(?,?)`, id, "Create an account, post to the feed, join a group, and message other members privately.")
+	g, _ := s.db.Exec(`INSERT INTO groups(name,description,owner_id) VALUES(?,?,?)`, "MercuReal Builders", "A place to share what you are building.", id)
+	gid, _ := g.LastInsertId()
+	_, _ = s.db.Exec(`INSERT INTO group_members(group_id,user_id) VALUES(?,?)`, gid, id)
+	_, _ = s.db.Exec(`INSERT INTO shouts(author_id,body) VALUES(?,?)`, id, "Welcome to the shoutbox — say hello!")
 }
 
 func (s *Server) Handler() http.Handler {
@@ -174,17 +295,39 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/logout", s.requireAuth(s.logout))
 	mux.HandleFunc("GET /api/me", s.requireAuth(s.me))
 	mux.HandleFunc("PATCH /api/me", s.requireAuth(s.updateMe))
+	mux.HandleFunc("POST /api/me/avatar", s.requireAuth(s.uploadAvatar))
 	mux.HandleFunc("GET /api/posts", s.requireAuth(s.listPosts))
 	mux.HandleFunc("POST /api/posts", s.requireAuth(s.createPost))
 	mux.HandleFunc("DELETE /api/posts/{id}", s.requireAuth(s.deletePost))
 	mux.HandleFunc("POST /api/posts/{id}/like", s.requireAuth(s.toggleLike))
+	mux.HandleFunc("POST /api/posts/{id}/save", s.requireAuth(s.toggleSave))
+	mux.HandleFunc("GET /api/saved", s.requireAuth(s.listSaved))
 	mux.HandleFunc("GET /api/posts/{id}/comments", s.requireAuth(s.listComments))
 	mux.HandleFunc("POST /api/posts/{id}/comments", s.requireAuth(s.createComment))
 	mux.HandleFunc("GET /api/users", s.requireAuth(s.listUsers))
+	mux.HandleFunc("GET /api/users/{id}", s.requireAuth(s.getUser))
+	mux.HandleFunc("GET /api/users/{id}/posts", s.requireAuth(s.userPosts))
+	mux.HandleFunc("POST /api/users/{id}/poke", s.requireAuth(s.poke))
+	mux.HandleFunc("GET /api/users/{id}/wall", s.requireAuth(s.listWall))
+	mux.HandleFunc("POST /api/users/{id}/wall", s.requireAuth(s.createWall))
 	mux.HandleFunc("POST /api/friends/{id}", s.requireAuth(s.requestFriend))
 	mux.HandleFunc("POST /api/friends/{id}/accept", s.requireAuth(s.acceptFriend))
 	mux.HandleFunc("GET /api/messages/{userId}", s.requireAuth(s.listMessages))
 	mux.HandleFunc("POST /api/messages/{userId}", s.requireAuth(s.sendMessage))
+	mux.HandleFunc("GET /api/groups", s.requireAuth(s.listGroups))
+	mux.HandleFunc("POST /api/groups", s.requireAuth(s.createGroup))
+	mux.HandleFunc("GET /api/groups/{id}", s.requireAuth(s.getGroup))
+	mux.HandleFunc("POST /api/groups/{id}/join", s.requireAuth(s.joinGroup))
+	mux.HandleFunc("POST /api/groups/{id}/leave", s.requireAuth(s.leaveGroup))
+	mux.HandleFunc("GET /api/groups/{id}/posts", s.requireAuth(s.groupPosts))
+	mux.HandleFunc("GET /api/notifications", s.requireAuth(s.listNotifications))
+	mux.HandleFunc("POST /api/notifications/read", s.requireAuth(s.readNotifications))
+	mux.HandleFunc("GET /api/search", s.requireAuth(s.search))
+	mux.HandleFunc("GET /api/shouts", s.requireAuth(s.listShouts))
+	mux.HandleFunc("POST /api/shouts", s.requireAuth(s.createShout))
+	mux.HandleFunc("POST /api/upload", s.requireAuth(s.uploadImage))
+	mux.HandleFunc("POST /api/admin/users/{id}/ban", s.requireAuth(s.adminBan))
+	mux.Handle("GET /uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir(filepath.Join(s.dataDir, "uploads")))))
 	mux.Handle("/", s.static())
 	return securityHeaders(mux)
 }
@@ -239,8 +382,24 @@ func (s *Server) requireAuth(next handlerFunc) http.HandlerFunc {
 			fail(w, 401, "sign in required")
 			return
 		}
+		if user.IsBanned {
+			fail(w, 403, "this account is banned")
+			return
+		}
+		_, _ = s.db.Exec(`UPDATE users SET last_seen=datetime('now') WHERE id=?`, user.ID)
 		next(w, r, user)
 	}
+}
+
+const userCols = `u.id,u.email,u.name,u.bio,u.location,u.status,u.avatar_url,u.is_admin,u.is_banned,
+ (u.last_seen <> '' AND u.last_seen > datetime('now','-5 minutes'))`
+
+func scanUser(sc interface{ Scan(...any) error }) (User, error) {
+	var u User
+	var admin, banned, online int
+	err := sc.Scan(&u.ID, &u.Email, &u.Name, &u.Bio, &u.Location, &u.Status, &u.AvatarURL, &admin, &banned, &online)
+	u.IsAdmin, u.IsBanned, u.Online = admin == 1, banned == 1, online == 1
+	return u, err
 }
 
 func (s *Server) currentUser(r *http.Request) (*User, error) {
@@ -248,12 +407,8 @@ func (s *Server) currentUser(r *http.Request) (*User, error) {
 	if err != nil || cookie.Value == "" {
 		return nil, errors.New("no session")
 	}
-	var u User
-	err = s.db.QueryRow(`
-SELECT u.id,u.email,u.name,u.bio,u.location FROM sessions s
-JOIN users u ON u.id=s.user_id
-WHERE s.token=? AND s.expires_at > datetime('now')`, cookie.Value).
-		Scan(&u.ID, &u.Email, &u.Name, &u.Bio, &u.Location)
+	u, err := scanUser(s.db.QueryRow(`SELECT `+userCols+` FROM sessions s JOIN users u ON u.id=s.user_id
+WHERE s.token=? AND s.expires_at > datetime('now')`, cookie.Value))
 	return &u, err
 }
 
@@ -275,6 +430,14 @@ func (s *Server) startSession(w http.ResponseWriter, userID int64) error {
 	return nil
 }
 
+func (s *Server) notify(userID, actorID int64, kind, text string, refID int64) {
+	if userID == actorID || userID == 0 {
+		return
+	}
+	_, _ = s.db.Exec(`INSERT INTO notifications(user_id,actor_id,kind,text,ref_id) VALUES(?,?,?,?,?)`,
+		userID, actorID, kind, text, refID)
+}
+
 func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 	var in struct{ Email, Name, Password string }
 	if err := readJSON(r, &in); err != nil {
@@ -283,7 +446,7 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Email = strings.ToLower(strings.TrimSpace(in.Email))
 	in.Name = strings.TrimSpace(in.Name)
-	if !strings.Contains(in.Email, "@") || in.Name == "" || len(in.Password) < 8 {
+	if !strings.Contains(in.Email, "@") || in.Name == "" || len(in.Name) > 80 || len(in.Password) < 8 {
 		fail(w, 400, "name, valid email, and a password of 8+ characters are required")
 		return
 	}
@@ -292,7 +455,14 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "could not create account")
 		return
 	}
-	res, err := s.db.Exec(`INSERT INTO users(email,name,password_hash) VALUES(?,?,?)`, in.Email, in.Name, string(hash))
+	var count int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&count)
+	isAdmin := 0
+	if count == 0 {
+		isAdmin = 1 // first account administers the instance
+	}
+	res, err := s.db.Exec(`INSERT INTO users(email,name,password_hash,is_admin,last_seen) VALUES(?,?,?,?,datetime('now'))`,
+		in.Email, in.Name, string(hash), isAdmin)
 	if err != nil {
 		fail(w, 409, "an account with that email already exists")
 		return
@@ -302,7 +472,7 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "could not start session")
 		return
 	}
-	writeJSON(w, 201, User{ID: id, Email: in.Email, Name: in.Name})
+	writeJSON(w, 201, User{ID: id, Email: in.Email, Name: in.Name, Online: true, IsAdmin: isAdmin == 1})
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
@@ -311,14 +481,23 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "invalid request")
 		return
 	}
-	var u User
 	var hash string
-	err := s.db.QueryRow(`SELECT id,email,name,bio,location,password_hash FROM users WHERE email=?`,
-		strings.ToLower(strings.TrimSpace(in.Email))).Scan(&u.ID, &u.Email, &u.Name, &u.Bio, &u.Location, &hash)
+	row := s.db.QueryRow(`SELECT `+userCols+`,u.password_hash FROM users u WHERE u.email=?`,
+		strings.ToLower(strings.TrimSpace(in.Email)))
+	// scanUser can't take the extra column; scan manually
+	var u User
+	var admin, banned, online int
+	err := row.Scan(&u.ID, &u.Email, &u.Name, &u.Bio, &u.Location, &u.Status, &u.AvatarURL, &admin, &banned, &online, &hash)
 	if err != nil || bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Password)) != nil {
 		fail(w, 401, "invalid email or password")
 		return
 	}
+	if banned == 1 {
+		fail(w, 403, "this account is banned")
+		return
+	}
+	u.IsAdmin, u.Online = admin == 1, true
+	_, _ = s.db.Exec(`UPDATE users SET last_seen=datetime('now') WHERE id=?`, u.ID)
 	if err := s.startSession(w, u.ID); err != nil {
 		fail(w, 500, "could not start session")
 		return
@@ -330,62 +509,188 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request, user *User) {
 	if cookie, err := r.Cookie("circle_session"); err == nil {
 		_, _ = s.db.Exec(`DELETE FROM sessions WHERE token=?`, cookie.Value)
 	}
+	_, _ = s.db.Exec(`UPDATE users SET last_seen='' WHERE id=?`, user.ID)
 	http.SetCookie(w, &http.Cookie{Name: "circle_session", Value: "", Path: "/", HttpOnly: true, Secure: s.secure, MaxAge: -1})
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
-func (s *Server) me(w http.ResponseWriter, r *http.Request, user *User) {
-	writeJSON(w, 200, user)
-}
+func (s *Server) me(w http.ResponseWriter, r *http.Request, user *User) { writeJSON(w, 200, user) }
 
 func (s *Server) updateMe(w http.ResponseWriter, r *http.Request, user *User) {
-	var in struct{ Name, Bio, Location string }
-	if err := readJSON(r, &in); err != nil || strings.TrimSpace(in.Name) == "" {
-		fail(w, 400, "name is required")
+	var in struct{ Name, Bio, Location, Status string }
+	if err := readJSON(r, &in); err != nil || strings.TrimSpace(in.Name) == "" ||
+		len(in.Name) > 80 || len(in.Bio) > 500 || len(in.Location) > 120 || len(in.Status) > 100 {
+		fail(w, 400, "name is required; keep fields within limits")
 		return
 	}
-	_, err := s.db.Exec(`UPDATE users SET name=?,bio=?,location=? WHERE id=?`,
-		strings.TrimSpace(in.Name), strings.TrimSpace(in.Bio), strings.TrimSpace(in.Location), user.ID)
+	_, err := s.db.Exec(`UPDATE users SET name=?,bio=?,location=?,status=? WHERE id=?`,
+		strings.TrimSpace(in.Name), strings.TrimSpace(in.Bio), strings.TrimSpace(in.Location), strings.TrimSpace(in.Status), user.ID)
 	if err != nil {
 		fail(w, 500, "could not update profile")
 		return
 	}
-	user.Name, user.Bio, user.Location = strings.TrimSpace(in.Name), strings.TrimSpace(in.Bio), strings.TrimSpace(in.Location)
+	user.Name, user.Bio, user.Location, user.Status = strings.TrimSpace(in.Name), strings.TrimSpace(in.Bio), strings.TrimSpace(in.Location), strings.TrimSpace(in.Status)
 	writeJSON(w, 200, user)
 }
 
-func (s *Server) listPosts(w http.ResponseWriter, r *http.Request, user *User) {
-	rows, err := s.db.Query(`
-SELECT p.id,p.author_id,u.name,p.body,p.created_at,
+// --- uploads ---
+
+func (s *Server) saveUpload(w http.ResponseWriter, r *http.Request) (string, bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, 6<<20)
+	if err := r.ParseMultipartForm(6 << 20); err != nil {
+		fail(w, 400, "image must be 5MB or smaller")
+		return "", false
+	}
+	file, header, err := r.FormFile("image")
+	if err != nil {
+		fail(w, 400, "no image provided")
+		return "", false
+	}
+	defer file.Close()
+	if header.Size > 5<<20 {
+		fail(w, 400, "image must be 5MB or smaller")
+		return "", false
+	}
+	head := make([]byte, 512)
+	n, _ := io.ReadFull(file, head)
+	ct := http.DetectContentType(head[:n])
+	exts := map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif", "image/webp": ".webp"}
+	ext, ok := exts[ct]
+	if !ok {
+		fail(w, 400, "only jpg, png, gif, or webp images are allowed")
+		return "", false
+	}
+	raw := make([]byte, 16)
+	if _, err := rand.Read(raw); err != nil {
+		fail(w, 500, "upload failed")
+		return "", false
+	}
+	name := hex.EncodeToString(raw) + ext
+	out, err := os.OpenFile(filepath.Join(s.dataDir, "uploads", name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		fail(w, 500, "upload failed")
+		return "", false
+	}
+	defer out.Close()
+	if _, err := out.Write(head[:n]); err != nil {
+		fail(w, 500, "upload failed")
+		return "", false
+	}
+	if _, err := io.Copy(out, io.LimitReader(file, 5<<20)); err != nil {
+		fail(w, 500, "upload failed")
+		return "", false
+	}
+	return "/uploads/" + name, true
+}
+
+func (s *Server) uploadImage(w http.ResponseWriter, r *http.Request, user *User) {
+	if url, ok := s.saveUpload(w, r); ok {
+		writeJSON(w, 201, map[string]string{"url": url})
+	}
+}
+
+func (s *Server) uploadAvatar(w http.ResponseWriter, r *http.Request, user *User) {
+	url, ok := s.saveUpload(w, r)
+	if !ok {
+		return
+	}
+	_, _ = s.db.Exec(`UPDATE users SET avatar_url=? WHERE id=?`, url, user.ID)
+	user.AvatarURL = url
+	writeJSON(w, 200, user)
+}
+
+// --- posts ---
+
+const postSelect = `
+SELECT p.id,p.author_id,u.name,u.avatar_url,u.status,p.title,p.body,p.type,p.image_url,p.group_id,
+ COALESCE(g.name,''),p.created_at,
  (SELECT COUNT(*) FROM likes l WHERE l.post_id=p.id),
  EXISTS(SELECT 1 FROM likes l WHERE l.post_id=p.id AND l.user_id=?),
+ EXISTS(SELECT 1 FROM saved_posts sp WHERE sp.post_id=p.id AND sp.user_id=?),
  (SELECT COUNT(*) FROM comments c WHERE c.post_id=p.id)
-FROM posts p JOIN users u ON u.id=p.author_id
-ORDER BY p.id DESC LIMIT 100`, user.ID)
+FROM posts p JOIN users u ON u.id=p.author_id LEFT JOIN groups g ON g.id=p.group_id `
+
+func (s *Server) queryPosts(w http.ResponseWriter, user *User, where string, args ...any) {
+	full := append([]any{user.ID, user.ID}, args...)
+	rows, err := s.db.Query(postSelect+where+` ORDER BY p.id DESC LIMIT 100`, full...)
 	if err != nil {
-		fail(w, 500, "could not load feed")
+		fail(w, 500, "could not load posts")
 		return
 	}
 	defer rows.Close()
 	posts := []Post{}
 	for rows.Next() {
 		var p Post
-		var liked int
-		if err := rows.Scan(&p.ID, &p.AuthorID, &p.Author, &p.Body, &p.CreatedAt, &p.Likes, &liked, &p.Comments); err == nil {
-			p.Liked = liked == 1
+		var liked, saved int
+		if err := rows.Scan(&p.ID, &p.AuthorID, &p.Author, &p.AuthorAvatar, &p.AuthorStatus, &p.Title, &p.Body,
+			&p.Type, &p.ImageURL, &p.GroupID, &p.GroupName, &p.CreatedAt, &p.Likes, &liked, &saved, &p.Comments); err == nil {
+			p.Liked, p.Saved = liked == 1, saved == 1
 			posts = append(posts, p)
 		}
 	}
 	writeJSON(w, 200, posts)
 }
 
+func (s *Server) listPosts(w http.ResponseWriter, r *http.Request, user *User) {
+	s.queryPosts(w, user, `WHERE p.group_id=0`)
+}
+
+func (s *Server) userPosts(w http.ResponseWriter, r *http.Request, user *User) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	s.queryPosts(w, user, `WHERE p.author_id=?`, id)
+}
+
+func (s *Server) groupPosts(w http.ResponseWriter, r *http.Request, user *User) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	s.queryPosts(w, user, `WHERE p.group_id=?`, id)
+}
+
+func (s *Server) listSaved(w http.ResponseWriter, r *http.Request, user *User) {
+	s.queryPosts(w, user, `WHERE EXISTS(SELECT 1 FROM saved_posts sp WHERE sp.post_id=p.id AND sp.user_id=?)`, user.ID)
+}
+
 func (s *Server) createPost(w http.ResponseWriter, r *http.Request, user *User) {
-	var in struct{ Body string }
-	if err := readJSON(r, &in); err != nil || strings.TrimSpace(in.Body) == "" || len(in.Body) > 2000 {
-		fail(w, 400, "post must be 1-2000 characters")
+	var in struct {
+		Body     string `json:"body"`
+		Title    string `json:"title"`
+		Type     string `json:"type"`
+		ImageURL string `json:"imageUrl"`
+		GroupID  int64  `json:"groupId"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		fail(w, 400, "invalid request")
 		return
 	}
-	res, err := s.db.Exec(`INSERT INTO posts(author_id,body) VALUES(?,?)`, user.ID, strings.TrimSpace(in.Body))
+	in.Body, in.Title = strings.TrimSpace(in.Body), strings.TrimSpace(in.Title)
+	if in.Type != "note" {
+		in.Type = "post"
+	}
+	limit := 2000
+	if in.Type == "note" {
+		limit = 10000
+		if in.Title == "" || len(in.Title) > 200 {
+			fail(w, 400, "notes need a title of 200 characters or fewer")
+			return
+		}
+	}
+	if (in.Body == "" && in.ImageURL == "") || len(in.Body) > limit {
+		fail(w, 400, "post body is empty or too long")
+		return
+	}
+	if in.ImageURL != "" && !strings.HasPrefix(in.ImageURL, "/uploads/") {
+		fail(w, 400, "invalid image")
+		return
+	}
+	if in.GroupID != 0 {
+		var member int
+		_ = s.db.QueryRow(`SELECT COUNT(*) FROM group_members WHERE group_id=? AND user_id=?`, in.GroupID, user.ID).Scan(&member)
+		if member == 0 {
+			fail(w, 403, "join the group before posting")
+			return
+		}
+	}
+	res, err := s.db.Exec(`INSERT INTO posts(author_id,body,title,type,image_url,group_id) VALUES(?,?,?,?,?,?)`,
+		user.ID, in.Body, in.Title, in.Type, in.ImageURL, in.GroupID)
 	if err != nil {
 		fail(w, 500, "could not post")
 		return
@@ -396,7 +701,12 @@ func (s *Server) createPost(w http.ResponseWriter, r *http.Request, user *User) 
 
 func (s *Server) deletePost(w http.ResponseWriter, r *http.Request, user *User) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	res, err := s.db.Exec(`DELETE FROM posts WHERE id=? AND author_id=?`, id, user.ID)
+	q := `DELETE FROM posts WHERE id=? AND author_id=?`
+	args := []any{id, user.ID}
+	if user.IsAdmin {
+		q, args = `DELETE FROM posts WHERE id=?`, []any{id}
+	}
+	res, err := s.db.Exec(q, args...)
 	if err != nil {
 		fail(w, 500, "could not delete post")
 		return
@@ -408,11 +718,30 @@ func (s *Server) deletePost(w http.ResponseWriter, r *http.Request, user *User) 
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
+func (s *Server) postAuthor(id int64) int64 {
+	var author int64
+	_ = s.db.QueryRow(`SELECT author_id FROM posts WHERE id=?`, id).Scan(&author)
+	return author
+}
+
 func (s *Server) toggleLike(w http.ResponseWriter, r *http.Request, user *User) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	res, _ := s.db.Exec(`DELETE FROM likes WHERE post_id=? AND user_id=?`, id, user.ID)
 	if n, _ := res.RowsAffected(); n == 0 {
 		if _, err := s.db.Exec(`INSERT INTO likes(post_id,user_id) VALUES(?,?)`, id, user.ID); err != nil {
+			fail(w, 404, "post not found")
+			return
+		}
+		s.notify(s.postAuthor(id), user.ID, "like", user.Name+" liked your post", id)
+	}
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) toggleSave(w http.ResponseWriter, r *http.Request, user *User) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	res, _ := s.db.Exec(`DELETE FROM saved_posts WHERE post_id=? AND user_id=?`, id, user.ID)
+	if n, _ := res.RowsAffected(); n == 0 {
+		if _, err := s.db.Exec(`INSERT INTO saved_posts(post_id,user_id) VALUES(?,?)`, id, user.ID); err != nil {
 			fail(w, 404, "post not found")
 			return
 		}
@@ -422,7 +751,7 @@ func (s *Server) toggleLike(w http.ResponseWriter, r *http.Request, user *User) 
 
 func (s *Server) listComments(w http.ResponseWriter, r *http.Request, user *User) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	rows, err := s.db.Query(`SELECT c.id,u.name,c.body,c.created_at FROM comments c JOIN users u ON u.id=c.author_id WHERE c.post_id=? ORDER BY c.id`, id)
+	rows, err := s.db.Query(`SELECT c.id,c.author_id,u.name,c.body,c.created_at FROM comments c JOIN users u ON u.id=c.author_id WHERE c.post_id=? ORDER BY c.id`, id)
 	if err != nil {
 		fail(w, 500, "could not load comments")
 		return
@@ -431,7 +760,7 @@ func (s *Server) listComments(w http.ResponseWriter, r *http.Request, user *User
 	comments := []Comment{}
 	for rows.Next() {
 		var c Comment
-		if err := rows.Scan(&c.ID, &c.Author, &c.Body, &c.CreatedAt); err == nil {
+		if err := rows.Scan(&c.ID, &c.AuthorID, &c.Author, &c.Body, &c.CreatedAt); err == nil {
 			comments = append(comments, c)
 		}
 	}
@@ -449,11 +778,35 @@ func (s *Server) createComment(w http.ResponseWriter, r *http.Request, user *Use
 		fail(w, 404, "post not found")
 		return
 	}
+	s.notify(s.postAuthor(id), user.ID, "comment", user.Name+" commented on your post", id)
 	writeJSON(w, 201, map[string]bool{"ok": true})
 }
 
+// --- people / profiles ---
+
+func (s *Server) friendStatus(me, other int64) string {
+	if me == other {
+		return "self"
+	}
+	var status string
+	var requester int64
+	err := s.db.QueryRow(`SELECT requester_id,status FROM friendships
+WHERE (requester_id=? AND addressee_id=?) OR (requester_id=? AND addressee_id=?)`,
+		me, other, other, me).Scan(&requester, &status)
+	if err != nil {
+		return "none"
+	}
+	if status == "accepted" {
+		return "accepted"
+	}
+	if requester == me {
+		return "pending_out"
+	}
+	return "pending_in"
+}
+
 func (s *Server) listUsers(w http.ResponseWriter, r *http.Request, user *User) {
-	rows, err := s.db.Query(`SELECT id,email,name,bio,location FROM users WHERE id<>? ORDER BY name LIMIT 100`, user.ID)
+	rows, err := s.db.Query(`SELECT `+userCols+` FROM users u WHERE u.id<>? AND u.is_banned=0 ORDER BY u.name LIMIT 100`, user.ID)
 	if err != nil {
 		fail(w, 500, "could not load people")
 		return
@@ -461,13 +814,77 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request, user *User) {
 	defer rows.Close()
 	users := []User{}
 	for rows.Next() {
-		var u User
-		if err := rows.Scan(&u.ID, &u.Email, &u.Name, &u.Bio, &u.Location); err == nil {
+		if u, err := scanUser(rows); err == nil {
 			u.Email = ""
+			u.Friend = s.friendStatus(user.ID, u.ID)
 			users = append(users, u)
 		}
 	}
 	writeJSON(w, 200, users)
+}
+
+func (s *Server) getUser(w http.ResponseWriter, r *http.Request, user *User) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	u, err := scanUser(s.db.QueryRow(`SELECT `+userCols+` FROM users u WHERE u.id=?`, id))
+	if err != nil {
+		fail(w, 404, "user not found")
+		return
+	}
+	if u.ID != user.ID {
+		u.Email = ""
+	}
+	u.Friend = s.friendStatus(user.ID, u.ID)
+	writeJSON(w, 200, u)
+}
+
+func (s *Server) poke(w http.ResponseWriter, r *http.Request, user *User) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if id == user.ID {
+		fail(w, 400, "you cannot poke yourself")
+		return
+	}
+	var exists int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM users WHERE id=?`, id).Scan(&exists)
+	if exists == 0 {
+		fail(w, 404, "user not found")
+		return
+	}
+	s.notify(id, user.ID, "poke", user.Name+" poked you", user.ID)
+	writeJSON(w, 201, map[string]bool{"ok": true})
+}
+
+func (s *Server) listWall(w http.ResponseWriter, r *http.Request, user *User) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	rows, err := s.db.Query(`SELECT c.id,c.author_id,u.name,c.body,c.created_at FROM wall_comments c
+JOIN users u ON u.id=c.author_id WHERE c.profile_id=? ORDER BY c.id DESC LIMIT 100`, id)
+	if err != nil {
+		fail(w, 500, "could not load wall")
+		return
+	}
+	defer rows.Close()
+	out := []Comment{}
+	for rows.Next() {
+		var c Comment
+		if err := rows.Scan(&c.ID, &c.AuthorID, &c.Author, &c.Body, &c.CreatedAt); err == nil {
+			out = append(out, c)
+		}
+	}
+	writeJSON(w, 200, out)
+}
+
+func (s *Server) createWall(w http.ResponseWriter, r *http.Request, user *User) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var in struct{ Body string }
+	if err := readJSON(r, &in); err != nil || strings.TrimSpace(in.Body) == "" || len(in.Body) > 1000 {
+		fail(w, 400, "wall comment must be 1-1000 characters")
+		return
+	}
+	if _, err := s.db.Exec(`INSERT INTO wall_comments(profile_id,author_id,body) VALUES(?,?,?)`, id, user.ID, strings.TrimSpace(in.Body)); err != nil {
+		fail(w, 404, "user not found")
+		return
+	}
+	s.notify(id, user.ID, "wall", user.Name+" wrote on your wall", id)
+	writeJSON(w, 201, map[string]bool{"ok": true})
 }
 
 func (s *Server) requestFriend(w http.ResponseWriter, r *http.Request, user *User) {
@@ -476,10 +893,15 @@ func (s *Server) requestFriend(w http.ResponseWriter, r *http.Request, user *Use
 		fail(w, 400, "you cannot friend yourself")
 		return
 	}
-	if _, err := s.db.Exec(`INSERT OR IGNORE INTO friendships(requester_id,addressee_id) VALUES(?,?)`, user.ID, id); err != nil {
+	if s.friendStatus(user.ID, id) != "none" {
+		writeJSON(w, 200, map[string]bool{"ok": true})
+		return
+	}
+	if _, err := s.db.Exec(`INSERT INTO friendships(requester_id,addressee_id) VALUES(?,?)`, user.ID, id); err != nil {
 		fail(w, 404, "user not found")
 		return
 	}
+	s.notify(id, user.ID, "friend_request", user.Name+" sent you a friend request", user.ID)
 	writeJSON(w, 201, map[string]bool{"ok": true})
 }
 
@@ -494,8 +916,11 @@ func (s *Server) acceptFriend(w http.ResponseWriter, r *http.Request, user *User
 		fail(w, 404, "request not found")
 		return
 	}
+	s.notify(id, user.ID, "friend_accept", user.Name+" accepted your friend request", user.ID)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
+
+// --- messages ---
 
 func (s *Server) listMessages(w http.ResponseWriter, r *http.Request, user *User) {
 	other, _ := strconv.ParseInt(r.PathValue("userId"), 10, 64)
@@ -527,7 +952,217 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request, user *User)
 		fail(w, 404, "user not found")
 		return
 	}
+	s.notify(other, user.ID, "message", user.Name+" sent you a message", user.ID)
 	writeJSON(w, 201, map[string]bool{"ok": true})
+}
+
+// --- groups ---
+
+const groupSelect = `
+SELECT g.id,g.name,g.description,g.owner_id,u.name,
+ (SELECT COUNT(*) FROM group_members m WHERE m.group_id=g.id),
+ EXISTS(SELECT 1 FROM group_members m WHERE m.group_id=g.id AND m.user_id=?),
+ g.created_at
+FROM groups g JOIN users u ON u.id=g.owner_id `
+
+func scanGroup(sc interface{ Scan(...any) error }) (Group, error) {
+	var g Group
+	var joined int
+	err := sc.Scan(&g.ID, &g.Name, &g.Description, &g.OwnerID, &g.Owner, &g.Members, &joined, &g.CreatedAt)
+	g.Joined = joined == 1
+	return g, err
+}
+
+func (s *Server) listGroups(w http.ResponseWriter, r *http.Request, user *User) {
+	rows, err := s.db.Query(groupSelect+`ORDER BY g.id DESC LIMIT 100`, user.ID)
+	if err != nil {
+		fail(w, 500, "could not load groups")
+		return
+	}
+	defer rows.Close()
+	groups := []Group{}
+	for rows.Next() {
+		if g, err := scanGroup(rows); err == nil {
+			groups = append(groups, g)
+		}
+	}
+	writeJSON(w, 200, groups)
+}
+
+func (s *Server) createGroup(w http.ResponseWriter, r *http.Request, user *User) {
+	var in struct{ Name, Description string }
+	if err := readJSON(r, &in); err != nil || strings.TrimSpace(in.Name) == "" || len(in.Name) > 100 || len(in.Description) > 500 {
+		fail(w, 400, "group name is required (max 100 chars)")
+		return
+	}
+	res, err := s.db.Exec(`INSERT INTO groups(name,description,owner_id) VALUES(?,?,?)`,
+		strings.TrimSpace(in.Name), strings.TrimSpace(in.Description), user.ID)
+	if err != nil {
+		fail(w, 500, "could not create group")
+		return
+	}
+	id, _ := res.LastInsertId()
+	_, _ = s.db.Exec(`INSERT INTO group_members(group_id,user_id) VALUES(?,?)`, id, user.ID)
+	writeJSON(w, 201, map[string]int64{"id": id})
+}
+
+func (s *Server) getGroup(w http.ResponseWriter, r *http.Request, user *User) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	g, err := scanGroup(s.db.QueryRow(groupSelect+`WHERE g.id=?`, user.ID, id))
+	if err != nil {
+		fail(w, 404, "group not found")
+		return
+	}
+	writeJSON(w, 200, g)
+}
+
+func (s *Server) joinGroup(w http.ResponseWriter, r *http.Request, user *User) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if _, err := s.db.Exec(`INSERT OR IGNORE INTO group_members(group_id,user_id) VALUES(?,?)`, id, user.ID); err != nil {
+		fail(w, 404, "group not found")
+		return
+	}
+	var owner int64
+	var name string
+	_ = s.db.QueryRow(`SELECT owner_id,name FROM groups WHERE id=?`, id).Scan(&owner, &name)
+	s.notify(owner, user.ID, "group_join", user.Name+" joined your group "+name, id)
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) leaveGroup(w http.ResponseWriter, r *http.Request, user *User) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	_, _ = s.db.Exec(`DELETE FROM group_members WHERE group_id=? AND user_id=?`, id, user.ID)
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+// --- notifications / search / shoutbox / admin ---
+
+func (s *Server) listNotifications(w http.ResponseWriter, r *http.Request, user *User) {
+	rows, err := s.db.Query(`SELECT n.id,n.kind,n.text,n.actor_id,u.name,n.ref_id,n.is_read,n.created_at
+FROM notifications n JOIN users u ON u.id=n.actor_id WHERE n.user_id=? ORDER BY n.id DESC LIMIT 100`, user.ID)
+	if err != nil {
+		fail(w, 500, "could not load notifications")
+		return
+	}
+	defer rows.Close()
+	out := []Notification{}
+	unread := 0
+	for rows.Next() {
+		var n Notification
+		var read int
+		if err := rows.Scan(&n.ID, &n.Kind, &n.Text, &n.ActorID, &n.Actor, &n.RefID, &read, &n.CreatedAt); err == nil {
+			n.Read = read == 1
+			if !n.Read {
+				unread++
+			}
+			out = append(out, n)
+		}
+	}
+	writeJSON(w, 200, map[string]any{"notifications": out, "unread": unread})
+}
+
+func (s *Server) readNotifications(w http.ResponseWriter, r *http.Request, user *User) {
+	_, _ = s.db.Exec(`UPDATE notifications SET is_read=1 WHERE user_id=?`, user.ID)
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) search(w http.ResponseWriter, r *http.Request, user *User) {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if q == "" || len(q) > 100 {
+		writeJSON(w, 200, map[string]any{"users": []User{}, "posts": []Post{}})
+		return
+	}
+	like := "%" + strings.ReplaceAll(strings.ReplaceAll(q, "%", `\%`), "_", `\_`) + "%"
+	users := []User{}
+	if rows, err := s.db.Query(`SELECT `+userCols+` FROM users u WHERE u.is_banned=0 AND (u.name LIKE ? ESCAPE '\' OR u.bio LIKE ? ESCAPE '\' OR u.location LIKE ? ESCAPE '\') ORDER BY u.name LIMIT 50`, like, like, like); err == nil {
+		for rows.Next() {
+			if u, err := scanUser(rows); err == nil {
+				u.Email = ""
+				u.Friend = s.friendStatus(user.ID, u.ID)
+				users = append(users, u)
+			}
+		}
+		rows.Close()
+	}
+	posts := []Post{}
+	if rows, err := s.db.Query(postSelect+`WHERE (p.body LIKE ? ESCAPE '\' OR p.title LIKE ? ESCAPE '\') ORDER BY p.id DESC LIMIT 50`,
+		user.ID, user.ID, like, like); err == nil {
+		for rows.Next() {
+			var p Post
+			var liked, saved int
+			if err := rows.Scan(&p.ID, &p.AuthorID, &p.Author, &p.AuthorAvatar, &p.AuthorStatus, &p.Title, &p.Body,
+				&p.Type, &p.ImageURL, &p.GroupID, &p.GroupName, &p.CreatedAt, &p.Likes, &liked, &saved, &p.Comments); err == nil {
+				p.Liked, p.Saved = liked == 1, saved == 1
+				posts = append(posts, p)
+			}
+		}
+		rows.Close()
+	}
+	writeJSON(w, 200, map[string]any{"users": users, "posts": posts})
+}
+
+func (s *Server) listShouts(w http.ResponseWriter, r *http.Request, user *User) {
+	rows, err := s.db.Query(`SELECT s.id,s.author_id,u.name,s.body,s.created_at FROM shouts s
+JOIN users u ON u.id=s.author_id ORDER BY s.id DESC LIMIT 50`)
+	if err != nil {
+		fail(w, 500, "could not load shoutbox")
+		return
+	}
+	defer rows.Close()
+	out := []Shout{}
+	for rows.Next() {
+		var sh Shout
+		if err := rows.Scan(&sh.ID, &sh.AuthorID, &sh.Author, &sh.Body, &sh.CreatedAt); err == nil {
+			out = append(out, sh)
+		}
+	}
+	writeJSON(w, 200, out)
+}
+
+func (s *Server) createShout(w http.ResponseWriter, r *http.Request, user *User) {
+	var in struct{ Body string }
+	if err := readJSON(r, &in); err != nil || strings.TrimSpace(in.Body) == "" || len(in.Body) > 300 {
+		fail(w, 400, "shout must be 1-300 characters")
+		return
+	}
+	if _, err := s.db.Exec(`INSERT INTO shouts(author_id,body) VALUES(?,?)`, user.ID, strings.TrimSpace(in.Body)); err != nil {
+		fail(w, 500, "could not shout")
+		return
+	}
+	writeJSON(w, 201, map[string]bool{"ok": true})
+}
+
+func (s *Server) adminBan(w http.ResponseWriter, r *http.Request, user *User) {
+	if !user.IsAdmin {
+		fail(w, 403, "admins only")
+		return
+	}
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if id == user.ID {
+		fail(w, 400, "you cannot ban yourself")
+		return
+	}
+	var in struct {
+		Banned bool `json:"banned"`
+	}
+	_ = readJSON(r, &in)
+	banned := 0
+	if in.Banned {
+		banned = 1
+	}
+	res, err := s.db.Exec(`UPDATE users SET is_banned=? WHERE id=?`, banned, id)
+	if err != nil {
+		fail(w, 500, "could not update user")
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		fail(w, 404, "user not found")
+		return
+	}
+	if banned == 1 {
+		_, _ = s.db.Exec(`DELETE FROM sessions WHERE user_id=?`, id)
+	}
+	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
 func Run() error {
