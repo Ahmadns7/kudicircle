@@ -1,6 +1,6 @@
 package app
 
-// Facebook-style feature expansion, written from scratch for MercuReal Chat:
+// Facebook-style feature expansion, written from scratch for KudiCircle:
 // stories, reactions, shares, follows, events, marketplace, threaded
 // comments, audiences, mentions, memories, and polls. Original code and UI.
 

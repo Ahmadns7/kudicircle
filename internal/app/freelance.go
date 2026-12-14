@@ -1,6 +1,6 @@
 package app
 
-// Freelancing for MercuReal Chat: freelancer profiles, services, jobs,
+// Freelancing for KudiCircle: freelancer profiles, services, jobs,
 // proposals, escrow contracts, disputes, featured listings, ratings, and
 // recommended freelancers. All money movement goes through the ledger in
 // money.go (test mode only). Original code and UI.
@@ -881,7 +881,9 @@ func (s *Server) hireService(w http.ResponseWriter, r *http.Request, user *User)
 			}
 			seenAddon := map[int64]bool{}
 			for _, addonID := range in.AddonIDs {
-				if seenAddon[addonID] { continue }
+				if seenAddon[addonID] {
+					continue
+				}
 				seenAddon[addonID] = true
 				var addonPrice int64
 				if err := tx.QueryRow(`SELECT price_kobo FROM service_addons WHERE id=? AND service_id=?`, addonID, id).Scan(&addonPrice); err != nil {
@@ -1394,35 +1396,35 @@ func (s *Server) hireProposal(w http.ResponseWriter, r *http.Request, user *User
 // --- contracts ---
 
 type contract struct {
-	ID            int64       `json:"id"`
-	SourceType    string      `json:"sourceType"`
-	ServiceID     int64       `json:"serviceId"`
-	JobID         int64       `json:"jobId"`
-	ClientID      int64       `json:"clientId"`
-	Client        string      `json:"client"`
-	FreelancerID  int64       `json:"freelancerId"`
-	Freelancer    string      `json:"freelancer"`
-	Title         string      `json:"title"`
-	AmountKobo    int64       `json:"amountKobo"`
-	CommissionBps int64       `json:"commissionBps"`
-	DeliveryDays  int         `json:"deliveryDays"`
-	Status        string      `json:"status"`
-	DeliveredAt   string      `json:"deliveredAt"`
-	Resolution    string      `json:"resolution"`
-	Kind          string      `json:"kind"`
-	HourlyRateKobo int64      `json:"hourlyRateKobo"`
-	WeeklyLimitMinutes int    `json:"weeklyLimitMinutes"`
-	ReleasedKobo  int64       `json:"releasedKobo"`
-	RefundedKobo  int64       `json:"refundedKobo"`
-	RemainingKobo int64       `json:"remainingKobo"`
-	Revisions     int         `json:"revisions"`
-	PackageName   string      `json:"packageName"`
-	CreatedAt     string      `json:"createdAt"`
-	UpdatedAt     string      `json:"updatedAt"`
-	Deliveries    []delivery  `json:"deliveries,omitempty"`
-	Statements    []statement `json:"statements,omitempty"`
-	Reviews       []review    `json:"reviews,omitempty"`
-	MyReview      bool        `json:"myReview"`
+	ID                 int64       `json:"id"`
+	SourceType         string      `json:"sourceType"`
+	ServiceID          int64       `json:"serviceId"`
+	JobID              int64       `json:"jobId"`
+	ClientID           int64       `json:"clientId"`
+	Client             string      `json:"client"`
+	FreelancerID       int64       `json:"freelancerId"`
+	Freelancer         string      `json:"freelancer"`
+	Title              string      `json:"title"`
+	AmountKobo         int64       `json:"amountKobo"`
+	CommissionBps      int64       `json:"commissionBps"`
+	DeliveryDays       int         `json:"deliveryDays"`
+	Status             string      `json:"status"`
+	DeliveredAt        string      `json:"deliveredAt"`
+	Resolution         string      `json:"resolution"`
+	Kind               string      `json:"kind"`
+	HourlyRateKobo     int64       `json:"hourlyRateKobo"`
+	WeeklyLimitMinutes int         `json:"weeklyLimitMinutes"`
+	ReleasedKobo       int64       `json:"releasedKobo"`
+	RefundedKobo       int64       `json:"refundedKobo"`
+	RemainingKobo      int64       `json:"remainingKobo"`
+	Revisions          int         `json:"revisions"`
+	PackageName        string      `json:"packageName"`
+	CreatedAt          string      `json:"createdAt"`
+	UpdatedAt          string      `json:"updatedAt"`
+	Deliveries         []delivery  `json:"deliveries,omitempty"`
+	Statements         []statement `json:"statements,omitempty"`
+	Reviews            []review    `json:"reviews,omitempty"`
+	MyReview           bool        `json:"myReview"`
 }
 
 type delivery struct {
@@ -1465,7 +1467,9 @@ func scanContract(sc interface{ Scan(...any) error }) (contract, error) {
 		&c.Kind, &c.HourlyRateKobo, &c.WeeklyLimitMinutes, &c.ReleasedKobo, &c.RefundedKobo,
 		&c.Revisions, &c.PackageName)
 	c.RemainingKobo = c.AmountKobo - c.ReleasedKobo - c.RefundedKobo
-	if c.RemainingKobo < 0 { c.RemainingKobo = 0 }
+	if c.RemainingKobo < 0 {
+		c.RemainingKobo = 0
+	}
 	return c, err
 }
 
@@ -1582,8 +1586,12 @@ func transitionTx(tx *sql.Tx, id int64, from []string, to string) (bool, error) 
 // refundEscrow returns the full escrow amount to the client.
 func refundEscrow(tx *sql.Tx, actor *User, c contract, kind, memo string) error {
 	remaining := c.AmountKobo - c.ReleasedKobo - c.RefundedKobo
-	if remaining <= 0 { return nil }
-	if _, err := tx.Exec(`UPDATE contracts SET refunded_kobo=refunded_kobo+? WHERE id=?`, remaining, c.ID); err != nil { return err }
+	if remaining <= 0 {
+		return nil
+	}
+	if _, err := tx.Exec(`UPDATE contracts SET refunded_kobo=refunded_kobo+? WHERE id=?`, remaining, c.ID); err != nil {
+		return err
+	}
 	_, err := postLedger(tx, kind, actor.ID, c.ID, remaining, 0, memo, []ledgerEntry{
 		{acctEscrow, -remaining},
 		{userAccount(c.ClientID), remaining},
@@ -1594,8 +1602,12 @@ func refundEscrow(tx *sql.Tx, actor *User, c contract, kind, memo string) error 
 // releaseEscrow pays the freelancer minus commission; commission to platform.
 func releaseEscrow(tx *sql.Tx, actor *User, c contract, freelancerShare int64, kind string) (commission int64, err error) {
 	remaining := c.AmountKobo - c.ReleasedKobo - c.RefundedKobo
-	if freelancerShare > remaining { freelancerShare = remaining }
-	if freelancerShare < 0 { freelancerShare = 0 }
+	if freelancerShare > remaining {
+		freelancerShare = remaining
+	}
+	if freelancerShare < 0 {
+		freelancerShare = 0
+	}
 	commission = feeFromBps(freelancerShare, c.CommissionBps)
 	clientShare := remaining - freelancerShare
 	entries := []ledgerEntry{{acctEscrow, -remaining}}
@@ -1608,7 +1620,9 @@ func releaseEscrow(tx *sql.Tx, actor *User, c contract, freelancerShare int64, k
 	if commission > 0 {
 		entries = append(entries, ledgerEntry{acctPlatform, commission})
 	}
-	if _, err := tx.Exec(`UPDATE contracts SET released_kobo=released_kobo+?,refunded_kobo=refunded_kobo+? WHERE id=?`, freelancerShare, clientShare, c.ID); err != nil { return 0, err }
+	if _, err := tx.Exec(`UPDATE contracts SET released_kobo=released_kobo+?,refunded_kobo=refunded_kobo+? WHERE id=?`, freelancerShare, clientShare, c.ID); err != nil {
+		return 0, err
+	}
 	_, err = postLedger(tx, kind, actor.ID, c.ID, remaining, commission,
 		"Escrow released: "+c.Title, entries)
 	return commission, err

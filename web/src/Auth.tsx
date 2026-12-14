@@ -201,7 +201,7 @@ export function AuthScreen({ onAuthed }: { onAuthed: (user: AuthUser) => void })
     <div className="grid min-h-screen place-items-center bg-slate-50 px-4 py-8 text-slate-700 dark:bg-slate-950 dark:text-slate-300">
       <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8 dark:border-slate-800 dark:bg-slate-900">
         <p className="text-4xl" aria-hidden="true">◉</p>
-        <h1 className="mt-3 text-3xl font-extrabold text-slate-900 dark:text-white">MercuReal Chat</h1>
+        <h1 className="mt-3 text-3xl font-extrabold text-slate-900 dark:text-white">KudiCircle</h1>
         <p className="mt-2 text-sm">
           {mode === 'login' && 'Welcome back — sign in with your email or username.'}
           {mode === 'signup' && 'Create your account — feed, groups, freelance work, and private messaging.'}

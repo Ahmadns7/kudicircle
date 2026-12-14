@@ -119,7 +119,7 @@ export default function App() {
     setMessages(await api<Message[]>(`/api/messages/${person.id}`))
   }
 
-  if (loading) return <div className="grid min-h-screen place-items-center bg-slate-50 text-slate-600 dark:bg-slate-950 dark:text-slate-300">Loading MercuReal Chat…</div>
+  if (loading) return <div className="grid min-h-screen place-items-center bg-slate-50 text-slate-600 dark:bg-slate-950 dark:text-slate-300">Loading KudiCircle…</div>
   if (!me) return <AuthScreen onAuthed={onAuthed} />
 
   return (
@@ -128,7 +128,7 @@ export default function App() {
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-5 py-3">
           <button onClick={() => go({ kind: 'home' })} className="flex items-center gap-2 text-lg font-extrabold text-slate-900 dark:text-white">
             <span className="grid h-9 w-9 place-items-center rounded-full bg-gradient-to-br from-amber-400 to-orange-600 text-white">◉</span>
-            MercuReal Chat
+            KudiCircle
           </button>
           <nav className="flex gap-1 text-sm font-semibold">
             <button onClick={() => go({ kind: 'home' })} className="rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">Feed</button>

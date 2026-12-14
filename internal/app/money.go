@@ -1,6 +1,6 @@
 package app
 
-// Test-mode wallet + double-entry ledger for MercuReal Chat freelancing.
+// Test-mode wallet + double-entry ledger for KudiCircle freelancing.
 //
 // Money rules enforced here:
 //   - Integer kobo only; amounts enter the API as decimal strings (max 2dp)

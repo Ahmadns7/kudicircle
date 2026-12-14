@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { BadgesLine, ContestsTab, ContractMarketTools, FavoriteButton, MarketMoreTab, OffersTab, SendOfferButton, ServiceExtrasView } from './Market'
 
-// Freelancing + test-mode wallet for MercuReal Chat. Original UI.
+// Freelancing + test-mode wallet for KudiCircle. Original UI.
 // All money is integer kobo from the API; displayed as ₦ with 2 decimals.
 
 export type Me = { id: number; name: string; username: string; avatarUrl: string; isAdmin: boolean }

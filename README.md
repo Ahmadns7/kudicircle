@@ -1,4 +1,4 @@
-# MercuReal Chat
+# KudiCircle
 
 A modern social-network core built from scratch by Ahmad Nasir Sadiq of
 MercuReal Tech Solutions. Original code and UI — Go API + React frontend,

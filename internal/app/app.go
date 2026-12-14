@@ -375,12 +375,12 @@ func (s *Server) seedDemo() {
 	}
 	hash, _ := bcrypt.GenerateFromPassword([]byte("demo-password"), bcrypt.DefaultCost)
 	res, err := s.db.Exec(`INSERT INTO users(email,name,password_hash,bio,location,status,is_admin,username) VALUES(?,?,?,?,?,?,1,'demo')`,
-		"demo@mercureal.chat", "Demo User", string(hash), "Exploring MercuReal Chat.", "Kano, Nigeria", "Building in public")
+		"demo@mercureal.chat", "Demo User", string(hash), "Exploring KudiCircle.", "Kano, Nigeria", "Building in public")
 	if err != nil {
 		return
 	}
 	id, _ := res.LastInsertId()
-	_, _ = s.db.Exec(`INSERT INTO posts(author_id,body) VALUES(?,?)`, id, "Welcome to MercuReal Chat — a modern social core built with Go and React.")
+	_, _ = s.db.Exec(`INSERT INTO posts(author_id,body) VALUES(?,?)`, id, "Welcome to KudiCircle — a modern social core built with Go and React.")
 	_, _ = s.db.Exec(`INSERT INTO posts(author_id,body) VALUES(?,?)`, id, "Create an account, post to the feed, join a group, and message other members privately.")
 	g, _ := s.db.Exec(`INSERT INTO groups(name,description,owner_id) VALUES(?,?,?)`, "MercuReal Builders", "A place to share what you are building.", id)
 	gid, _ := g.LastInsertId()
@@ -1306,7 +1306,7 @@ func Run() error {
 		return err
 	}
 	addr := env("ADDR", "127.0.0.1:8080")
-	log.Printf("MercuReal Chat listening on %s", addr)
+	log.Printf("KudiCircle listening on %s", addr)
 	server := &http.Server{
 		Addr: addr, Handler: s.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,

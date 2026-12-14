@@ -705,7 +705,7 @@ VALUES(?,?,?,?,?,datetime('now'),0)`, in.Email, in.Name, string(hash), isAdmin, 
 	}
 	id, _ := res.LastInsertId()
 	if token, err := s.issueAuthToken(id, "verify", verifyTTL); err == nil {
-		sendAuthEmail(in.Email, "Verify your MercuReal Chat email",
+		sendAuthEmail(in.Email, "Verify your KudiCircle email",
 			s.baseURL(r)+"/?verify="+token)
 	}
 	remember := in.RememberMe == nil || *in.RememberMe
@@ -845,7 +845,7 @@ func (s *Server) forgotPassword(w http.ResponseWriter, r *http.Request) {
 	if err := s.db.QueryRow(`SELECT id,email FROM users WHERE lower(trim(email))=? OR lower(username)=? LIMIT 1`,
 		identifier, identifier).Scan(&id, &email); err == nil {
 		if token, err := s.issueAuthToken(id, "reset", resetTTL); err == nil {
-			sendAuthEmail(email, "Reset your MercuReal Chat password",
+			sendAuthEmail(email, "Reset your KudiCircle password",
 				s.baseURL(r)+"/?reset="+token)
 		}
 	}
@@ -922,7 +922,7 @@ func (s *Server) resendVerification(w http.ResponseWriter, r *http.Request, user
 		return
 	}
 	if token, err := s.issueAuthToken(user.ID, "verify", verifyTTL); err == nil {
-		sendAuthEmail(user.Email, "Verify your MercuReal Chat email", s.baseURL(r)+"/?verify="+token)
+		sendAuthEmail(user.Email, "Verify your KudiCircle email", s.baseURL(r)+"/?verify="+token)
 	}
 	writeJSON(w, 200, map[string]any{"ok": true, "message": "Verification link created (check the server log until email is connected)."})
 }
