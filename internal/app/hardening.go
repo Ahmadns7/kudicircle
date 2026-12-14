@@ -131,30 +131,35 @@ func (s *Server) apiGuard(next http.Handler) http.Handler {
 			}
 		}
 		next.ServeHTTP(w, r)
+		// Flush Web Push queued by notifications created in this request
+		// (notifyTx rows commit with their handler transaction).
+		if isMutatingMethod(r.Method) && strings.HasPrefix(r.URL.Path, "/api/") {
+			go s.dispatchPushQueue()
+		}
 	})
 }
 
 // --- static assets: caching, gzip, conditional requests ---
 
 var staticContentTypes = map[string]string{
-	".html":  "text/html; charset=utf-8",
-	".js":    "text/javascript; charset=utf-8",
-	".mjs":   "text/javascript; charset=utf-8",
-	".css":   "text/css; charset=utf-8",
-	".json":  "application/json",
+	".html":        "text/html; charset=utf-8",
+	".js":          "text/javascript; charset=utf-8",
+	".mjs":         "text/javascript; charset=utf-8",
+	".css":         "text/css; charset=utf-8",
+	".json":        "application/json",
 	".webmanifest": "application/manifest+json",
-	".map":   "application/json",
-	".svg":   "image/svg+xml",
-	".txt":   "text/plain; charset=utf-8",
-	".xml":   "application/xml",
-	".png":   "image/png",
-	".jpg":   "image/jpeg",
-	".jpeg":  "image/jpeg",
-	".gif":   "image/gif",
-	".webp":  "image/webp",
-	".ico":   "image/x-icon",
-	".woff":  "font/woff",
-	".woff2": "font/woff2",
+	".map":         "application/json",
+	".svg":         "image/svg+xml",
+	".txt":         "text/plain; charset=utf-8",
+	".xml":         "application/xml",
+	".png":         "image/png",
+	".jpg":         "image/jpeg",
+	".jpeg":        "image/jpeg",
+	".gif":         "image/gif",
+	".webp":        "image/webp",
+	".ico":         "image/x-icon",
+	".woff":        "font/woff",
+	".woff2":       "font/woff2",
 }
 
 // compressibleExts are text formats worth gzipping. Already-compressed

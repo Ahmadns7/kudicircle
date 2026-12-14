@@ -11,6 +11,9 @@ const ContractMarketTools = lazy(() => import('./Market').then((m) => ({ default
 const BadgesLine = lazy(() => import('./Market').then((m) => ({ default: m.BadgesLine })))
 const FavoriteButton = lazy(() => import('./Market').then((m) => ({ default: m.FavoriteButton })))
 const SendOfferButton = lazy(() => import('./Market').then((m) => ({ default: m.SendOfferButton })))
+// Growth cards (referrals + push) are their own chunk too.
+const ReferralCard = lazy(() => import('./Growth').then((m) => ({ default: m.ReferralCard })))
+const PushSettingsCard = lazy(() => import('./Growth').then((m) => ({ default: m.PushSettingsCard })))
 
 // Freelancing + test-mode wallet for KudiCircle. Original UI.
 // All money is integer kobo from the API; displayed as ₦ with 2 decimals.
@@ -208,6 +211,10 @@ export function WalletView({ me }: { me: Me }) {
           <button disabled={page <= 1} className={chip} onClick={() => setPage(page - 1)}>← Newer</button>
           <button disabled={!wallet.hasMore} className={chip} onClick={() => setPage(page + 1)}>Older →</button>
         </div>
+      </div>
+      <div className="mt-4 space-y-4">
+        <Suspense fallback={<Skeleton className="h-40 rounded-3xl" />}><ReferralCard /></Suspense>
+        <Suspense fallback={<Skeleton className="h-40 rounded-3xl" />}><PushSettingsCard /></Suspense>
       </div>
       {me.isAdmin && <AdminMoney />}
     </div>

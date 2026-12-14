@@ -1,6 +1,7 @@
 package app
 
 import (
+	"crypto/ecdsa"
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
@@ -35,6 +36,16 @@ type Server struct {
 	// compressed static-asset cache (see hardening.go)
 	gzipMu    sync.Mutex
 	gzipCache map[string][]byte
+	// Web Push (see growth.go). pushHTTPClient/pushAllowLocal are fields
+	// so tests can substitute a local capture endpoint.
+	pushHTTPClient    *http.Client
+	pushAllowLocal    bool
+	vapidPublic       []byte
+	vapidPrivate      *ecdsa.PrivateKey
+	vapidSubject      string
+	pushMu            sync.Mutex
+	pushDispatching   bool
+	pushDispatchAgain bool
 }
 
 type User struct {
@@ -148,19 +159,24 @@ func newServer(honorSeedEnv bool) (*Server, error) {
 	}
 	// _txlock=immediate makes every sql.Tx start with BEGIN IMMEDIATE, so
 	// money actions hold the write lock before checking balances/state.
-	db, err := sql.Open("sqlite3", filepath.Join(dataDir, "circle.db")+"?_journal_mode=WAL&_foreign_keys=on&_busy_timeout=5000&_txlock=immediate")
+	db, err := sql.Open("sqlite3", filepath.Join(dataDir, "circle.db")+"?_journal_mode=WAL&_foreign_keys=on&_busy_timeout=10000&_txlock=immediate")
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(1)
+	// WAL allows concurrent readers; writers still serialize via
+	// BEGIN IMMEDIATE + busy_timeout. A small pool stops one slow query
+	// from stalling every request (observed live: captcha endpoint hung).
+	db.SetMaxOpenConns(4)
 	s := &Server{
 		db: db, dataDir: dataDir,
-		webDir:     env("WEB_DIR", "./web/dist"),
-		secure:     os.Getenv("SECURE_COOKIES") == "true",
-		demoMode:   os.Getenv("DEMO_MODE") == "true",
-		moneyHits:  map[string][]time.Time{},
-		authHits:   map[string][]time.Time{},
-		trustProxy: os.Getenv("TRUST_PROXY") == "true",
+		webDir:         env("WEB_DIR", "./web/dist"),
+		secure:         os.Getenv("SECURE_COOKIES") == "true",
+		demoMode:       os.Getenv("DEMO_MODE") == "true",
+		moneyHits:      map[string][]time.Time{},
+		authHits:       map[string][]time.Time{},
+		trustProxy:     os.Getenv("TRUST_PROXY") == "true",
+		pushHTTPClient: &http.Client{Timeout: 10 * time.Second},
+		pushAllowLocal: os.Getenv("PUSH_ALLOW_LOCAL_ENDPOINTS") == "true",
 	}
 	if err := s.migrate(); err != nil {
 		return nil, err
@@ -179,6 +195,11 @@ func newServer(honorSeedEnv bool) (*Server, error) {
 			log.Printf("SEED_DEMO: demo seed complete: %s", result)
 		}
 	}
+	// Seed/demo users created above get referral codes now (migrate
+	// already backfilled pre-existing users); then flush any push rows
+	// queued before a restart.
+	_ = s.backfillReferralCodes()
+	go s.dispatchPushQueue()
 	return s, nil
 }
 
@@ -386,6 +407,10 @@ CREATE TABLE IF NOT EXISTS shouts(
 	if err := s.migrateMarket(); err != nil {
 		return err
 	}
+	// After migrateFreelance/migrateMarket: ledger + contracts tables exist.
+	if err := s.migrateGrowth(); err != nil {
+		return err
+	}
 	return s.migrateIndexes()
 }
 
@@ -492,6 +517,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/memories", s.requireAuth(s.memories))
 	s.registerFreelanceRoutes(mux)
 	s.registerMarketRoutes(mux)
+	s.registerGrowthRoutes(mux)
 	mux.HandleFunc("GET /uploads/", s.serveUpload)
 	mux.Handle("/", s.static())
 	return s.securityHeaders(s.apiGuard(mux))
@@ -546,8 +572,22 @@ func (s *Server) notify(userID, actorID int64, kind, text string, refID int64) {
 	if userID == actorID || userID == 0 {
 		return
 	}
-	_, _ = s.db.Exec(`INSERT INTO notifications(user_id,actor_id,kind,text,ref_id) VALUES(?,?,?,?,?)`,
+	tx, err := s.db.Begin()
+	if err != nil {
+		return
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`INSERT INTO notifications(user_id,actor_id,kind,text,ref_id) VALUES(?,?,?,?,?)`,
 		userID, actorID, kind, text, refID)
+	if err != nil {
+		return
+	}
+	notificationID, _ := res.LastInsertId()
+	enqueuePushTx(tx, notificationID, userID, kind, text, refID)
+	if err := tx.Commit(); err != nil {
+		return
+	}
+	go s.dispatchPushQueue()
 }
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request, user *User) {

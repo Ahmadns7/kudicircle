@@ -129,6 +129,38 @@ Contra, 99designs, FlexJobs, and Truelancer — original implementation:
 - **Custom offers**: direct-hire offers and freelancer quotes (fixed or
   hourly); acceptance funds escrow and starts the contract
 
+### Admin dashboard, push notifications & referrals
+
+- **Admin dashboard** (admins only, `GET /api/admin/analytics`): totals
+  (users, freelancers, services, jobs, open disputes, pending cash-outs,
+  platform/escrow/paid-out balances, test GMV + completed GMV, referrals,
+  push subscriptions), contracts by state, platform earnings by fee type,
+  30-day signup/contract chart, recent signups, and queue counts
+  (disputes, cash-outs, password resets). Cash-out/dispute actions stay in
+  the Wallet admin section.
+- **Push notifications**: standards-based Web Push (RFC 8291
+  `aes128gcm` payload encryption + RFC 8292 VAPID), implemented with the
+  Go standard library — no push-service account or external dependency
+  beyond the browser's own push service. VAPID keys come from
+  `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` (base64url raw keys) if set,
+  otherwise they are generated once and stored in the database
+  (`app_settings`); `VAPID_SUBJECT` defaults to a `mailto:` contact.
+  Users enable/disable per device from their profile or wallet; every
+  in-app notification is also queued for push. Subscription endpoints are
+  restricted to known browser push hosts (SSRF guard);
+  `PUSH_ALLOW_LOCAL_ENDPOINTS=true` additionally allows localhost
+  endpoints for local testing only — never enable it in production.
+  Push requires HTTPS (or localhost) and, on iOS, an installed PWA.
+- **Referrals**: every user has a referral code/link (`/?ref=CODE`, shown
+  on profile and wallet with copy/share and stats). Signing up through a
+  link records the referral; when the referee completes their **first**
+  contract, referrer and referee each receive a ₦500 test-mode bonus
+  through the ledger (`referral_bonus`, funded from external test
+  funding). Payment is idempotent (conditional status transition inside
+  the contract-completion transaction), capped at 50 rewarded referrals
+  per referrer, and self/invalid codes are ignored without blocking
+  signup.
+
 ## Run
 
 ```bash
@@ -148,6 +180,9 @@ ADDR=127.0.0.1:8080 DATA_DIR=./data WEB_DIR=./web/dist ./circle-server
 | `PUBLIC_BASE_URL` | _(unset)_ | Public origin, e.g. `https://your-domain.example` (no trailing path). Used to build password-reset / email-verification links; set it whenever the site is reached through a proxy or tunnel so links point at the real domain. |
 | `TRUST_PROXY` | _(unset)_ | Set `true` **only** when a trusted proxy/tunnel in front of the server sets `X-Forwarded-For` / `CF-Connecting-IP`, so rate limiting uses the real client IP. Leave unset if clients can reach the server directly — otherwise they can spoof those headers. |
 | `SEED_DEMO` | _(unset)_ | Set `true` to seed demo users/content on startup (see "Demo seed"). Equivalent to the `-seed` flag. Turn it off again after seeding. |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | _(generated + stored in DB)_ | Optional Web Push VAPID key pair (base64url raw: 65-byte public point, 32-byte private scalar). Set both to pin keys across database resets; invalid values fail startup. |
+| `VAPID_SUBJECT` | `mailto:sadiqahmadnasir7@gmail.com` | VAPID `sub` claim (a `mailto:` or `https:` contact URL). |
+| `PUSH_ALLOW_LOCAL_ENDPOINTS` | _(unset)_ | Local testing only: allow `http://localhost` push endpoints. Never enable in production. |
 | `DEMO_MODE` | _(unset)_ | Older single-account demo: on an **empty** database, seeds a demo admin (`demo@mercureal.chat` / `demo-password`). Never enable on a public instance without changing that password. |
 
 Deployment helpers (daily backups, healthcheck, restore) live in

@@ -13,7 +13,7 @@
 // Bump CACHE_VERSION whenever this file's precache list or strategy
 // changes; old caches are deleted on activate.
 
-const CACHE_VERSION = 'kudicircle-v1'
+const CACHE_VERSION = 'kudicircle-v2'
 const STATIC_CACHE = CACHE_VERSION + '-static'
 const RUNTIME_CACHE = CACHE_VERSION + '-runtime'
 const CURRENT_CACHES = [STATIC_CACHE, RUNTIME_CACHE]
@@ -120,5 +120,84 @@ self.addEventListener('fetch', (event) => {
         return response
       })
       .catch(() => caches.match(request))
+  )
+})
+
+// --- Web push ---
+//
+// Payloads are JSON {title, body, url}. Clicks only ever navigate to a
+// same-origin path (anything else falls back to '/'), focusing an
+// existing window when one is open.
+
+function pushTargetPath(rawUrl) {
+  try {
+    const url = new URL(rawUrl || '/', self.location.origin)
+    if (url.origin !== self.location.origin) return '/'
+    return url.pathname + url.search + url.hash
+  } catch {
+    return '/'
+  }
+}
+
+self.addEventListener('push', (event) => {
+  let payload = {}
+  try {
+    payload = event.data ? event.data.json() : {}
+  } catch {
+    payload = { body: event.data ? event.data.text() : '' }
+  }
+  const title = typeof payload.title === 'string' && payload.title ? payload.title : 'KudiCircle'
+  const options = {
+    body: typeof payload.body === 'string' ? payload.body : '',
+    icon: '/icons/icon-192.png',
+    badge: '/icons/icon-192.png',
+    data: { url: pushTargetPath(payload.url) },
+  }
+  event.waitUntil(self.registration.showNotification(title, options))
+})
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const path = pushTargetPath(event.notification.data && event.notification.data.url)
+  const target = new URL(path, self.location.origin).href
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: 'window', includeUncontrolled: true })
+      .then(async (clients) => {
+        for (const client of clients) {
+          if (new URL(client.url).origin !== self.location.origin) continue
+          if ('navigate' in client) {
+            try { await client.navigate(target) } catch { /* keep current page */ }
+          }
+          return client.focus()
+        }
+        return self.clients.openWindow(target)
+      })
+  )
+})
+
+// The push service rotated this device's subscription: resubscribe with
+// the same options and re-register with the server, best-effort (the
+// settings card also re-checks subscription state when opened).
+self.addEventListener('pushsubscriptionchange', (event) => {
+  const options = event.oldSubscription && event.oldSubscription.options
+  if (!options) return
+  event.waitUntil(
+    self.registration.pushManager
+      .subscribe(options)
+      .then((sub) => {
+        const json = sub.toJSON()
+        if (!json.endpoint || !json.keys || !json.keys.p256dh || !json.keys.auth) return undefined
+        return fetch('/api/push/subscriptions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            endpoint: json.endpoint,
+            keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
+          }),
+        })
+      })
+      .catch(() => { /* best-effort; user can re-enable in settings */ })
   )
 })

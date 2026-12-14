@@ -8,6 +8,9 @@ const WalletView = lazy(() => import('./Freelance').then((m) => ({ default: m.Wa
 const AuthScreen = lazy(() => import('./Auth').then((m) => ({ default: m.AuthScreen })))
 const SessionsCard = lazy(() => import('./Auth').then((m) => ({ default: m.SessionsCard })))
 const Landing = lazy(() => import('./Landing'))
+const AdminDashboard = lazy(() => import('./Growth').then((m) => ({ default: m.AdminDashboard })))
+const ReferralCard = lazy(() => import('./Growth').then((m) => ({ default: m.ReferralCard })))
+const PushSettingsCard = lazy(() => import('./Growth').then((m) => ({ default: m.PushSettingsCard })))
 
 type User = { id: number; email?: string; emailVerified?: boolean; name: string; username: string; bio: string; location: string; status: string; avatarUrl: string; online: boolean; isAdmin: boolean; friendStatus?: string; followers: number; following: number; isFollowing: boolean }
 type PollOption = { id: number; label: string; votes: number; percent: number }
@@ -21,7 +24,7 @@ type Message = { id: number; fromId: number; toId: number; body: string; created
 type Group = { id: number; name: string; description: string; ownerId: number; owner: string; members: number; joined: boolean; createdAt: string }
 type Notif = { id: number; kind: string; text: string; actorId: number; actor: string; refId: number; read: boolean; createdAt: string }
 type Shout = { id: number; authorId: number; author: string; body: string; createdAt: string }
-type View = { kind: 'home' } | { kind: 'groups' } | { kind: 'group'; group: Group } | { kind: 'profile'; userId: number } | { kind: 'saved' } | { kind: 'search'; q: string } | { kind: 'events' } | { kind: 'marketplace' } | { kind: 'freelance' } | { kind: 'wallet' }
+type View = { kind: 'home' } | { kind: 'groups' } | { kind: 'group'; group: Group } | { kind: 'profile'; userId: number } | { kind: 'saved' } | { kind: 'search'; q: string } | { kind: 'events' } | { kind: 'marketplace' } | { kind: 'freelance' } | { kind: 'wallet' } | { kind: 'admin' }
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...init })
@@ -92,7 +95,13 @@ function AppInner() {
   const [authMode, setAuthMode] = useState<'login' | 'signup' | null>(null)
   const [authEntry, setAuthEntry] = useState(() => {
     const p = new URLSearchParams(window.location.search)
-    return p.has('reset') || p.has('verify')
+    return p.has('reset') || p.has('verify') || p.has('ref')
+  })
+  // A referral link (?ref=CODE) goes straight to signup; AuthScreen
+  // persists the code in sessionStorage from there.
+  const [refEntry] = useState(() => {
+    const p = new URLSearchParams(window.location.search)
+    return p.has('ref') && !p.has('reset') && !p.has('verify')
   })
 
   const refreshSide = useCallback(async () => {
@@ -175,7 +184,7 @@ function AppInner() {
           </button>
         )}
         <Suspense fallback={<div className="min-h-dvh bg-slate-50 px-5 py-8 dark:bg-slate-950"><div className="mx-auto max-w-md"><ViewSkeleton label="Loading sign-in…" /></div></div>}>
-          <AuthScreen onAuthed={onAuthed} initialMode={authMode ?? 'login'} />
+          <AuthScreen onAuthed={onAuthed} initialMode={authMode ?? (refEntry ? 'signup' : 'login')} />
         </Suspense>
       </div>
     )
@@ -201,6 +210,7 @@ function AppInner() {
               ['Events', { kind: 'events' }], ['Marketplace', { kind: 'marketplace' }],
               ['Freelance', { kind: 'freelance' }], ['Wallet', { kind: 'wallet' }],
               ['My profile', { kind: 'profile', userId: me.id }],
+              ...(me.isAdmin ? [['Admin', { kind: 'admin' }] as [string, View]] : []),
             ] as [string, View][]).map(([label, target]) => {
               const active = view.kind === target.kind && (target.kind !== 'profile' || view.kind !== 'profile' || view.userId === me.id)
               return (
@@ -259,6 +269,7 @@ function AppInner() {
           {view.kind === 'marketplace' && <MarketplaceView me={me} openChat={openChat} goProfile={(id) => go({ kind: 'profile', userId: id })} />}
           {view.kind === 'freelance' && <Suspense fallback={<ViewSkeleton label="Loading freelance…" />}><FreelanceView me={me} goProfile={(id) => go({ kind: 'profile', userId: id })} openChat={(u) => openChat(u as User)} /></Suspense>}
           {view.kind === 'wallet' && <Suspense fallback={<ViewSkeleton label="Loading wallet…" />}><WalletView me={me} /></Suspense>}
+          {view.kind === 'admin' && me.isAdmin && <Suspense fallback={<ViewSkeleton label="Loading admin dashboard…" />}><AdminDashboard /></Suspense>}
           {view.kind === 'groups' && <GroupsView groups={groups} refresh={refreshSide} open={(g) => go({ kind: 'group', group: g })} />}
           {view.kind === 'group' && (
             <div className={`${card} mb-6`}>
@@ -270,7 +281,7 @@ function AppInner() {
               </button>
             </div>
           )}
-          {view.kind === 'profile' && <ProfileView me={me} userId={view.userId} setMe={setMe} openChat={openChat} refreshSide={refreshSide} goProfile={(id) => go({ kind: 'profile', userId: id })} goFreelance={() => go({ kind: 'freelance' })} />}
+          {view.kind === 'profile' && <ProfileView me={me} userId={view.userId} setMe={setMe} openChat={openChat} refreshSide={refreshSide} goProfile={(id) => go({ kind: 'profile', userId: id })} goFreelance={() => go({ kind: 'freelance' })} goAdmin={() => go({ kind: 'admin' })} />}
           {view.kind === 'saved' && <h1 className="mb-6 text-2xl font-extrabold text-slate-900 dark:text-white">Saved posts</h1>}
           {view.kind === 'search' && <SearchView q={view.q} posts={posts} goProfile={(id) => go({ kind: 'profile', userId: id })} />}
 
@@ -278,10 +289,10 @@ function AppInner() {
             <Composer me={me} groupId={view.kind === 'group' ? view.group.id : 0} onPosted={async () => { await loadPosts(view) }} />
           )}
 
-          {postsLoading && view.kind !== 'groups' && view.kind !== 'events' && view.kind !== 'marketplace' && view.kind !== 'freelance' && view.kind !== 'wallet'
+          {postsLoading && view.kind !== 'groups' && view.kind !== 'events' && view.kind !== 'marketplace' && view.kind !== 'freelance' && view.kind !== 'wallet' && view.kind !== 'admin'
             ? <ViewSkeleton label="Loading posts…" />
             : <>
-              {view.kind !== 'groups' && view.kind !== 'search' && view.kind !== 'events' && view.kind !== 'marketplace' && view.kind !== 'freelance' && view.kind !== 'wallet' && (
+              {view.kind !== 'groups' && view.kind !== 'search' && view.kind !== 'events' && view.kind !== 'marketplace' && view.kind !== 'freelance' && view.kind !== 'wallet' && view.kind !== 'admin' && (
                 <PostList me={me} posts={posts} reload={async () => { await loadPosts(view); await refreshSide() }} goProfile={(id) => go({ kind: 'profile', userId: id })} />
               )}
               {view.kind === 'search' && <PostList me={me} posts={posts} reload={async () => loadPosts(view)} goProfile={(id) => go({ kind: 'profile', userId: id })} />}
@@ -624,8 +635,8 @@ function GroupsView({ groups, refresh, open }: { groups: Group[]; refresh: () =>
   )
 }
 
-function ProfileView({ me, userId, setMe, openChat, refreshSide, goProfile, goFreelance }: {
-  me: User; userId: number; setMe: (u: User) => void; openChat: (u: User) => void; refreshSide: () => Promise<void>; goProfile: (id: number) => void; goFreelance: () => void
+function ProfileView({ me, userId, setMe, openChat, refreshSide, goProfile, goFreelance, goAdmin }: {
+  me: User; userId: number; setMe: (u: User) => void; openChat: (u: User) => void; refreshSide: () => Promise<void>; goProfile: (id: number) => void; goFreelance: () => void; goAdmin: () => void
 }) {
   const [freelancer, setFreelancer] = useState<{ headline: string; ratingAvg: number; ratingCount: number; completedCount: number } | null>(null)
   useEffect(() => {
@@ -696,6 +707,17 @@ function ProfileView({ me, userId, setMe, openChat, refreshSide, goProfile, goFr
             {freelancer.completedCount} completed contracts · View in Freelance →
           </span>
         </button>
+      )}
+      {isMe && me.isAdmin && (
+        <button onClick={goAdmin} className="mt-5 block w-full rounded-2xl bg-amber-50 px-4 py-3 text-left font-semibold text-amber-700 dark:bg-amber-950 dark:text-amber-300">
+          🛡️ Admin dashboard — analytics, queues and recent signups →
+        </button>
+      )}
+      {isMe && (
+        <div className="mt-5 space-y-4">
+          <Suspense fallback={<ViewSkeleton label="Loading referrals…" />}><ReferralCard /></Suspense>
+          <Suspense fallback={<ViewSkeleton label="Loading notification settings…" />}><PushSettingsCard /></Suspense>
+        </div>
       )}
       {isMe && <Suspense fallback={<ViewSkeleton label="Loading signed-in devices…" />}><SessionsCard /></Suspense>}
       <div className="mt-6 border-t border-slate-200 pt-4 dark:border-slate-800">

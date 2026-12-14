@@ -742,6 +742,9 @@ func (s *Server) endHourly(w http.ResponseWriter, r *http.Request, user *User) {
 			if err := refundEscrow(tx, user, c, "hourly_refund", "Unused hourly escrow refunded: "+c.Title); err != nil {
 				return nil, 500, "refund failed"
 			}
+			if err := maybeRewardReferralTx(tx, id, c.ClientID, c.FreelancerID); err != nil {
+				return nil, 500, "refund failed"
+			}
 			other := c.FreelancerID
 			if user.ID == c.FreelancerID {
 				other = c.ClientID

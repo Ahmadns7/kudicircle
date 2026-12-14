@@ -1957,6 +1957,9 @@ func (s *Server) contractRelease(w http.ResponseWriter, r *http.Request, user *U
 			if err != nil {
 				return nil, 500, "release failed"
 			}
+			if err := maybeRewardReferralTx(tx, id, c.ClientID, c.FreelancerID); err != nil {
+				return nil, 500, "release failed"
+			}
 			notifyTx(tx, c.FreelancerID, user.ID, "released",
 				user.Name+" released escrow for: "+c.Title, id)
 			return map[string]any{"ok": true, "status": "completed", "amountKobo": c.RemainingKobo,
@@ -2267,6 +2270,8 @@ func (s *Server) adminResolveContract(w http.ResponseWriter, r *http.Request, us
 			}
 			if freelancerShare == 0 {
 				maybeReopenJobTx(tx, c)
+			} else if err := maybeRewardReferralTx(tx, id, c.ClientID, c.FreelancerID); err != nil {
+				return nil, 500, "settlement failed"
 			}
 			_, _ = tx.Exec(`INSERT INTO contract_statements(contract_id,user_id,kind,body)
 				VALUES(?,?,'resolution',?)`, id, user.ID, in.Reason)

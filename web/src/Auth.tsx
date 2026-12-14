@@ -88,6 +88,23 @@ function PasswordField({ id, labelText, value, onChange, autoComplete, hint }: {
 
 type Mode = 'login' | 'signup' | 'forgot' | 'reset'
 
+const REFERRAL_STORAGE_KEY = 'kudicircle:referralCode'
+
+/** Referral code from ?ref=CODE, persisted in sessionStorage so it
+ *  survives landing -> signup navigation (and mode switches) in this tab. */
+function initialReferralCode(): string {
+  try {
+    const fromUrl = new URLSearchParams(window.location.search).get('ref')?.trim().slice(0, 64) ?? ''
+    if (fromUrl) {
+      window.sessionStorage.setItem(REFERRAL_STORAGE_KEY, fromUrl)
+      return fromUrl
+    }
+    return window.sessionStorage.getItem(REFERRAL_STORAGE_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+
 export function AuthScreen({ onAuthed, initialMode = 'login' }: {
   onAuthed: (user: AuthUser) => void
   /** Landing-page CTA target. A ?reset= / ?verify= link still wins over this. */
@@ -112,6 +129,7 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [honeypot, setHoneypot] = useState('')
+  const [referralCode, setReferralCode] = useState(initialReferralCode)
   const formStartedAt = useRef(Date.now())
 
   const switchMode = (m: Mode) => {
@@ -156,9 +174,12 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
           method: 'POST',
           body: JSON.stringify({
             name: name.trim(), username: username.trim(), email: email.trim(),
-            password, confirmPassword: confirm, rememberMe: remember, ...botFields(),
+            password, confirmPassword: confirm, rememberMe: remember,
+            ...(referralCode ? { referralCode } : {}), ...botFields(),
           }),
         })
+        try { window.sessionStorage.removeItem(REFERRAL_STORAGE_KEY) } catch { /* private mode */ }
+        setReferralCode('')
         onAuthed(user)
       } else if (mode === 'login') {
         const user = await authApi<AuthUser>('/api/auth/login', {
@@ -214,6 +235,11 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
         </p>
         {error && <p role="alert" className="mt-4 rounded-2xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-600 dark:bg-red-950">{error}</p>}
         {notice && <p role="status" className="mt-4 rounded-2xl bg-green-50 px-4 py-3 text-sm font-semibold text-green-700 dark:bg-green-950 dark:text-green-300">{notice}</p>}
+        {mode === 'signup' && referralCode && (
+          <p role="status" className="mt-4 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">
+            🎁 Referral code applied: {referralCode} — you and your inviter can each earn ₦500 after your first completed contract.
+          </p>
+        )}
 
         <form onSubmit={submit} className="mt-6 space-y-3" noValidate={false}>
           {/* honeypot: hidden from humans, bots fill it */}

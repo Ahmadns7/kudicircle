@@ -641,6 +641,8 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 		Password        string `json:"password"`
 		ConfirmPassword string `json:"confirmPassword"`
 		RememberMe      *bool  `json:"rememberMe"`
+		ReferralCode    string `json:"referralCode"`
+		Ref             string `json:"ref"`
 		captchaFields
 	}
 	if err := readJSON(r, &in); err != nil {
@@ -716,6 +718,15 @@ VALUES(?,?,?,?,?,datetime('now'),0)`, in.Email, in.Name, string(hash), isAdmin, 
 		return
 	}
 	id, _ := res.LastInsertId()
+	// Referrals (growth.go): an invalid code is ignored, never blocks
+	// signup. Apply before assigning this user's own code so a code can
+	// never resolve to the new account itself.
+	referralCode := in.ReferralCode
+	if referralCode == "" {
+		referralCode = in.Ref
+	}
+	s.applyReferralCode(id, in.Name, referralCode)
+	_, _ = s.ensureReferralCode(id)
 	if token, err := s.issueAuthToken(id, "verify", verifyTTL); err == nil {
 		sendAuthEmail(in.Email, "Verify your KudiCircle email",
 			s.baseURL(r)+"/?verify="+token)

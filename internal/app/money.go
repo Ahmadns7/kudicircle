@@ -215,8 +215,15 @@ func notifyTx(tx *sql.Tx, userID, actorID int64, kind, text string, refID int64)
 	if userID == actorID || userID == 0 {
 		return
 	}
-	_, _ = tx.Exec(`INSERT INTO notifications(user_id,actor_id,kind,text,ref_id) VALUES(?,?,?,?,?)`,
+	res, err := tx.Exec(`INSERT INTO notifications(user_id,actor_id,kind,text,ref_id) VALUES(?,?,?,?,?)`,
 		userID, actorID, kind, text, refID)
+	if err != nil {
+		return
+	}
+	notificationID, _ := res.LastInsertId()
+	// Push row commits/rolls back with the notification; apiGuard
+	// dispatches after the handler (and its transaction) completes.
+	enqueuePushTx(tx, notificationID, userID, kind, text, refID)
 }
 
 func notifyAdminsTx(tx *sql.Tx, actorID int64, kind, text string, refID int64) {
