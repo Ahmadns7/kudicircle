@@ -7,6 +7,7 @@ const FreelanceView = lazy(() => import('./Freelance').then((m) => ({ default: m
 const WalletView = lazy(() => import('./Freelance').then((m) => ({ default: m.WalletView })))
 const AuthScreen = lazy(() => import('./Auth').then((m) => ({ default: m.AuthScreen })))
 const SessionsCard = lazy(() => import('./Auth').then((m) => ({ default: m.SessionsCard })))
+const Landing = lazy(() => import('./Landing'))
 
 type User = { id: number; email?: string; emailVerified?: boolean; name: string; username: string; bio: string; location: string; status: string; avatarUrl: string; online: boolean; isAdmin: boolean; friendStatus?: string; followers: number; following: number; isFollowing: boolean }
 type PollOption = { id: number; label: string; votes: number; percent: number }
@@ -85,6 +86,14 @@ function AppInner() {
   const [searchQ, setSearchQ] = useState('')
   const [newCount, setNewCount] = useState(0)
   const [postsLoading, setPostsLoading] = useState(false)
+  // Logged-out routing: Landing by default; a CTA sets authMode to open
+  // AuthScreen. Captured once so ?reset=/?verify= links go straight to
+  // AuthScreen (and stay there after AuthScreen strips the params).
+  const [authMode, setAuthMode] = useState<'login' | 'signup' | null>(null)
+  const [authEntry, setAuthEntry] = useState(() => {
+    const p = new URLSearchParams(window.location.search)
+    return p.has('reset') || p.has('verify')
+  })
 
   const refreshSide = useCallback(async () => {
     const [users, grps, sh, nt] = await Promise.all([
@@ -134,6 +143,8 @@ function AppInner() {
   }, [me, view.kind, posts])
 
   async function onAuthed(user: User) {
+    setAuthMode(null)
+    setAuthEntry(false)
     setMe(user)
     await Promise.all([loadPosts({ kind: 'home' }), refreshSide()])
   }
@@ -154,11 +165,26 @@ function AppInner() {
       </div>
     </div>
   )
-  if (!me) return (
-    <Suspense fallback={<div className="min-h-dvh bg-slate-50 px-5 py-8 dark:bg-slate-950"><div className="mx-auto max-w-md"><ViewSkeleton label="Loading sign-in…" /></div></div>}>
-      <AuthScreen onAuthed={onAuthed} />
-    </Suspense>
-  )
+  if (!me) {
+    if (authMode || authEntry) return (
+      <div className="relative">
+        {!authEntry && (
+          <button onClick={() => setAuthMode(null)}
+            className="absolute left-4 top-4 z-10 inline-flex min-h-11 items-center rounded-full border border-slate-300 bg-white/90 px-4 py-2 text-sm font-bold text-slate-800 backdrop-blur hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900/90 dark:text-white dark:hover:bg-slate-800">
+            ← KudiCircle home
+          </button>
+        )}
+        <Suspense fallback={<div className="min-h-dvh bg-slate-50 px-5 py-8 dark:bg-slate-950"><div className="mx-auto max-w-md"><ViewSkeleton label="Loading sign-in…" /></div></div>}>
+          <AuthScreen onAuthed={onAuthed} initialMode={authMode ?? 'login'} />
+        </Suspense>
+      </div>
+    )
+    return (
+      <Suspense fallback={<div className="min-h-dvh bg-slate-50 px-5 py-8 dark:bg-slate-950"><div className="mx-auto max-w-6xl"><ViewSkeleton label="Loading KudiCircle…" /></div></div>}>
+        <Landing onSignup={() => setAuthMode('signup')} onLogin={() => setAuthMode('login')} />
+      </Suspense>
+    )
+  }
 
   return (
     <div className="min-h-dvh overflow-x-clip bg-slate-50 text-slate-700 dark:bg-slate-950 dark:text-slate-300">
@@ -208,7 +234,7 @@ function AppInner() {
             )}
           </div>
           <span className="hidden items-center gap-2 text-sm font-semibold sm:flex"><Avatar user={me} size="h-8 w-8" />{me.name}{me.isAdmin && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-950">admin</span>}</span>
-          <button onClick={async () => { await api('/api/auth/logout', { method: 'POST' }); setMe(null) }} className="min-h-11 rounded-full border border-slate-300 px-4 py-1.5 text-sm font-semibold dark:border-slate-700">Sign out</button>
+          <button onClick={async () => { await api('/api/auth/logout', { method: 'POST' }); setAuthMode(null); setMe(null) }} className="min-h-11 rounded-full border border-slate-300 px-4 py-1.5 text-sm font-semibold dark:border-slate-700">Sign out</button>
         </div>
       </header>
 

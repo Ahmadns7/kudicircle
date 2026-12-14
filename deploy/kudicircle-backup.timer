@@ -1,0 +1,15 @@
+[Unit]
+Description=Run KudiCircle backup daily
+Documentation=file:/home/ubuntu/mercureal-chat/README.md
+
+[Timer]
+OnCalendar=daily
+# Catch up after downtime/reboot instead of skipping a day.
+Persistent=true
+# Spread the exact start time so it does not collide with other jobs.
+RandomizedDelaySec=30min
+AccuracySec=15min
+Unit=kudicircle-backup.service
+
+[Install]
+WantedBy=timers.target

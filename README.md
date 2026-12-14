@@ -54,7 +54,11 @@ SQLite storage, single binary deployment.
 - Shoutbox: public sidebar messages
 - Admin: the first account (or the demo account) is admin; admins can delete
   any post and ban/unban users (banned users cannot sign in)
-- Demo mode seeding (`DEMO_MODE=true`)
+- Landing page for logged-out visitors, installable PWA (manifest,
+  service worker, offline page), and SEO meta / `robots.txt` /
+  `sitemap.xml` (placeholder domain — see "SEO" below)
+- Demo content seeding (`SEED_DEMO=true` or `-seed`; see "Demo seed"
+  below) plus the older single demo admin (`DEMO_MODE=true`)
 
 ## Freelancing, wallet & escrow (test mode)
 
@@ -133,12 +137,238 @@ go build -o circle-server ./cmd/server
 ADDR=127.0.0.1:8080 DATA_DIR=./data WEB_DIR=./web/dist ./circle-server
 ```
 
-Environment: `ADDR`, `DATA_DIR` (SQLite db + `uploads/`), `WEB_DIR`,
-`SECURE_COOKIES=true` behind HTTPS, `DEMO_MODE=true` to seed a demo admin
-(`demo@mercureal.chat` / `demo-password`) on an empty database.
+### Environment variables
 
-Docker: see `Dockerfile` / `compose.yaml`; GitHub Actions publishes
-`ghcr.io/ahmadns7/mercureal-chat:main`.
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `ADDR` | `127.0.0.1:8080` | Listen address. Keep it on localhost behind a reverse proxy / tunnel; only bind wider deliberately. |
+| `DATA_DIR` | `./data` | SQLite database (`circle.db`, WAL mode) plus `uploads/` (public images) and `private_uploads/` (contract delivery files). Back this directory up — see "Backups & monitoring". |
+| `WEB_DIR` | `./web/dist` | Built frontend to serve. |
+| `SECURE_COOKIES` | _(unset)_ | Set `true` behind HTTPS so session cookies get the `Secure` flag. |
+| `PUBLIC_BASE_URL` | _(unset)_ | Public origin, e.g. `https://your-domain.example` (no trailing path). Used to build password-reset / email-verification links; set it whenever the site is reached through a proxy or tunnel so links point at the real domain. |
+| `TRUST_PROXY` | _(unset)_ | Set `true` **only** when a trusted proxy/tunnel in front of the server sets `X-Forwarded-For` / `CF-Connecting-IP`, so rate limiting uses the real client IP. Leave unset if clients can reach the server directly — otherwise they can spoof those headers. |
+| `SEED_DEMO` | _(unset)_ | Set `true` to seed demo users/content on startup (see "Demo seed"). Equivalent to the `-seed` flag. Turn it off again after seeding. |
+| `DEMO_MODE` | _(unset)_ | Older single-account demo: on an **empty** database, seeds a demo admin (`demo@mercureal.chat` / `demo-password`). Never enable on a public instance without changing that password. |
+
+Deployment helpers (daily backups, healthcheck, restore) live in
+`deploy/` — see "Backups & monitoring" below.
+
+## Landing page & PWA
+
+Logged-out visitors get a public landing page explaining KudiCircle
+(social + freelancing + test-mode wallet/escrow) with sign-up / log-in
+calls to action; signed-in users go straight into the app. The landing
+page is the indexable public face of the site (see "SEO").
+
+KudiCircle is an installable PWA: a web app manifest plus a service
+worker with an offline page.
+
+- **Install**: in a supporting browser, use "Install app" / "Add to Home
+  Screen". Installation requires HTTPS (or `localhost` for development);
+  it will not be offered over plain HTTP on a public address.
+- **Offline behaviour**: the service worker caches the app shell and
+  static assets, so repeat visits load fast and, with no connection, the
+  cached shell / offline page is shown instead of a browser error.
+  Anything that needs the server — feed, messages, wallet, uploads —
+  requires a connection and simply fails/retries until you are back
+  online; actions are not queued offline.
+- **Cache policy**: static assets are cached by the service worker;
+  authenticated API responses are not served from cache, so one user's
+  data is never shown to another from a shared device cache. After a
+  deploy, the new service worker takes over on a subsequent visit —
+  if a client looks stale, close and reopen the app, or hard-refresh /
+  clear site data for the domain.
+
+## Demo seed
+
+For demos and screenshots, seed sample accounts and content so the feed,
+freelancer directory and marketplace are not empty:
+
+```bash
+SEED_DEMO=true ADDR=127.0.0.1:8080 DATA_DIR=./data WEB_DIR=./web/dist ./circle-server
+# or, equivalently, pass the flag when starting:
+ADDR=127.0.0.1:8080 DATA_DIR=./data WEB_DIR=./web/dist ./circle-server -seed
+```
+
+- Demo accounts are recognisable: usernames start with `demo_` and email
+  addresses are on the `@demo.kudicircle.local` domain, with sample
+  social/freelancing content attached to them.
+- All demo money is the same **test-mode** money as the rest of the
+  wallet — no real funds, no payment gateway.
+- Seed a fresh/demo instance, not a production database with real users,
+  and turn `SEED_DEMO` back off (drop `-seed`) once seeded so restarts
+  do not re-seed.
+- This is separate from `DEMO_MODE=true`, which only creates the single
+  demo admin on an empty database (see the env table above).
+
+### Removing demo data
+
+Do not just delete demo rows. The wallet ledger is **append-only**
+(double-entry; corrections are reversals), so deleting demo users or
+ledger entries would unbalance the books and break the "Check books"
+audit. Instead, ban/hide the demo accounts and leave the ledger intact:
+
+```sql
+-- Identify demo users first:
+SELECT id, username, email, is_banned
+FROM users
+WHERE email LIKE '%@demo.kudicircle.local';
+
+-- Ban them (prevents sign-in; banned users are excluded from people
+-- lists, search and the freelancer directory) and kill their sessions.
+-- The admin UI's ban action does the same thing.
+UPDATE users SET is_banned = 1
+WHERE email LIKE '%@demo.kudicircle.local';
+DELETE FROM sessions
+WHERE user_id IN (SELECT id FROM users
+                  WHERE email LIKE '%@demo.kudicircle.local');
+```
+
+Run that with the server stopped, or use the admin UI. Demo posts,
+services and jobs can be deleted/paused through the normal admin and
+owner controls if you want them out of sight; any test-mode balances
+stay in the ledger as history. If you need a truly clean slate, restore
+a pre-seed backup (see below) or start from a fresh `DATA_DIR` — that
+is the only supported way to make demo money disappear.
+
+## Backups & monitoring
+
+Tooling lives in `deploy/`:
+
+| File | Purpose |
+| --- | --- |
+| `deploy/backup.sh` | Daily backup: WAL-safe SQLite online backup (sqlite3 CLI `.backup`, else python3's sqlite3 backup API) with `PRAGMA integrity_check` on the copy, plus `uploads/` and `private_uploads/` as `tar.gz`. Safe to run while the server is up. |
+| `deploy/kudicircle-backup.service` / `.timer` | systemd oneshot + daily timer (`Persistent=true`, randomized delay) running the backup as `ubuntu`. |
+| `deploy/healthcheck.sh` | Probes `/healthz` (process up) and `/readyz` (process + database) with a timeout; exit 0/1, optional failure webhook. |
+| `deploy/restore.sh` | Restores a chosen backup DB with confirmation, integrity check, running-server refusal, and a kept pre-restore copy. |
+
+Backup files are timestamped (UTC): `circle-YYYYMMDDTHHMMSSZ.db`,
+`uploads-YYYYMMDDTHHMMSSZ.tar.gz`,
+`private_uploads-YYYYMMDDTHHMMSSZ.tar.gz`, created mode `0600` —
+`private_uploads` contains private contract delivery files, so treat
+every backup as sensitive. Rotation deletes only files matching those
+names once they are older than the retention period.
+
+`backup.sh` environment: `DATA_DIR` (default `~/mercureal-chat/data`),
+`BACKUP_DIR` (default `~/mercureal-chat/backups`), `RETENTION_DAYS`
+(default `7`; `0` disables rotation). If neither the sqlite3 CLI nor
+python3 exists it refuses to copy a live WAL database; install sqlite3
+(`sudo apt install sqlite3`), or stop the server and re-run with
+`STOPPED_COPY=1` for an unverified plain copy (saved as
+`*.db.unverified`, exit non-zero so you notice).
+
+### Install the daily backup timer (VM)
+
+Paths in the units assume the VM layout `/home/ubuntu/mercureal-chat/`
+with data in `/home/ubuntu/mercureal-chat/data/`; edit the units first
+if your checkout lives elsewhere.
+
+```bash
+cd ~/mercureal-chat
+chmod +x deploy/backup.sh deploy/healthcheck.sh deploy/restore.sh
+sudo cp deploy/kudicircle-backup.service deploy/kudicircle-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now kudicircle-backup.timer
+systemctl list-timers kudicircle-backup.timer   # next scheduled run
+sudo systemctl start kudicircle-backup.service  # test run right now
+journalctl -u kudicircle-backup.service -n 50 --no-pager
+ls -lh ~/mercureal-chat/backups/
+```
+
+### Restore
+
+The server unit on the VM is `mercureal-chat` (the script's default;
+pass `SERVICE_NAME` if yours differs — the script also refuses
+to run while a `circle-server` process is alive):
+
+```bash
+sudo systemctl stop mercureal-chat
+FORCE=1 SERVICE_NAME=mercureal-chat \
+  ~/mercureal-chat/deploy/restore.sh \
+  ~/mercureal-chat/backups/circle-YYYYMMDDTHHMMSSZ.db
+# Optional: matching uploads from the same timestamp
+tar -xzf ~/mercureal-chat/backups/uploads-YYYYMMDDTHHMMSSZ.tar.gz \
+    -C ~/mercureal-chat/data
+tar -xzf ~/mercureal-chat/backups/private_uploads-YYYYMMDDTHHMMSSZ.tar.gz \
+    -C ~/mercureal-chat/data
+sudo systemctl start mercureal-chat
+~/mercureal-chat/deploy/healthcheck.sh
+```
+
+Without `FORCE=1` the script asks you to type `RESTORE` interactively
+(and refuses in non-interactive shells). It integrity-checks the backup
+before touching anything and keeps the replaced database as
+`circle.db.pre-restore-<timestamp>` in `DATA_DIR` — delete that copy
+only after the restored server checks out.
+
+### Healthcheck
+
+```bash
+~/mercureal-chat/deploy/healthcheck.sh
+# env: BASE_URL (default http://127.0.0.1:8080), TIMEOUT_SECONDS (default 5),
+#      HEALTHCHECK_WEBHOOK_URL (optional; POSTs JSON on failure only,
+#      containing service/status/base_url/failed_checks/timestamp — no secrets)
+```
+
+Cron example (every 5 minutes, log to a file):
+
+```cron
+*/5 * * * * BASE_URL=http://127.0.0.1:8080 /home/ubuntu/mercureal-chat/deploy/healthcheck.sh >> /home/ubuntu/mercureal-chat/healthcheck.log 2>&1
+```
+
+Or systemd: create `/etc/systemd/system/kudicircle-healthcheck.service`
+(`Type=oneshot`, `User=ubuntu`,
+`ExecStart=/home/ubuntu/mercureal-chat/deploy/healthcheck.sh`) and a
+matching `.timer` with `OnCalendar=*:0/5` and
+`WantedBy=timers.target`, then `sudo systemctl daemon-reload &&
+sudo systemctl enable --now kudicircle-healthcheck.timer`. If you set
+`HEALTHCHECK_WEBHOOK_URL`, prefer an `EnvironmentFile=` with mode `0600`
+over putting a token-bearing URL directly in the unit. Check results
+with `journalctl -u kudicircle-healthcheck.service`.
+
+Note the default `BASE_URL` probes the server directly on localhost,
+which is what you want for "is the app itself up". Point `BASE_URL` at
+the public HTTPS URL instead if you also want to catch proxy/tunnel/DNS
+failures.
+
+### Copy backups off the VM
+
+Backups on the same VM do not survive losing the VM. Regularly copy
+`~/mercureal-chat/backups/` somewhere else — another machine, object
+storage, a drive at home — e.g. from that other machine:
+
+```bash
+rsync -a ubuntu@YOUR_VM:~/mercureal-chat/backups/ ./kudicircle-backups/
+```
+
+Encrypt before putting backups on third-party storage (they contain
+private delivery files and password hashes), keep at least one copy
+that the VM itself cannot delete, and test a restore occasionally —
+an untested backup is a hope, not a backup.
+
+## SEO
+
+The frontend ships SEO meta tags, `robots.txt` and `sitemap.xml`, but
+absolute URLs (canonical link, Open Graph / Twitter `og:url` and image,
+the `Sitemap:` line in `robots.txt`, and every `<loc>` in
+`sitemap.xml`) use the placeholder domain **`kudicircle.example`**
+until the real domain exists. Before launch, replace it everywhere in
+source (not in `web/dist`, which is build output), rebuild and
+redeploy:
+
+```bash
+grep -RIn 'kudicircle\.example' web/ internal/ \
+  --exclude-dir=node_modules --exclude-dir=dist
+# replace each hit with the real https origin, then:
+cd web && npm run build && cd ..
+```
+
+Also set `PUBLIC_BASE_URL=https://your-real-domain` on the server so
+auth email links match. Afterwards verify `https://your-real-domain/robots.txt`
+and `/sitemap.xml` serve the real URLs, that the landing page's
+canonical/OG tags point at the real domain, and only then submit the
+sitemap to search engines. Authenticated app routes are not public
+pages and do not belong in the sitemap.
 
 ## Contact
 

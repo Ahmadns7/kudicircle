@@ -88,11 +88,15 @@ function PasswordField({ id, labelText, value, onChange, autoComplete, hint }: {
 
 type Mode = 'login' | 'signup' | 'forgot' | 'reset'
 
-export function AuthScreen({ onAuthed }: { onAuthed: (user: AuthUser) => void }) {
+export function AuthScreen({ onAuthed, initialMode = 'login' }: {
+  onAuthed: (user: AuthUser) => void
+  /** Landing-page CTA target. A ?reset= / ?verify= link still wins over this. */
+  initialMode?: 'login' | 'signup'
+}) {
   const params = new URLSearchParams(window.location.search)
   const resetToken = params.get('reset') ?? ''
   const verifyToken = params.get('verify') ?? ''
-  const [mode, setMode] = useState<Mode>(resetToken ? 'reset' : 'login')
+  const [mode, setMode] = useState<Mode>(resetToken ? 'reset' : initialMode)
   const [name, setName] = useState('')
   const [username, setUsername] = useState('')
   const [usernameState, setUsernameState] = useState('')

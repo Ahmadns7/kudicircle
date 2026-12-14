@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /uploads/
+
+# TODO: replace the placeholder domain with the real KudiCircle domain.
+Sitemap: https://kudicircle.example/sitemap.xml

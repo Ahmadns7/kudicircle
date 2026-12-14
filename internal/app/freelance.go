@@ -627,7 +627,9 @@ SELECT sv.id,sv.freelancer_id,u.name,u.username,u.avatar_url,sv.title,sv.descrip
  (SELECT COUNT(*) FROM contract_reviews r WHERE r.reviewee_id=sv.freelancer_id)
 FROM services sv JOIN users u ON u.id=sv.freelancer_id `
 
-func (s *Server) queryServices(user *User, where string, args ...any) []service {
+// The *User argument is unused (kept for authenticated callers); the public
+// landing handler passes nil. Do not dereference it without updating that.
+func (s *Server) queryServices(_ *User, where string, args ...any) []service {
 	rows, err := s.db.Query(serviceSelect+where+`
 		ORDER BY (sv.featured_until<>'' AND sv.featured_until>datetime('now')) DESC, sv.id DESC LIMIT 100`, args...)
 	if err != nil {

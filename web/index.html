@@ -2,22 +2,47 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <!-- Inline favicon: no /favicon.svg asset exists in the repo, so the old
-         link 404'd. Data URI keeps this self-contained (no new asset file). -->
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23fbbf24'/%3E%3Cstop offset='1' stop-color='%23ea580c'/%3E%3C/linearGradient%3E%3C/defs%3E%3Ccircle cx='50' cy='50' r='46' fill='url(%23g)'/%3E%3Ccircle cx='50' cy='50' r='18' fill='%23fff'/%3E%3C/svg%3E" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#020617" />
     <meta name="color-scheme" content="light dark" />
-    <title>KudiCircle</title>
-    <meta name="description" content="KudiCircle — social, freelancing, wallet and escrow by MercuReal Tech Solutions." />
+
+    <title>KudiCircle — Social, Freelancing, Wallet &amp; Escrow</title>
+    <meta name="description" content="KudiCircle brings your social circle and your hustle together: post, join groups and message friends, hire freelancers or sell services, and pay through a wallet with escrow. By MercuReal Tech Solutions — currently in test mode." />
+    <meta name="robots" content="index, follow" />
+    <!-- TODO: replace the placeholder domain https://kudicircle.example
+         with the real KudiCircle domain (here, in robots.txt and sitemap.xml). -->
+    <link rel="canonical" href="https://kudicircle.example/" />
+
+    <!-- Icons + PWA -->
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="KudiCircle" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+
+    <!-- Open Graph -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="KudiCircle" />
-    <meta property="og:title" content="KudiCircle" />
-    <meta property="og:description" content="KudiCircle — social, freelancing, wallet and escrow by MercuReal Tech Solutions." />
-    <meta name="twitter:card" content="summary" />
-    <meta name="twitter:title" content="KudiCircle" />
-    <meta name="twitter:description" content="KudiCircle — social, freelancing, wallet and escrow by MercuReal Tech Solutions." />
+    <meta property="og:locale" content="en_NG" />
+    <meta property="og:title" content="KudiCircle — Social, Freelancing, Wallet &amp; Escrow" />
+    <meta property="og:description" content="Your circle. Your hustle. One KudiCircle: social feed and groups, a freelancing marketplace, and a wallet with escrow. Currently in test mode." />
+    <meta property="og:url" content="https://kudicircle.example/" />
+    <meta property="og:image" content="https://kudicircle.example/icons/icon-512.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="512" />
+    <meta property="og:image:height" content="512" />
+    <meta property="og:image:alt" content="KudiCircle logo — a white K in a circle on an amber-orange gradient" />
+
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="KudiCircle — Social, Freelancing, Wallet &amp; Escrow" />
+    <meta name="twitter:description" content="Your circle. Your hustle. One KudiCircle: social feed and groups, a freelancing marketplace, and a wallet with escrow. Currently in test mode." />
+    <meta name="twitter:image" content="https://kudicircle.example/icons/icon-512.png" />
+    <meta name="twitter:image:alt" content="KudiCircle logo — a white K in a circle on an amber-orange gradient" />
   </head>
   <body>
     <div id="root"></div>

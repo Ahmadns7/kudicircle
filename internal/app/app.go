@@ -133,7 +133,12 @@ type Shout struct {
 	CreatedAt string `json:"createdAt"`
 }
 
-func New() (*Server, error) {
+func New() (*Server, error) { return newServer(true) }
+
+// newServer builds the server and runs migrations. When honorSeedEnv is
+// true, SEED_DEMO=true additionally seeds demo content (see seed.go);
+// the `server -seed` path passes false and seeds explicitly exactly once.
+func newServer(honorSeedEnv bool) (*Server, error) {
 	dataDir := env("DATA_DIR", "./data")
 	if err := os.MkdirAll(filepath.Join(dataDir, "uploads"), 0o755); err != nil {
 		return nil, err
@@ -161,7 +166,18 @@ func New() (*Server, error) {
 		return nil, err
 	}
 	if s.demoMode {
-		s.seedDemo()
+		s.seedLegacyDemoUser()
+	}
+	if honorSeedEnv && os.Getenv("SEED_DEMO") == "true" {
+		// Log and continue on seed failure: the seed is one transaction,
+		// so a failure leaves no partial demo content, and demo content
+		// must never take the real service down. The error is loud in the
+		// logs; `server -seed` surfaces it as a non-zero exit instead.
+		if result, err := s.seedDemoContent(); err != nil {
+			log.Printf("SEED_DEMO: demo seed failed, continuing without it: %v", err)
+		} else {
+			log.Printf("SEED_DEMO: demo seed complete: %s", result)
+		}
 	}
 	return s, nil
 }
@@ -373,7 +389,10 @@ CREATE TABLE IF NOT EXISTS shouts(
 	return s.migrateIndexes()
 }
 
-func (s *Server) seedDemo() {
+// seedLegacyDemoUser is the original DEMO_MODE behaviour: on a completely
+// empty database, create one admin demo login. The richer, labelled demo
+// catalogue lives in seed.go (SEED_DEMO / -seed) and does not use this.
+func (s *Server) seedLegacyDemoUser() {
 	var count int
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&count)
 	if count > 0 {
@@ -404,6 +423,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		writeJSON(w, 200, map[string]string{"status": "ready"})
 	})
+	mux.HandleFunc("GET /api/public/landing", s.publicLanding)
 	mux.HandleFunc("GET /api/auth/captcha", s.captchaHandler)
 	mux.HandleFunc("GET /api/auth/username-available", s.usernameAvailable)
 	mux.HandleFunc("POST /api/auth/signup", s.signup)

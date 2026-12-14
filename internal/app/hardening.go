@@ -142,6 +142,7 @@ var staticContentTypes = map[string]string{
 	".mjs":   "text/javascript; charset=utf-8",
 	".css":   "text/css; charset=utf-8",
 	".json":  "application/json",
+	".webmanifest": "application/manifest+json",
 	".map":   "application/json",
 	".svg":   "image/svg+xml",
 	".txt":   "text/plain; charset=utf-8",
@@ -245,7 +246,8 @@ func staticCacheControl(urlPath, name string) string {
 	switch {
 	case strings.HasPrefix(urlPath, "/assets/"):
 		return "public, max-age=31536000, immutable"
-	case name == "index.html":
+	case name == "index.html" || name == "sw.js" || name == "manifest.webmanifest":
+		// sw.js/manifest must revalidate so PWA updates land promptly.
 		return "no-cache"
 	default:
 		return "public, max-age=3600"
