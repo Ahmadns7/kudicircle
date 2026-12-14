@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-type User = { id: number; email?: string; name: string; bio: string; location: string; status: string; avatarUrl: string; online: boolean; isAdmin: boolean; friendStatus?: string }
-type Post = { id: number; authorId: number; author: string; authorAvatar: string; authorStatus: string; title: string; body: string; type: string; imageUrl: string; groupId: number; groupName: string; createdAt: string; likes: number; liked: boolean; saved: boolean; comments: number }
-type Comment = { id: number; authorId: number; author: string; body: string; createdAt: string }
+type User = { id: number; email?: string; name: string; username: string; bio: string; location: string; status: string; avatarUrl: string; online: boolean; isAdmin: boolean; friendStatus?: string; followers: number; following: number; isFollowing: boolean }
+type PollOption = { id: number; label: string; votes: number; percent: number }
+type Poll = { options: PollOption[]; totalVotes: number; myVote: number }
+type Post = { id: number; authorId: number; author: string; authorAvatar: string; authorStatus: string; authorUsername: string; title: string; body: string; type: string; imageUrl: string; groupId: number; groupName: string; createdAt: string; likes: number; liked: boolean; saved: boolean; comments: number; audience: string; editedAt?: string; sharedPostId?: number; sharedPost?: Post; shares: number; reactions: Record<string, number>; myReaction?: string; poll?: Poll }
+type Comment = { id: number; authorId: number; author: string; authorAvatar: string; username: string; parentId: number; body: string; createdAt: string }
+type Story = { id: number; authorId: number; author: string; authorAvatar: string; username: string; body: string; imageUrl: string; createdAt: string; expiresAt: string; viewed: boolean; views: number }
+type EventItem = { id: number; creatorId: number; creator: string; title: string; description: string; location: string; startsAt: string; going: number; interested: number; myRsvp: string }
+type Listing = { id: number; sellerId: number; seller: string; sellerAvatar: string; username: string; title: string; description: string; priceNaira: number; category: string; imageUrl: string; sold: boolean; createdAt: string }
 type Message = { id: number; fromId: number; toId: number; body: string; createdAt: string }
 type Group = { id: number; name: string; description: string; ownerId: number; owner: string; members: number; joined: boolean; createdAt: string }
 type Notif = { id: number; kind: string; text: string; actorId: number; actor: string; refId: number; read: boolean; createdAt: string }
 type Shout = { id: number; authorId: number; author: string; body: string; createdAt: string }
-type View = { kind: 'home' } | { kind: 'groups' } | { kind: 'group'; group: Group } | { kind: 'profile'; userId: number } | { kind: 'saved' } | { kind: 'search'; q: string }
+type View = { kind: 'home' } | { kind: 'groups' } | { kind: 'group'; group: Group } | { kind: 'profile'; userId: number } | { kind: 'saved' } | { kind: 'search'; q: string } | { kind: 'events' } | { kind: 'marketplace' }
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...init })
@@ -41,6 +46,13 @@ function Avatar({ user, size = 'h-10 w-10' }: { user: { name: string; avatarUrl?
   )
 }
 
+function RichText({ text }: { text: string }) {
+  const parts = text.split(/(@[a-z0-9_]{3,30})/g)
+  return <>{parts.map((part, i) => part.startsWith('@')
+    ? <span key={i} className="font-semibold text-amber-600 dark:text-amber-400">{part}</span>
+    : <span key={i}>{part}</span>)}</>
+}
+
 export default function App() {
   const [me, setMe] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
@@ -56,6 +68,7 @@ export default function App() {
   const [chatWith, setChatWith] = useState<User | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
   const [searchQ, setSearchQ] = useState('')
+  const [newCount, setNewCount] = useState(0)
 
   const refreshSide = useCallback(async () => {
     const [users, grps, sh, nt] = await Promise.all([
@@ -81,6 +94,19 @@ export default function App() {
       .catch(() => setMe(null))
       .finally(() => setLoading(false))
   }, [loadPosts, refreshSide])
+
+  // Live-ish feed: poll every 30s for newer posts while on the home feed.
+  useEffect(() => {
+    if (!me || view.kind !== 'home') return
+    const timer = setInterval(async () => {
+      try {
+        const since = posts.length ? Math.max(...posts.map((p) => p.id)) : 0
+        const fresh = await api<Post[]>(`/api/posts?since=${since}`)
+        setNewCount(fresh.filter((p) => p.authorId !== me.id).length)
+      } catch { /* keep polling */ }
+    }, 30000)
+    return () => clearInterval(timer)
+  }, [me, view.kind, posts])
 
   async function auth(mode: 'login' | 'signup', email: string, name: string, password: string) {
     setError('')
@@ -111,6 +137,8 @@ export default function App() {
             <button onClick={() => go({ kind: 'home' })} className="rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">Feed</button>
             <button onClick={() => go({ kind: 'groups' })} className="rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">Groups</button>
             <button onClick={() => go({ kind: 'saved' })} className="rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">Saved</button>
+            <button onClick={() => go({ kind: 'events' })} className="rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">Events</button>
+            <button onClick={() => go({ kind: 'marketplace' })} className="rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">Marketplace</button>
             <button onClick={() => go({ kind: 'profile', userId: me.id })} className="rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">My profile</button>
           </nav>
           <form className="ml-auto flex gap-2" onSubmit={(e) => { e.preventDefault(); if (searchQ.trim()) go({ kind: 'search', q: searchQ.trim() }) }}>
@@ -142,6 +170,15 @@ export default function App() {
 
       <main className="mx-auto grid max-w-6xl gap-6 px-5 py-8 lg:grid-cols-[1fr_320px]">
         <section className="min-w-0">
+          {view.kind === 'home' && <StoryTray me={me} goProfile={(id) => go({ kind: 'profile', userId: id })} />}
+          {view.kind === 'home' && <MemoriesCard me={me} reload={async () => { await loadPosts(view); await refreshSide() }} goProfile={(id) => go({ kind: 'profile', userId: id })} />}
+          {view.kind === 'home' && newCount > 0 && (
+            <button onClick={async () => { setNewCount(0); await loadPosts({ kind: 'home' }) }} className="mb-4 w-full rounded-full bg-amber-500 py-2.5 text-sm font-bold text-white shadow">
+              ↑ {newCount} new post{newCount === 1 ? '' : 's'} — tap to refresh
+            </button>
+          )}
+          {view.kind === 'events' && <EventsView me={me} />}
+          {view.kind === 'marketplace' && <MarketplaceView me={me} openChat={openChat} goProfile={(id) => go({ kind: 'profile', userId: id })} />}
           {view.kind === 'groups' && <GroupsView groups={groups} refresh={refreshSide} open={(g) => go({ kind: 'group', group: g })} />}
           {view.kind === 'group' && (
             <div className={`${card} mb-6`}>
@@ -161,7 +198,7 @@ export default function App() {
             <Composer me={me} groupId={view.kind === 'group' ? view.group.id : 0} onPosted={async () => { await loadPosts(view) }} />
           )}
 
-          {view.kind !== 'groups' && view.kind !== 'search' && (
+          {view.kind !== 'groups' && view.kind !== 'search' && view.kind !== 'events' && view.kind !== 'marketplace' && (
             <PostList me={me} posts={posts} reload={async () => { await loadPosts(view); await refreshSide() }} goProfile={(id) => go({ kind: 'profile', userId: id })} />
           )}
           {view.kind === 'search' && <PostList me={me} posts={posts} reload={async () => loadPosts(view)} goProfile={(id) => go({ kind: 'profile', userId: id })} />}
@@ -177,7 +214,7 @@ export default function App() {
                   <button onClick={() => go({ kind: 'profile', userId: person.id })}><Avatar user={person} size="h-9 w-9" /></button>
                   <span className="min-w-0 flex-1">
                     <button onClick={() => go({ kind: 'profile', userId: person.id })} className="block truncate font-semibold text-slate-900 dark:text-white">{person.name}</button>
-                    <span className="block truncate text-xs text-slate-500">{person.status || person.location || person.bio}{person.online ? ' · online' : ''}</span>
+                    <span className="block truncate text-xs text-slate-500">@{person.username}{person.status ? ` · ${person.status}` : ''}{person.online ? ' · online' : ''}</span>
                   </span>
                   <button onClick={() => openChat(person)} className="rounded-full bg-amber-100 px-3.5 py-1.5 text-xs font-bold text-amber-700 dark:bg-amber-950 dark:text-amber-300">Message</button>
                 </li>
@@ -199,13 +236,16 @@ function Composer({ me, groupId, onPosted }: { me: User; groupId: number; onPost
   const [title, setTitle] = useState('')
   const [note, setNote] = useState(false)
   const [imageUrl, setImageUrl] = useState('')
+  const [audience, setAudience] = useState('public')
+  const [pollOn, setPollOn] = useState(false)
+  const [pollOptions, setPollOptions] = useState(['', ''])
   const [busy, setBusy] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   async function post() {
     setBusy(true)
     try {
-      await api('/api/posts', { method: 'POST', body: JSON.stringify({ body: draft, title, type: note ? 'note' : 'post', imageUrl, groupId }) })
-      setDraft(''); setTitle(''); setImageUrl(''); setNote(false)
+      await api('/api/posts', { method: 'POST', body: JSON.stringify({ body: draft, title, type: note ? 'note' : 'post', imageUrl, groupId, audience, pollOptions: pollOn ? pollOptions.filter((o) => o.trim()) : [] }) })
+      setDraft(''); setTitle(''); setImageUrl(''); setNote(false); setPollOn(false); setPollOptions(['', ''])
       await onPosted()
     } catch (e) { alert(e instanceof Error ? e.message : 'Could not post') } finally { setBusy(false) }
   }
@@ -216,66 +256,226 @@ function Composer({ me, groupId, onPosted }: { me: User; groupId: number; onPost
         placeholder={note ? 'Write your note…' : `What's on your mind, ${me.name.split(' ')[0]}?`}
         className="w-full resize-none rounded-2xl border border-slate-300 p-4 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
       {imageUrl && <img src={imageUrl} alt="Attached" className="mt-3 max-h-64 rounded-2xl object-cover" />}
+      {pollOn && (
+        <div className="mt-3 space-y-2">
+          {pollOptions.map((opt, i) => (
+            <input key={i} aria-label={`Poll option ${i + 1}`} value={opt}
+              onChange={(e) => setPollOptions(pollOptions.map((o, j) => j === i ? e.target.value : o))}
+              placeholder={`Option ${i + 1}`} className={input} />
+          ))}
+          {pollOptions.length < 6 && <button onClick={() => setPollOptions([...pollOptions, ''])} className="text-xs font-semibold text-amber-600">+ Add option</button>}
+        </div>
+      )}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/gif,image/webp" className="hidden"
           onChange={async (e) => { const f = e.target.files?.[0]; if (f) { try { setImageUrl(await upload(f)) } catch (err) { alert(err instanceof Error ? err.message : 'Upload failed') } } }} />
         <button onClick={() => fileRef.current?.click()} className={chip}>📷 Photo</button>
         <button onClick={() => setNote(!note)} className={`${chip} ${note ? 'bg-amber-500 text-white' : ''}`}>📝 Note</button>
+        <button onClick={() => setPollOn(!pollOn)} className={`${chip} ${pollOn ? 'bg-amber-500 text-white' : ''}`}>📊 Poll</button>
+        <select aria-label="Audience" value={audience} onChange={(e) => setAudience(e.target.value)} className="rounded-full bg-slate-100 px-3 py-1.5 text-sm font-semibold dark:bg-slate-800">
+          <option value="public">🌍 Public</option>
+          <option value="friends">👥 Friends</option>
+          <option value="only_me">🔒 Only me</option>
+        </select>
         {imageUrl && <button onClick={() => setImageUrl('')} className="text-xs font-semibold text-red-500">Remove photo</button>}
-        <button onClick={post} disabled={busy || (!draft.trim() && !imageUrl) || (note && !title.trim())} className={`${btn} ml-auto`}>{note ? 'Publish note' : 'Post'}</button>
+        <button onClick={post} disabled={busy || (!draft.trim() && !imageUrl) || (note && !title.trim()) || (pollOn && pollOptions.filter((o) => o.trim()).length < 2)} className={`${btn} ml-auto`}>{note ? 'Publish note' : 'Post'}</button>
       </div>
     </div>
   )
 }
 
+const REACTIONS: [string, string][] = [['like', '👍'], ['love', '❤️'], ['haha', '😆'], ['wow', '😮'], ['sad', '😢'], ['angry', '😠']]
+const AUDIENCE_LABEL: Record<string, string> = { public: '🌍 Public', friends: '👥 Friends', only_me: '🔒 Only me' }
+
 function PostList({ me, posts, reload, goProfile }: { me: User; posts: Post[]; reload: () => Promise<void>; goProfile: (id: number) => void }) {
   const [openComments, setOpenComments] = useState<number | null>(null)
   const [comments, setComments] = useState<Comment[]>([])
   const [commentDraft, setCommentDraft] = useState('')
+  const [replyTo, setReplyTo] = useState<Comment | null>(null)
+  const [pickerFor, setPickerFor] = useState<number | null>(null)
+  const [shareFor, setShareFor] = useState<number | null>(null)
+  const [shareDraft, setShareDraft] = useState('')
+  const [editFor, setEditFor] = useState<Post | null>(null)
+
   async function toggleComments(postId: number) {
     if (openComments === postId) { setOpenComments(null); return }
-    setOpenComments(postId)
+    setOpenComments(postId); setReplyTo(null)
     setComments(await api<Comment[]>(`/api/posts/${postId}/comments`))
   }
+  async function sendComment(postId: number) {
+    if (!commentDraft.trim()) return
+    await api(`/api/posts/${postId}/comments`, { method: 'POST', body: JSON.stringify({ body: commentDraft, parentId: replyTo?.id ?? 0 }) })
+    setCommentDraft(''); setReplyTo(null)
+    setComments(await api<Comment[]>(`/api/posts/${postId}/comments`))
+    await reload()
+  }
   if (posts.length === 0) return <p className="rounded-3xl border border-dashed border-slate-300 p-10 text-center dark:border-slate-700">Nothing here yet.</p>
+
+  const roots = comments.filter((c) => !c.parentId)
+  const repliesOf = (id: number) => comments.filter((c) => c.parentId === id)
+
   return (
     <div className="space-y-4">
-      {posts.map((p) => (
+      {posts.map((p) => {
+        const totalReactions = Object.values(p.reactions ?? {}).reduce((a, b) => a + b, 0)
+        const topReactions = REACTIONS.filter(([kind]) => (p.reactions?.[kind] ?? 0) > 0)
+        return (
         <article key={p.id} className={card}>
           <div className="flex items-center gap-3">
             <button onClick={() => goProfile(p.authorId)}><Avatar user={{ name: p.author, avatarUrl: p.authorAvatar }} /></button>
             <div className="min-w-0">
               <button onClick={() => goProfile(p.authorId)} className="font-bold text-slate-900 dark:text-white">{p.author}</button>
+              <span className="ml-1.5 text-xs text-slate-400">@{p.authorUsername}</span>
               {p.authorStatus && <span className="ml-2 text-xs text-slate-500">· {p.authorStatus}</span>}
-              <p className="text-xs text-slate-500">{p.createdAt} UTC{p.groupName ? ` · in ${p.groupName}` : ''}{p.type === 'note' ? ' · note' : ''}</p>
+              <p className="text-xs text-slate-500">{p.createdAt} UTC · {AUDIENCE_LABEL[p.audience] ?? p.audience}{p.editedAt ? ' · edited' : ''}{p.groupName ? ` · in ${p.groupName}` : ''}{p.type === 'note' ? ' · note' : ''}{p.sharedPost ? ' · shared a post' : ''}</p>
             </div>
-            {(p.authorId === me.id || me.isAdmin) && (
-              <button onClick={async () => { await api(`/api/posts/${p.id}`, { method: 'DELETE' }); await reload() }} className="ml-auto text-xs font-semibold text-red-500">Delete</button>
-            )}
+            <span className="ml-auto flex gap-3">
+              {p.authorId === me.id && <button onClick={() => setEditFor(editFor?.id === p.id ? null : p)} className="text-xs font-semibold text-slate-500">Edit</button>}
+              {(p.authorId === me.id || me.isAdmin) && (
+                <button onClick={async () => { await api(`/api/posts/${p.id}`, { method: 'DELETE' }); await reload() }} className="text-xs font-semibold text-red-500">Delete</button>
+              )}
+            </span>
           </div>
-          {p.title && <h2 className="mt-4 text-xl font-extrabold text-slate-900 dark:text-white">{p.title}</h2>}
-          {p.body && <p className="mt-3 whitespace-pre-wrap leading-relaxed">{p.body}</p>}
-          {p.imageUrl && <img src={p.imageUrl} alt="" className="mt-4 max-h-[28rem] w-full rounded-2xl object-cover" />}
-          <div className="mt-4 flex flex-wrap gap-2">
-            <button onClick={async () => { await api(`/api/posts/${p.id}/like`, { method: 'POST' }); await reload() }} className={`rounded-full px-4 py-1.5 text-sm font-semibold ${p.liked ? 'bg-amber-500 text-white' : 'bg-slate-100 dark:bg-slate-800'}`}>♥ {p.likes}</button>
+
+          {editFor?.id === p.id
+            ? <EditPost post={p} done={async () => { setEditFor(null); await reload() }} />
+            : <>
+              {p.title && <h2 className="mt-4 text-xl font-extrabold text-slate-900 dark:text-white">{p.title}</h2>}
+              {p.body && <p className="mt-3 whitespace-pre-wrap leading-relaxed"><RichText text={p.body} /></p>}
+              {p.imageUrl && <img src={p.imageUrl} alt="" className="mt-4 max-h-[28rem] w-full rounded-2xl object-cover" />}
+              {p.sharedPost && <SharedEmbed post={p.sharedPost} goProfile={goProfile} />}
+              {p.poll && <PollView post={p} reload={reload} />}
+            </>}
+
+          {totalReactions > 0 && (
+            <p className="mt-3 text-xs text-slate-500">
+              {topReactions.map(([kind, emoji]) => `${emoji} ${p.reactions[kind]}`).join('  ')}
+              {p.shares > 0 && ` · ${p.shares} share${p.shares === 1 ? '' : 's'}`}
+            </p>
+          )}
+          <div className="relative mt-3 flex flex-wrap gap-2">
+            <button onClick={() => setPickerFor(pickerFor === p.id ? null : p.id)}
+              className={`rounded-full px-4 py-1.5 text-sm font-semibold ${p.myReaction ? 'bg-amber-500 text-white' : 'bg-slate-100 dark:bg-slate-800'}`}>
+              {p.myReaction ? `${REACTIONS.find(([k]) => k === p.myReaction)?.[1]} ${p.myReaction}` : '👍 React'} · {totalReactions}
+            </button>
+            {pickerFor === p.id && (
+              <span className="absolute -top-11 left-0 z-10 flex gap-1 rounded-full border border-slate-200 bg-white px-2 py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                {REACTIONS.map(([kind, emoji]) => (
+                  <button key={kind} title={kind} aria-label={`React ${kind}`}
+                    onClick={async () => { await api(`/api/posts/${p.id}/react`, { method: 'POST', body: JSON.stringify({ kind }) }); setPickerFor(null); await reload() }}
+                    className={`rounded-full px-1.5 text-xl transition hover:scale-125 ${p.myReaction === kind ? 'bg-amber-100 dark:bg-amber-950' : ''}`}>{emoji}</button>
+                ))}
+              </span>
+            )}
             <button onClick={() => toggleComments(p.id)} className={chip}>Comments ({p.comments})</button>
+            <button onClick={() => { setShareFor(shareFor === p.id ? null : p.id); setShareDraft('') }} className={chip}>↗ Share{p.shares ? ` (${p.shares})` : ''}</button>
             <button onClick={async () => { await api(`/api/posts/${p.id}/save`, { method: 'POST' }); await reload() }} className={`rounded-full px-4 py-1.5 text-sm font-semibold ${p.saved ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'bg-slate-100 dark:bg-slate-800'}`}>{p.saved ? 'Saved' : 'Save'}</button>
           </div>
+
+          {shareFor === p.id && (
+            <div className="mt-3 flex gap-2">
+              <input value={shareDraft} onChange={(e) => setShareDraft(e.target.value)} placeholder="Say something about this (optional)…"
+                className="flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
+              <button onClick={async () => {
+                try { await api(`/api/posts/${p.id}/share`, { method: 'POST', body: JSON.stringify({ body: shareDraft }) }); setShareFor(null); await reload() }
+                catch (e) { alert(e instanceof Error ? e.message : 'Could not share') }
+              }} className="rounded-full bg-amber-500 px-4 py-2 text-sm font-bold text-white">Share now</button>
+            </div>
+          )}
+
           {openComments === p.id && (
             <div className="mt-4 space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
-              {comments.map((c) => (
-                <p key={c.id} className="text-sm">
-                  <button onClick={() => goProfile(c.authorId)} className="font-bold text-slate-900 dark:text-white">{c.author}:</button> {c.body}
-                </p>
+              {roots.map((c) => (
+                <div key={c.id}>
+                  <p className="text-sm">
+                    <button onClick={() => goProfile(c.authorId)} className="font-bold text-slate-900 dark:text-white">{c.author}</button>
+                    <span className="ml-1 text-xs text-slate-400">@{c.username}</span>{': '}<RichText text={c.body} />
+                    <button onClick={() => setReplyTo(c)} className="ml-2 text-xs font-semibold text-amber-600">Reply</button>
+                  </p>
+                  <div className="ml-6 mt-1.5 space-y-1.5 border-l-2 border-slate-100 pl-3 dark:border-slate-800">
+                    {repliesOf(c.id).map((r) => (
+                      <p key={r.id} className="text-sm">
+                        <button onClick={() => goProfile(r.authorId)} className="font-bold text-slate-900 dark:text-white">{r.author}</button>
+                        <span className="ml-1 text-xs text-slate-400">@{r.username}</span>{': '}<RichText text={r.body} />
+                      </p>
+                    ))}
+                  </div>
+                </div>
               ))}
+              {replyTo && (
+                <p className="text-xs text-slate-500">Replying to <strong>{replyTo.author}</strong>
+                  <button onClick={() => setReplyTo(null)} className="ml-2 font-semibold text-red-500">cancel</button></p>
+              )}
               <div className="flex gap-2">
-                <input value={commentDraft} onChange={(e) => setCommentDraft(e.target.value)} placeholder="Write a comment…" className="flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
-                <button onClick={async () => { if (!commentDraft.trim()) return; await api(`/api/posts/${p.id}/comments`, { method: 'POST', body: JSON.stringify({ body: commentDraft }) }); setCommentDraft(''); setComments(await api<Comment[]>(`/api/posts/${p.id}/comments`)); await reload() }} className="rounded-full bg-slate-900 px-4 py-2 text-sm font-bold text-white dark:bg-white dark:text-slate-900">Send</button>
+                <input value={commentDraft} onChange={(e) => setCommentDraft(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && sendComment(p.id)}
+                  placeholder={replyTo ? `Reply to ${replyTo.author}…` : 'Write a comment… (@username to mention)'}
+                  className="flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
+                <button onClick={() => sendComment(p.id)} className="rounded-full bg-slate-900 px-4 py-2 text-sm font-bold text-white dark:bg-white dark:text-slate-900">Send</button>
               </div>
             </div>
           )}
         </article>
+        )
+      })}
+    </div>
+  )
+}
+
+function SharedEmbed({ post, goProfile }: { post: Post; goProfile: (id: number) => void }) {
+  return (
+    <div className="mt-4 rounded-2xl border border-slate-200 p-4 dark:border-slate-800">
+      <div className="flex items-center gap-2.5">
+        <button onClick={() => goProfile(post.authorId)}><Avatar user={{ name: post.author, avatarUrl: post.authorAvatar }} size="h-8 w-8" /></button>
+        <span className="text-sm">
+          <button onClick={() => goProfile(post.authorId)} className="font-bold text-slate-900 dark:text-white">{post.author}</button>
+          <span className="ml-1.5 text-xs text-slate-400">@{post.authorUsername} · {post.createdAt} UTC</span>
+        </span>
+      </div>
+      {post.title && <h3 className="mt-2.5 font-extrabold text-slate-900 dark:text-white">{post.title}</h3>}
+      {post.body && <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed"><RichText text={post.body} /></p>}
+      {post.imageUrl && <img src={post.imageUrl} alt="" className="mt-3 max-h-80 w-full rounded-xl object-cover" />}
+    </div>
+  )
+}
+
+function PollView({ post, reload }: { post: Post; reload: () => Promise<void> }) {
+  const poll = post.poll!
+  return (
+    <div className="mt-4 space-y-2">
+      {poll.options.map((o) => (
+        <button key={o.id} onClick={async () => { await api(`/api/posts/${post.id}/poll/vote`, { method: 'POST', body: JSON.stringify({ optionId: o.id }) }); await reload() }}
+          className={`relative block w-full overflow-hidden rounded-2xl border px-4 py-2.5 text-left text-sm font-semibold ${poll.myVote === o.id ? 'border-amber-500' : 'border-slate-200 dark:border-slate-700'}`}>
+          <span className="absolute inset-y-0 left-0 bg-amber-100 dark:bg-amber-950" style={{ width: `${o.percent}%` }} />
+          <span className="relative flex justify-between"><span>{poll.myVote === o.id ? '✓ ' : ''}{o.label}</span><span>{o.percent.toFixed(0)}% · {o.votes}</span></span>
+        </button>
       ))}
+      <p className="text-xs text-slate-500">{poll.totalVotes} vote{poll.totalVotes === 1 ? '' : 's'}{poll.myVote ? ' · tap another option to change your vote' : ' · tap to vote'}</p>
+    </div>
+  )
+}
+
+function EditPost({ post, done }: { post: Post; done: () => Promise<void> }) {
+  const [body, setBody] = useState(post.body)
+  const [title, setTitle] = useState(post.title)
+  const [audience, setAudience] = useState(post.audience || 'public')
+  return (
+    <div className="mt-4 space-y-2">
+      {post.type === 'note' && <input aria-label="Title" value={title} onChange={(e) => setTitle(e.target.value)} className={input} />}
+      <textarea aria-label="Edit post" value={body} onChange={(e) => setBody(e.target.value)} rows={3}
+        className="w-full resize-none rounded-2xl border border-slate-300 p-4 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
+      <div className="flex flex-wrap items-center gap-2">
+        <select aria-label="Audience" value={audience} onChange={(e) => setAudience(e.target.value)} className="rounded-full bg-slate-100 px-3 py-1.5 text-sm font-semibold dark:bg-slate-800">
+          <option value="public">🌍 Public</option>
+          <option value="friends">👥 Friends</option>
+          <option value="only_me">🔒 Only me</option>
+        </select>
+        <button onClick={async () => {
+          try { await api(`/api/posts/${post.id}`, { method: 'PATCH', body: JSON.stringify({ body, title, audience }) }); await done() }
+          catch (e) { alert(e instanceof Error ? e.message : 'Could not save') }
+        }} className={btn}>Save changes</button>
+        <button onClick={done} className={chip}>Cancel</button>
+      </div>
     </div>
   )
 }
@@ -317,12 +517,12 @@ function ProfileView({ me, userId, setMe, openChat, refreshSide, goProfile }: {
   const [wall, setWall] = useState<Comment[]>([])
   const [wallDraft, setWallDraft] = useState('')
   const [editing, setEditing] = useState(false)
-  const [form, setForm] = useState({ name: '', bio: '', location: '', status: '' })
+  const [form, setForm] = useState({ name: '', bio: '', location: '', status: '', username: '' })
   const fileRef = useRef<HTMLInputElement>(null)
   const load = useCallback(async () => {
     const [u, w] = await Promise.all([api<User>(`/api/users/${userId}`), api<Comment[]>(`/api/users/${userId}/wall`)])
     setProfile(u); setWall(w)
-    setForm({ name: u.name, bio: u.bio, location: u.location, status: u.status })
+    setForm({ name: u.name, bio: u.bio, location: u.location, status: u.status, username: u.username })
   }, [userId])
   useEffect(() => { load().catch(() => setProfile(null)) }, [load])
   if (!profile) return <p className={`${card} mb-6`}>Loading profile…</p>
@@ -333,6 +533,7 @@ function ProfileView({ me, userId, setMe, openChat, refreshSide, goProfile }: {
         <Avatar user={profile} size="h-20 w-20" />
         <div className="min-w-0 flex-1">
           <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white">{profile.name}{profile.isAdmin && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-950">admin</span>}</h1>
+          <p className="text-sm text-slate-500">@{profile.username} · {profile.followers} follower{profile.followers === 1 ? '' : 's'} · {profile.following} following</p>
           {profile.status && <p className="text-sm font-semibold text-amber-600">{profile.status}</p>}
           <p className="text-sm">{profile.bio}</p>
           <p className="text-xs text-slate-500">{profile.location}{profile.online ? ' · online now' : ''}</p>
@@ -350,6 +551,8 @@ function ProfileView({ me, userId, setMe, openChat, refreshSide, goProfile }: {
           {profile.friendStatus === 'pending_out' && <span className={chip}>Request sent</span>}
           {profile.friendStatus === 'pending_in' && <button onClick={async () => { await api(`/api/friends/${profile.id}/accept`, { method: 'POST' }); await load() }} className={btn}>Accept friend request</button>}
           {profile.friendStatus === 'accepted' && <span className={chip}>Friends ✓</span>}
+          <button onClick={async () => { await api(`/api/users/${profile.id}/follow`, { method: 'POST' }); await load(); await refreshSide() }}
+            className={profile.isFollowing ? chip : btn}>{profile.isFollowing ? 'Following ✓' : 'Follow'}</button>
           <button onClick={() => openChat(profile)} className={chip}>Message</button>
           <button onClick={async () => { await api(`/api/users/${profile.id}/poke`, { method: 'POST' }); alert(`You poked ${profile.name}`) }} className={chip}>👉 Poke</button>
           {me.isAdmin && <button onClick={async () => { if (confirm(`Ban ${profile.name}?`)) { await api(`/api/admin/users/${profile.id}/ban`, { method: 'POST', body: JSON.stringify({ banned: true }) }); await refreshSide(); alert('User banned') } }} className="rounded-full bg-red-100 px-4 py-1.5 text-sm font-semibold text-red-600 dark:bg-red-950">Ban user</button>}
@@ -358,10 +561,11 @@ function ProfileView({ me, userId, setMe, openChat, refreshSide, goProfile }: {
       {editing && isMe && (
         <div className="mt-4 space-y-2">
           <input aria-label="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Name" className={input} />
+          <input aria-label="Username" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} placeholder="Username (lowercase, for @mentions)" className={input} />
           <input aria-label="Status" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })} placeholder="Status / mood" className={input} />
           <input aria-label="Bio" value={form.bio} onChange={(e) => setForm({ ...form, bio: e.target.value })} placeholder="Bio" className={input} />
           <input aria-label="Location" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} placeholder="Location" className={input} />
-          <button onClick={async () => { const u = await api<User>('/api/me', { method: 'PATCH', body: JSON.stringify(form) }); setMe(u); setEditing(false); await load(); await refreshSide() }} className={btn}>Save profile</button>
+          <button onClick={async () => { try { const u = await api<User>('/api/me', { method: 'PATCH', body: JSON.stringify(form) }); setMe(u); setEditing(false); await load(); await refreshSide() } catch (e) { alert(e instanceof Error ? e.message : 'Could not save') } }} className={btn}>Save profile</button>
         </div>
       )}
       <div className="mt-6 border-t border-slate-200 pt-4 dark:border-slate-800">
@@ -400,7 +604,7 @@ function SearchView({ q, goProfile }: { q: string; posts: Post[]; goProfile: (id
                 <button onClick={() => goProfile(u.id)}><Avatar user={u} size="h-9 w-9" /></button>
                 <span className="min-w-0">
                   <button onClick={() => goProfile(u.id)} className="block truncate font-semibold text-slate-900 dark:text-white">{u.name}</button>
-                  <span className="block truncate text-xs text-slate-500">{u.status || u.location || u.bio}</span>
+                  <span className="block truncate text-xs text-slate-500">@{u.username}{u.status ? ` · ${u.status}` : ''}</span>
                 </span>
               </li>
             ))}
@@ -456,6 +660,214 @@ function ChatPanel({ me, person, messages, reload }: { me: User; person: User; m
     </section>
   )
 }
+
+function StoryTray({ me, goProfile }: { me: User; goProfile: (id: number) => void }) {
+  const [stories, setStories] = useState<Story[]>([])
+  const [viewing, setViewing] = useState<Story | null>(null)
+  const [draft, setDraft] = useState('')
+  const [imageUrl, setImageUrl] = useState('')
+  const [adding, setAdding] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const load = useCallback(async () => { setStories(await api<Story[]>('/api/stories')) }, [])
+  useEffect(() => { load().catch(() => setStories([])) }, [load])
+  // one tray entry per author (their latest story), unseen first
+  const byAuthor = new Map<number, Story>()
+  for (const st of stories) if (!byAuthor.has(st.authorId)) byAuthor.set(st.authorId, st)
+  const tray = [...byAuthor.values()].sort((a, b) => Number(a.viewed) - Number(b.viewed))
+  async function open(st: Story) {
+    setViewing(st)
+    await api(`/api/stories/${st.id}/view`, { method: 'POST' }).catch(() => {})
+    await load()
+  }
+  return (
+    <div className={`${card} mb-6`}>
+      <div className="flex gap-4 overflow-x-auto pb-1">
+        <button onClick={() => setAdding(!adding)} className="flex w-16 shrink-0 flex-col items-center gap-1.5 text-xs font-semibold">
+          <span className="grid h-14 w-14 place-items-center rounded-full border-2 border-dashed border-amber-500 text-2xl text-amber-600">+</span>
+          Your story
+        </button>
+        {tray.map((st) => (
+          <button key={st.id} onClick={() => open(st)} className="flex w-16 shrink-0 flex-col items-center gap-1.5 text-xs font-semibold">
+            <span className={`rounded-full p-0.5 ${st.viewed ? 'bg-slate-300 dark:bg-slate-700' : 'bg-gradient-to-tr from-amber-400 to-orange-600'}`}>
+              <Avatar user={{ name: st.author, avatarUrl: st.authorAvatar }} size="h-14 w-14" />
+            </span>
+            <span className="w-full truncate text-center">{st.authorId === me.id ? 'You' : st.author.split(' ')[0]}</span>
+          </button>
+        ))}
+        {tray.length === 0 && <p className="self-center text-sm text-slate-500">No stories yet — they last 24 hours.</p>}
+      </div>
+      {adding && (
+        <div className="mt-4 space-y-2">
+          <input aria-label="Story text" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={280} placeholder="Story text…" className={input} />
+          {imageUrl && <img src={imageUrl} alt="Story" className="max-h-48 rounded-2xl object-cover" />}
+          <div className="flex flex-wrap gap-2">
+            <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/gif,image/webp" className="hidden"
+              onChange={async (e) => { const f = e.target.files?.[0]; if (f) { try { setImageUrl(await upload(f)) } catch (err) { alert(err instanceof Error ? err.message : 'Upload failed') } } }} />
+            <button onClick={() => fileRef.current?.click()} className={chip}>📷 Photo</button>
+            <button disabled={!draft.trim() && !imageUrl} onClick={async () => {
+              await api('/api/stories', { method: 'POST', body: JSON.stringify({ body: draft, imageUrl }) })
+              setDraft(''); setImageUrl(''); setAdding(false); await load()
+            }} className={btn}>Post story (24h)</button>
+          </div>
+        </div>
+      )}
+      {viewing && (
+        <div className="fixed inset-0 z-20 grid place-items-center bg-black/70 px-5" onClick={() => setViewing(null)}>
+          <div className="w-full max-w-sm rounded-3xl bg-slate-900 p-5 text-white" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-3">
+              <Avatar user={{ name: viewing.author, avatarUrl: viewing.authorAvatar }} size="h-10 w-10" />
+              <span className="min-w-0 flex-1">
+                <button onClick={() => { setViewing(null); goProfile(viewing.authorId) }} className="block truncate font-bold">{viewing.author}</button>
+                <span className="block text-xs text-slate-400">@{viewing.username} · {viewing.createdAt} UTC{viewing.authorId === me.id ? ` · ${viewing.views} views` : ''}</span>
+              </span>
+              <button aria-label="Close story" onClick={() => setViewing(null)} className="text-xl">✕</button>
+            </div>
+            {viewing.imageUrl && <img src={viewing.imageUrl} alt="" className="mt-4 max-h-[60vh] w-full rounded-2xl object-cover" />}
+            {viewing.body && <p className="mt-4 whitespace-pre-wrap text-lg font-semibold"><RichText text={viewing.body} /></p>}
+            {viewing.authorId === me.id && (
+              <button onClick={async () => { await api(`/api/stories/${viewing.id}`, { method: 'DELETE' }); setViewing(null); await load() }}
+                className="mt-4 text-sm font-semibold text-red-400">Delete story</button>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function MemoriesCard({ me, reload, goProfile }: { me: User; reload: () => Promise<void>; goProfile: (id: number) => void }) {
+  const [data, setData] = useState<{ memories: Post[]; fallback: boolean } | null>(null)
+  const [dismissed, setDismissed] = useState(false)
+  useEffect(() => { api<{ memories: Post[]; fallback: boolean }>('/api/memories').then(setData).catch(() => setData(null)) }, [])
+  if (!data || data.memories.length === 0 || dismissed) return null
+  return (
+    <div className="mb-6 rounded-3xl border border-amber-200 bg-amber-50 p-5 dark:border-amber-900 dark:bg-amber-950/40">
+      <div className="flex items-center justify-between">
+        <h2 className="font-extrabold text-slate-900 dark:text-white">🕰️ {data.fallback ? 'From your archive' : 'On this day'}</h2>
+        <button aria-label="Dismiss memories" onClick={() => setDismissed(true)} className="text-slate-500">✕</button>
+      </div>
+      <p className="mb-4 mt-1 text-sm text-slate-500">{data.fallback ? 'Posts from over a month ago.' : 'Your posts from this day in past years.'}</p>
+      <PostList me={me} posts={data.memories} reload={reload} goProfile={goProfile} />
+    </div>
+  )
+}
+
+function EventsView({ me }: { me: User }) {
+  const [events, setEvents] = useState<EventItem[]>([])
+  const [form, setForm] = useState({ title: '', description: '', location: '', startsAt: '' })
+  const load = useCallback(async () => { setEvents(await api<EventItem[]>('/api/events')) }, [])
+  useEffect(() => { load().catch(() => setEvents([])) }, [load])
+  return (
+    <div>
+      <h1 className="mb-6 text-2xl font-extrabold text-slate-900 dark:text-white">Events</h1>
+      <div className={`${card} mb-6`}>
+        <h2 className="font-extrabold text-slate-900 dark:text-white">Create an event</h2>
+        <input aria-label="Event title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Event title" className={`${input} mt-3`} />
+        <input aria-label="Event description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Description" className={`${input} mt-2`} />
+        <div className="mt-2 flex flex-wrap gap-2">
+          <input aria-label="Location" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} placeholder="Location" className={`${input} min-w-40 flex-1`} />
+          <input aria-label="Starts at" type="datetime-local" value={form.startsAt} onChange={(e) => setForm({ ...form, startsAt: e.target.value })} className="rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
+        </div>
+        <button disabled={!form.title.trim() || !form.startsAt} onClick={async () => {
+          try { await api('/api/events', { method: 'POST', body: JSON.stringify(form) }); setForm({ title: '', description: '', location: '', startsAt: '' }); await load() }
+          catch (e) { alert(e instanceof Error ? e.message : 'Could not create event') }
+        }} className={`${btn} mt-3`}>Create event</button>
+      </div>
+      <div className="space-y-4">
+        {events.length === 0 && <p className="rounded-3xl border border-dashed border-slate-300 p-10 text-center dark:border-slate-700">No upcoming events. Create the first one.</p>}
+        {events.map((e) => (
+          <article key={e.id} className={card}>
+            <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">{e.title}</h2>
+            {e.description && <p className="mt-1 text-sm">{e.description}</p>}
+            <p className="mt-2 text-xs text-slate-500">🗓️ {e.startsAt} UTC{e.location ? ` · 📍 ${e.location}` : ''} · by {e.creator}</p>
+            <p className="mt-1 text-xs text-slate-500">{e.going} going · {e.interested} interested</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {(['going', 'interested'] as const).map((status) => (
+                <button key={status} onClick={async () => { await api(`/api/events/${e.id}/rsvp`, { method: 'POST', body: JSON.stringify({ status: e.myRsvp === status ? 'none' : status }) }); await load() }}
+                  className={e.myRsvp === status ? btn : chip}>{status === 'going' ? '✓ Going' : '☆ Interested'}</button>
+              ))}
+              {(e.creatorId === me.id || me.isAdmin) && (
+                <button onClick={async () => { await api(`/api/events/${e.id}`, { method: 'DELETE' }); await load() }} className="text-xs font-semibold text-red-500">Delete</button>
+              )}
+            </div>
+          </article>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+const CATEGORIES = ['general', 'electronics', 'fashion', 'home', 'vehicles', 'property', 'services', 'other']
+
+function MarketplaceView({ me, openChat, goProfile }: { me: User; openChat: (u: User) => void; goProfile: (id: number) => void }) {
+  const [listings, setListings] = useState<Listing[]>([])
+  const [q, setQ] = useState('')
+  const [category, setCategory] = useState('')
+  const [form, setForm] = useState({ title: '', description: '', priceNaira: '', category: 'general', imageUrl: '' })
+  const fileRef = useRef<HTMLInputElement>(null)
+  const load = useCallback(async () => {
+    setListings(await api<Listing[]>(`/api/listings?q=${encodeURIComponent(q)}&category=${encodeURIComponent(category)}`))
+  }, [q, category])
+  useEffect(() => { load().catch(() => setListings([])) }, [load])
+  return (
+    <div>
+      <h1 className="mb-6 text-2xl font-extrabold text-slate-900 dark:text-white">Marketplace</h1>
+      <div className={`${card} mb-6`}>
+        <h2 className="font-extrabold text-slate-900 dark:text-white">Sell something</h2>
+        <input aria-label="Listing title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="What are you selling?" className={`${input} mt-3`} />
+        <input aria-label="Listing description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Description" className={`${input} mt-2`} />
+        <div className="mt-2 flex flex-wrap gap-2">
+          <input aria-label="Price in naira" type="number" min="0" value={form.priceNaira} onChange={(e) => setForm({ ...form, priceNaira: e.target.value })} placeholder="Price (₦)" className="w-36 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
+          <select aria-label="Category" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className="rounded-2xl border border-slate-300 px-4 py-2.5 capitalize dark:border-slate-700 dark:bg-slate-800">
+            {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+          <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/gif,image/webp" className="hidden"
+            onChange={async (e) => { const f = e.target.files?.[0]; if (f) { try { setForm({ ...form, imageUrl: await upload(f) }) } catch (err) { alert(err instanceof Error ? err.message : 'Upload failed') } } }} />
+          <button onClick={() => fileRef.current?.click()} className={chip}>📷 Photo</button>
+        </div>
+        {form.imageUrl && <img src={form.imageUrl} alt="Listing" className="mt-3 max-h-48 rounded-2xl object-cover" />}
+        <button disabled={!form.title.trim() || form.priceNaira === ''} onClick={async () => {
+          try {
+            await api('/api/listings', { method: 'POST', body: JSON.stringify({ ...form, priceNaira: Number(form.priceNaira) }) })
+            setForm({ title: '', description: '', priceNaira: '', category: 'general', imageUrl: '' }); await load()
+          } catch (e) { alert(e instanceof Error ? e.message : 'Could not create listing') }
+        }} className={`${btn} mt-3`}>Publish listing</button>
+      </div>
+      <div className="mb-4 flex flex-wrap gap-2">
+        <input aria-label="Search listings" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search listings…" className="min-w-44 flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
+        <select aria-label="Filter category" value={category} onChange={(e) => setCategory(e.target.value)} className="rounded-full border border-slate-300 px-4 py-2 text-sm capitalize dark:border-slate-700 dark:bg-slate-800">
+          <option value="">All categories</option>
+          {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        {listings.length === 0 && <p className="rounded-3xl border border-dashed border-slate-300 p-10 text-center dark:border-slate-700 sm:col-span-2">No listings match. Be the first to sell.</p>}
+        {listings.map((l) => (
+          <article key={l.id} className={card}>
+            {l.imageUrl && <img src={l.imageUrl} alt="" className={`mb-3 h-44 w-full rounded-2xl object-cover ${l.sold ? 'opacity-50 grayscale' : ''}`} />}
+            <p className="text-xl font-extrabold text-slate-900 dark:text-white">₦{l.priceNaira.toLocaleString()}{l.sold && <span className="ml-2 rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold text-red-600 dark:bg-red-950">SOLD</span>}</p>
+            <h2 className="mt-1 font-bold text-slate-900 dark:text-white">{l.title}</h2>
+            {l.description && <p className="mt-1 text-sm">{l.description}</p>}
+            <p className="mt-2 text-xs capitalize text-slate-500">{l.category} · {l.createdAt} UTC</p>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button onClick={() => goProfile(l.sellerId)} className="flex items-center gap-2 text-sm font-semibold">
+                <Avatar user={{ name: l.seller, avatarUrl: l.sellerAvatar }} size="h-7 w-7" />{l.seller}
+              </button>
+              {l.sellerId !== me.id && !l.sold && (
+                <button onClick={() => openChat({ id: l.sellerId, name: l.seller, username: l.username, avatarUrl: l.sellerAvatar } as User)} className={`${btn} ml-auto`}>Message seller</button>
+              )}
+              {l.sellerId === me.id && <>
+                <button onClick={async () => { await api(`/api/listings/${l.id}`, { method: 'PATCH', body: JSON.stringify({ sold: !l.sold }) }); await load() }} className={`${chip} ml-auto`}>{l.sold ? 'Mark available' : 'Mark sold'}</button>
+                <button onClick={async () => { await api(`/api/listings/${l.id}`, { method: 'DELETE' }); await load() }} className="text-xs font-semibold text-red-500">Delete</button>
+              </>}
+            </div>
+          </article>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 
 function AuthScreen({ error, onAuth }: { error: string; onAuth: (mode: 'login' | 'signup', email: string, name: string, password: string) => void }) {
   const [mode, setMode] = useState<'login' | 'signup'>('signup')

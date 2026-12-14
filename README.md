@@ -9,13 +9,27 @@ SQLite storage, single binary deployment.
 - Accounts: signup/login/logout, bcrypt passwords, HttpOnly session cookie
 - Profiles: name, bio, location, status/mood, avatar upload, online presence
   (active within 5 minutes), profile pages with wall comments (guestbook)
-- Feed: posts, photo posts (jpg/png/gif/webp, max 5MB), likes, comments,
-  saved/bookmarked posts
+- Feed: posts, photo posts (jpg/png/gif/webp, max 5MB), reactions
+  (like/love/haha/wow/sad/angry), threaded comments with replies,
+  shares/reposts with comment, saved/bookmarked posts, post editing,
+  audience selector (public/friends/only-me, enforced server-side),
+  polls with voting and percentage results, 30-second new-post polling
+- Stories: 24-hour photo/text stories with tray, view tracking, author
+  view counts, delete own
+- Usernames: unique @handle from email prefix, editable, @mentions in
+  posts/comments/stories notify the mentioned user
+- Follows: follow/unfollow separate from friends, follower/following counts
+- Events: create, upcoming list, going/interested RSVPs with counts
+- Marketplace: naira listings with photo/category, browse/search/filter,
+  mark sold, message the seller
+- Memories: on-this-day card (same month/day in past years, archive
+  fallback for posts older than 30 days)
 - Notes: long-form posts with a title
 - Groups: create, list, join/leave, group-only posting and group pages
 - Friends: requests, accept, friend status on profiles
 - Private messaging between members
-- Notifications: friend requests/accepts, likes, comments, messages, pokes,
+- Notifications: friend requests/accepts, likes, reactions, comments and
+  replies, shares, follows, mentions, event RSVPs, messages, pokes,
   wall comments, group joins — with unread count
 - Pokes
 - Search across people and posts

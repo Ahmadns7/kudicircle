@@ -29,44 +29,60 @@ type Server struct {
 }
 
 type User struct {
-	ID        int64  `json:"id"`
-	Email     string `json:"email,omitempty"`
-	Name      string `json:"name"`
-	Bio       string `json:"bio"`
-	Location  string `json:"location"`
-	Status    string `json:"status"`
-	AvatarURL string `json:"avatarUrl"`
-	Online    bool   `json:"online"`
-	IsAdmin   bool   `json:"isAdmin"`
-	IsBanned  bool   `json:"isBanned,omitempty"`
-	Friend    string `json:"friendStatus,omitempty"` // none|pending_out|pending_in|accepted|self
+	ID          int64  `json:"id"`
+	Email       string `json:"email,omitempty"`
+	Name        string `json:"name"`
+	Bio         string `json:"bio"`
+	Location    string `json:"location"`
+	Status      string `json:"status"`
+	AvatarURL   string `json:"avatarUrl"`
+	Online      bool   `json:"online"`
+	IsAdmin     bool   `json:"isAdmin"`
+	IsBanned    bool   `json:"isBanned,omitempty"`
+	Friend      string `json:"friendStatus,omitempty"` // none|pending_out|pending_in|accepted|self
+	Username    string `json:"username"`
+	Followers   int    `json:"followers"`
+	Following   int    `json:"following"`
+	IsFollowing bool   `json:"isFollowing"`
 }
 
 type Post struct {
+	ID             int64          `json:"id"`
+	AuthorID       int64          `json:"authorId"`
+	Author         string         `json:"author"`
+	AuthorAvatar   string         `json:"authorAvatar"`
+	AuthorStatus   string         `json:"authorStatus"`
+	Title          string         `json:"title"`
+	Body           string         `json:"body"`
+	Type           string         `json:"type"` // post|note
+	ImageURL       string         `json:"imageUrl"`
+	GroupID        int64          `json:"groupId"`
+	GroupName      string         `json:"groupName"`
+	CreatedAt      string         `json:"createdAt"`
+	Likes          int            `json:"likes"`
+	Liked          bool           `json:"liked"`
+	Saved          bool           `json:"saved"`
+	Comments       int            `json:"comments"`
+	AuthorUsername string         `json:"authorUsername"`
+	Audience       string         `json:"audience"`
+	EditedAt       string         `json:"editedAt,omitempty"`
+	SharedPostID   int64          `json:"sharedPostId,omitempty"`
+	SharedPost     *Post          `json:"sharedPost,omitempty"`
+	Shares         int            `json:"shares"`
+	Reactions      map[string]int `json:"reactions"`
+	MyReaction     string         `json:"myReaction,omitempty"`
+	Poll           *Poll          `json:"poll,omitempty"`
+}
+
+type Comment struct {
 	ID           int64  `json:"id"`
 	AuthorID     int64  `json:"authorId"`
 	Author       string `json:"author"`
 	AuthorAvatar string `json:"authorAvatar"`
-	AuthorStatus string `json:"authorStatus"`
-	Title        string `json:"title"`
+	Username     string `json:"username"`
+	ParentID     int64  `json:"parentId"`
 	Body         string `json:"body"`
-	Type         string `json:"type"` // post|note
-	ImageURL     string `json:"imageUrl"`
-	GroupID      int64  `json:"groupId"`
-	GroupName    string `json:"groupName"`
 	CreatedAt    string `json:"createdAt"`
-	Likes        int    `json:"likes"`
-	Liked        bool   `json:"liked"`
-	Saved        bool   `json:"saved"`
-	Comments     int    `json:"comments"`
-}
-
-type Comment struct {
-	ID        int64  `json:"id"`
-	AuthorID  int64  `json:"authorId"`
-	Author    string `json:"author"`
-	Body      string `json:"body"`
-	CreatedAt string `json:"createdAt"`
 }
 
 type Message struct {
@@ -238,6 +254,70 @@ CREATE TABLE IF NOT EXISTS wall_comments(
   body TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS stories(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL DEFAULT '',
+  image_url TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  expires_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS story_views(
+  story_id INTEGER NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  viewed_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY(story_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS reactions(
+  post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  PRIMARY KEY(post_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS follows(
+  follower_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  followee_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY(follower_id, followee_id)
+);
+CREATE TABLE IF NOT EXISTS events(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  creator_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  location TEXT NOT NULL DEFAULT '',
+  starts_at TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS event_rsvps(
+  event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status TEXT NOT NULL,
+  PRIMARY KEY(event_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS listings(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  seller_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  price_naira INTEGER NOT NULL DEFAULT 0,
+  category TEXT NOT NULL DEFAULT 'general',
+  image_url TEXT NOT NULL DEFAULT '',
+  sold INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS poll_options(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  label TEXT NOT NULL,
+  sort INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS poll_votes(
+  post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  option_id INTEGER NOT NULL REFERENCES poll_options(id) ON DELETE CASCADE,
+  PRIMARY KEY(post_id, user_id)
+);
 CREATE TABLE IF NOT EXISTS shouts(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -256,6 +336,13 @@ CREATE TABLE IF NOT EXISTS shouts(
 	s.addColumn("posts", "type", "TEXT NOT NULL DEFAULT 'post'")
 	s.addColumn("posts", "image_url", "TEXT NOT NULL DEFAULT ''")
 	s.addColumn("posts", "group_id", "INTEGER NOT NULL DEFAULT 0")
+	s.addColumn("users", "username", "TEXT NOT NULL DEFAULT ''")
+	s.addColumn("posts", "audience", "TEXT NOT NULL DEFAULT 'public'")
+	s.addColumn("posts", "shared_post_id", "INTEGER NOT NULL DEFAULT 0")
+	s.addColumn("posts", "edited_at", "TEXT NOT NULL DEFAULT ''")
+	s.addColumn("comments", "parent_id", "INTEGER NOT NULL DEFAULT 0")
+	_, _ = s.db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username) WHERE username<>''`)
+	s.backfillUsernames()
 	return nil
 }
 
@@ -266,7 +353,7 @@ func (s *Server) seedDemo() {
 		return
 	}
 	hash, _ := bcrypt.GenerateFromPassword([]byte("demo-password"), bcrypt.DefaultCost)
-	res, err := s.db.Exec(`INSERT INTO users(email,name,password_hash,bio,location,status,is_admin) VALUES(?,?,?,?,?,?,1)`,
+	res, err := s.db.Exec(`INSERT INTO users(email,name,password_hash,bio,location,status,is_admin,username) VALUES(?,?,?,?,?,?,1,'demo')`,
 		"demo@mercureal.chat", "Demo User", string(hash), "Exploring MercuReal Chat.", "Kano, Nigeria", "Building in public")
 	if err != nil {
 		return
@@ -327,6 +414,25 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/shouts", s.requireAuth(s.createShout))
 	mux.HandleFunc("POST /api/upload", s.requireAuth(s.uploadImage))
 	mux.HandleFunc("POST /api/admin/users/{id}/ban", s.requireAuth(s.adminBan))
+	mux.HandleFunc("GET /api/stories", s.requireAuth(s.listStories))
+	mux.HandleFunc("POST /api/stories", s.requireAuth(s.createStory))
+	mux.HandleFunc("POST /api/stories/{id}/view", s.requireAuth(s.viewStory))
+	mux.HandleFunc("GET /api/stories/{id}/views", s.requireAuth(s.storyViews))
+	mux.HandleFunc("DELETE /api/stories/{id}", s.requireAuth(s.deleteStory))
+	mux.HandleFunc("PATCH /api/posts/{id}", s.requireAuth(s.editPost))
+	mux.HandleFunc("POST /api/posts/{id}/react", s.requireAuth(s.reactPost))
+	mux.HandleFunc("POST /api/posts/{id}/share", s.requireAuth(s.sharePost))
+	mux.HandleFunc("POST /api/posts/{id}/poll/vote", s.requireAuth(s.votePoll))
+	mux.HandleFunc("POST /api/users/{id}/follow", s.requireAuth(s.toggleFollow))
+	mux.HandleFunc("GET /api/events", s.requireAuth(s.listEvents))
+	mux.HandleFunc("POST /api/events", s.requireAuth(s.createEvent))
+	mux.HandleFunc("POST /api/events/{id}/rsvp", s.requireAuth(s.rsvpEvent))
+	mux.HandleFunc("DELETE /api/events/{id}", s.requireAuth(s.deleteEvent))
+	mux.HandleFunc("GET /api/listings", s.requireAuth(s.listListings))
+	mux.HandleFunc("POST /api/listings", s.requireAuth(s.createListing))
+	mux.HandleFunc("PATCH /api/listings/{id}", s.requireAuth(s.updateListing))
+	mux.HandleFunc("DELETE /api/listings/{id}", s.requireAuth(s.deleteListing))
+	mux.HandleFunc("GET /api/memories", s.requireAuth(s.memories))
 	mux.Handle("GET /uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir(filepath.Join(s.dataDir, "uploads")))))
 	mux.Handle("/", s.static())
 	return securityHeaders(mux)
@@ -391,13 +497,13 @@ func (s *Server) requireAuth(next handlerFunc) http.HandlerFunc {
 	}
 }
 
-const userCols = `u.id,u.email,u.name,u.bio,u.location,u.status,u.avatar_url,u.is_admin,u.is_banned,
+const userCols = `u.id,u.email,u.name,u.bio,u.location,u.status,u.avatar_url,u.is_admin,u.is_banned,u.username,
  (u.last_seen <> '' AND u.last_seen > datetime('now','-5 minutes'))`
 
 func scanUser(sc interface{ Scan(...any) error }) (User, error) {
 	var u User
 	var admin, banned, online int
-	err := sc.Scan(&u.ID, &u.Email, &u.Name, &u.Bio, &u.Location, &u.Status, &u.AvatarURL, &admin, &banned, &online)
+	err := sc.Scan(&u.ID, &u.Email, &u.Name, &u.Bio, &u.Location, &u.Status, &u.AvatarURL, &admin, &banned, &u.Username, &online)
 	u.IsAdmin, u.IsBanned, u.Online = admin == 1, banned == 1, online == 1
 	return u, err
 }
@@ -461,8 +567,9 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 	if count == 0 {
 		isAdmin = 1 // first account administers the instance
 	}
-	res, err := s.db.Exec(`INSERT INTO users(email,name,password_hash,is_admin,last_seen) VALUES(?,?,?,?,datetime('now'))`,
-		in.Email, in.Name, string(hash), isAdmin)
+	username := s.uniqueUsername(sanitizeUsername(strings.SplitN(in.Email, "@", 2)[0]), 0)
+	res, err := s.db.Exec(`INSERT INTO users(email,name,password_hash,is_admin,username,last_seen) VALUES(?,?,?,?,?,datetime('now'))`,
+		in.Email, in.Name, string(hash), isAdmin, username)
 	if err != nil {
 		fail(w, 409, "an account with that email already exists")
 		return
@@ -472,7 +579,7 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "could not start session")
 		return
 	}
-	writeJSON(w, 201, User{ID: id, Email: in.Email, Name: in.Name, Online: true, IsAdmin: isAdmin == 1})
+	writeJSON(w, 201, User{ID: id, Email: in.Email, Name: in.Name, Username: username, Online: true, IsAdmin: isAdmin == 1})
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
@@ -487,7 +594,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	// scanUser can't take the extra column; scan manually
 	var u User
 	var admin, banned, online int
-	err := row.Scan(&u.ID, &u.Email, &u.Name, &u.Bio, &u.Location, &u.Status, &u.AvatarURL, &admin, &banned, &online, &hash)
+	err := row.Scan(&u.ID, &u.Email, &u.Name, &u.Bio, &u.Location, &u.Status, &u.AvatarURL, &admin, &banned, &u.Username, &online, &hash)
 	if err != nil || bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Password)) != nil {
 		fail(w, 401, "invalid email or password")
 		return
@@ -514,22 +621,39 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request, user *User) {
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
-func (s *Server) me(w http.ResponseWriter, r *http.Request, user *User) { writeJSON(w, 200, user) }
+func (s *Server) me(w http.ResponseWriter, r *http.Request, user *User) {
+	s.enrichFollow(user, user)
+	writeJSON(w, 200, user)
+}
 
 func (s *Server) updateMe(w http.ResponseWriter, r *http.Request, user *User) {
-	var in struct{ Name, Bio, Location, Status string }
+	var in struct{ Name, Bio, Location, Status, Username string }
 	if err := readJSON(r, &in); err != nil || strings.TrimSpace(in.Name) == "" ||
 		len(in.Name) > 80 || len(in.Bio) > 500 || len(in.Location) > 120 || len(in.Status) > 100 {
 		fail(w, 400, "name is required; keep fields within limits")
 		return
 	}
-	_, err := s.db.Exec(`UPDATE users SET name=?,bio=?,location=?,status=? WHERE id=?`,
-		strings.TrimSpace(in.Name), strings.TrimSpace(in.Bio), strings.TrimSpace(in.Location), strings.TrimSpace(in.Status), user.ID)
+	username := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(in.Username, "@")))
+	if username == "" {
+		username = user.Username
+	}
+	if !usernameRe.MatchString(username) {
+		fail(w, 400, "username must be 3-30 lowercase letters, numbers, or underscores")
+		return
+	}
+	var taken int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM users WHERE username=? AND id<>?`, username, user.ID).Scan(&taken)
+	if taken > 0 {
+		fail(w, 409, "that username is taken")
+		return
+	}
+	_, err := s.db.Exec(`UPDATE users SET name=?,bio=?,location=?,status=?,username=? WHERE id=?`,
+		strings.TrimSpace(in.Name), strings.TrimSpace(in.Bio), strings.TrimSpace(in.Location), strings.TrimSpace(in.Status), username, user.ID)
 	if err != nil {
 		fail(w, 500, "could not update profile")
 		return
 	}
-	user.Name, user.Bio, user.Location, user.Status = strings.TrimSpace(in.Name), strings.TrimSpace(in.Bio), strings.TrimSpace(in.Location), strings.TrimSpace(in.Status)
+	user.Name, user.Bio, user.Location, user.Status, user.Username = strings.TrimSpace(in.Name), strings.TrimSpace(in.Bio), strings.TrimSpace(in.Location), strings.TrimSpace(in.Status), username
 	writeJSON(w, 200, user)
 }
 
@@ -607,55 +731,76 @@ SELECT p.id,p.author_id,u.name,u.avatar_url,u.status,p.title,p.body,p.type,p.ima
  (SELECT COUNT(*) FROM likes l WHERE l.post_id=p.id),
  EXISTS(SELECT 1 FROM likes l WHERE l.post_id=p.id AND l.user_id=?),
  EXISTS(SELECT 1 FROM saved_posts sp WHERE sp.post_id=p.id AND sp.user_id=?),
- (SELECT COUNT(*) FROM comments c WHERE c.post_id=p.id)
+ (SELECT COUNT(*) FROM comments c WHERE c.post_id=p.id),
+ u.username,p.audience,p.edited_at,p.shared_post_id,
+ (SELECT COUNT(*) FROM posts sh WHERE sh.shared_post_id=p.id)
 FROM posts p JOIN users u ON u.id=p.author_id LEFT JOIN groups g ON g.id=p.group_id `
 
-func (s *Server) queryPosts(w http.ResponseWriter, user *User, where string, args ...any) {
+func scanPost(rows interface{ Scan(...any) error }) (Post, error) {
+	var p Post
+	var liked, saved int
+	err := rows.Scan(&p.ID, &p.AuthorID, &p.Author, &p.AuthorAvatar, &p.AuthorStatus, &p.Title, &p.Body,
+		&p.Type, &p.ImageURL, &p.GroupID, &p.GroupName, &p.CreatedAt, &p.Likes, &liked, &saved, &p.Comments,
+		&p.AuthorUsername, &p.Audience, &p.EditedAt, &p.SharedPostID, &p.Shares)
+	p.Liked, p.Saved = liked == 1, saved == 1
+	return p, err
+}
+
+func (s *Server) fetchPosts(user *User, where string, args ...any) ([]Post, error) {
 	full := append([]any{user.ID, user.ID}, args...)
 	rows, err := s.db.Query(postSelect+where+` ORDER BY p.id DESC LIMIT 100`, full...)
 	if err != nil {
-		fail(w, 500, "could not load posts")
-		return
+		return nil, err
 	}
 	defer rows.Close()
 	posts := []Post{}
 	for rows.Next() {
-		var p Post
-		var liked, saved int
-		if err := rows.Scan(&p.ID, &p.AuthorID, &p.Author, &p.AuthorAvatar, &p.AuthorStatus, &p.Title, &p.Body,
-			&p.Type, &p.ImageURL, &p.GroupID, &p.GroupName, &p.CreatedAt, &p.Likes, &liked, &saved, &p.Comments); err == nil {
-			p.Liked, p.Saved = liked == 1, saved == 1
+		if p, err := scanPost(rows); err == nil {
 			posts = append(posts, p)
 		}
+	}
+	s.enrichPosts(posts, user)
+	return posts, nil
+}
+
+func (s *Server) queryPosts(w http.ResponseWriter, user *User, where string, args ...any) {
+	posts, err := s.fetchPosts(user, where, args...)
+	if err != nil {
+		fail(w, 500, "could not load posts")
+		return
 	}
 	writeJSON(w, 200, posts)
 }
 
 func (s *Server) listPosts(w http.ResponseWriter, r *http.Request, user *User) {
-	s.queryPosts(w, user, `WHERE p.group_id=0`)
+	since, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
+	args := append(visibleArgs(user.ID), since)
+	s.queryPosts(w, user, `WHERE p.group_id=0 AND `+visibleClause+` AND p.id>?`, args...)
 }
 
 func (s *Server) userPosts(w http.ResponseWriter, r *http.Request, user *User) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	s.queryPosts(w, user, `WHERE p.author_id=?`, id)
+	s.queryPosts(w, user, `WHERE p.author_id=? AND `+visibleClause, append([]any{id}, visibleArgs(user.ID)...)...)
 }
 
 func (s *Server) groupPosts(w http.ResponseWriter, r *http.Request, user *User) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	s.queryPosts(w, user, `WHERE p.group_id=?`, id)
+	s.queryPosts(w, user, `WHERE p.group_id=? AND `+visibleClause, append([]any{id}, visibleArgs(user.ID)...)...)
 }
 
 func (s *Server) listSaved(w http.ResponseWriter, r *http.Request, user *User) {
-	s.queryPosts(w, user, `WHERE EXISTS(SELECT 1 FROM saved_posts sp WHERE sp.post_id=p.id AND sp.user_id=?)`, user.ID)
+	s.queryPosts(w, user, `WHERE EXISTS(SELECT 1 FROM saved_posts sp WHERE sp.post_id=p.id AND sp.user_id=?) AND `+visibleClause, append([]any{user.ID}, visibleArgs(user.ID)...)...)
 }
 
 func (s *Server) createPost(w http.ResponseWriter, r *http.Request, user *User) {
 	var in struct {
-		Body     string `json:"body"`
-		Title    string `json:"title"`
-		Type     string `json:"type"`
-		ImageURL string `json:"imageUrl"`
-		GroupID  int64  `json:"groupId"`
+		Body        string   `json:"body"`
+		Title       string   `json:"title"`
+		Type        string   `json:"type"`
+		ImageURL    string   `json:"imageUrl"`
+		GroupID     int64    `json:"groupId"`
+		Audience    string   `json:"audience"`
+		PollOptions []string `json:"pollOptions"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		fail(w, 400, "invalid request")
@@ -681,6 +826,27 @@ func (s *Server) createPost(w http.ResponseWriter, r *http.Request, user *User) 
 		fail(w, 400, "invalid image")
 		return
 	}
+	if in.Audience == "" {
+		in.Audience = "public"
+	}
+	if !validAudience(in.Audience) {
+		fail(w, 400, "audience must be public, friends, or only_me")
+		return
+	}
+	pollOptions := []string{}
+	for _, opt := range in.PollOptions {
+		if opt = strings.TrimSpace(opt); opt != "" {
+			if len(opt) > 80 {
+				fail(w, 400, "poll options must be 80 characters or fewer")
+				return
+			}
+			pollOptions = append(pollOptions, opt)
+		}
+	}
+	if len(pollOptions) == 1 || len(pollOptions) > 6 {
+		fail(w, 400, "a poll needs 2-6 options")
+		return
+	}
 	if in.GroupID != 0 {
 		var member int
 		_ = s.db.QueryRow(`SELECT COUNT(*) FROM group_members WHERE group_id=? AND user_id=?`, in.GroupID, user.ID).Scan(&member)
@@ -689,13 +855,17 @@ func (s *Server) createPost(w http.ResponseWriter, r *http.Request, user *User) 
 			return
 		}
 	}
-	res, err := s.db.Exec(`INSERT INTO posts(author_id,body,title,type,image_url,group_id) VALUES(?,?,?,?,?,?)`,
-		user.ID, in.Body, in.Title, in.Type, in.ImageURL, in.GroupID)
+	res, err := s.db.Exec(`INSERT INTO posts(author_id,body,title,type,image_url,group_id,audience) VALUES(?,?,?,?,?,?,?)`,
+		user.ID, in.Body, in.Title, in.Type, in.ImageURL, in.GroupID, in.Audience)
 	if err != nil {
 		fail(w, 500, "could not post")
 		return
 	}
 	id, _ := res.LastInsertId()
+	for i, opt := range pollOptions {
+		_, _ = s.db.Exec(`INSERT INTO poll_options(post_id,label,sort) VALUES(?,?,?)`, id, opt, i)
+	}
+	s.notifyMentions(user, in.Body, id)
 	writeJSON(w, 201, map[string]int64{"id": id})
 }
 
@@ -726,19 +896,31 @@ func (s *Server) postAuthor(id int64) int64 {
 
 func (s *Server) toggleLike(w http.ResponseWriter, r *http.Request, user *User) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if _, _, ok := s.canViewPost(user, id); !ok {
+		fail(w, 404, "post not found")
+		return
+	}
 	res, _ := s.db.Exec(`DELETE FROM likes WHERE post_id=? AND user_id=?`, id, user.ID)
 	if n, _ := res.RowsAffected(); n == 0 {
 		if _, err := s.db.Exec(`INSERT INTO likes(post_id,user_id) VALUES(?,?)`, id, user.ID); err != nil {
 			fail(w, 404, "post not found")
 			return
 		}
+		_, _ = s.db.Exec(`INSERT INTO reactions(post_id,user_id,kind) VALUES(?,?,'like')
+			ON CONFLICT(post_id,user_id) DO NOTHING`, id, user.ID)
 		s.notify(s.postAuthor(id), user.ID, "like", user.Name+" liked your post", id)
+	} else {
+		_, _ = s.db.Exec(`DELETE FROM reactions WHERE post_id=? AND user_id=? AND kind='like'`, id, user.ID)
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
 func (s *Server) toggleSave(w http.ResponseWriter, r *http.Request, user *User) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if _, _, ok := s.canViewPost(user, id); !ok {
+		fail(w, 404, "post not found")
+		return
+	}
 	res, _ := s.db.Exec(`DELETE FROM saved_posts WHERE post_id=? AND user_id=?`, id, user.ID)
 	if n, _ := res.RowsAffected(); n == 0 {
 		if _, err := s.db.Exec(`INSERT INTO saved_posts(post_id,user_id) VALUES(?,?)`, id, user.ID); err != nil {
@@ -751,7 +933,11 @@ func (s *Server) toggleSave(w http.ResponseWriter, r *http.Request, user *User) 
 
 func (s *Server) listComments(w http.ResponseWriter, r *http.Request, user *User) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	rows, err := s.db.Query(`SELECT c.id,c.author_id,u.name,c.body,c.created_at FROM comments c JOIN users u ON u.id=c.author_id WHERE c.post_id=? ORDER BY c.id`, id)
+	if _, _, ok := s.canViewPost(user, id); !ok {
+		fail(w, 404, "post not found")
+		return
+	}
+	rows, err := s.db.Query(`SELECT c.id,c.author_id,u.name,u.avatar_url,u.username,c.parent_id,c.body,c.created_at FROM comments c JOIN users u ON u.id=c.author_id WHERE c.post_id=? ORDER BY c.id`, id)
 	if err != nil {
 		fail(w, 500, "could not load comments")
 		return
@@ -760,7 +946,7 @@ func (s *Server) listComments(w http.ResponseWriter, r *http.Request, user *User
 	comments := []Comment{}
 	for rows.Next() {
 		var c Comment
-		if err := rows.Scan(&c.ID, &c.AuthorID, &c.Author, &c.Body, &c.CreatedAt); err == nil {
+		if err := rows.Scan(&c.ID, &c.AuthorID, &c.Author, &c.AuthorAvatar, &c.Username, &c.ParentID, &c.Body, &c.CreatedAt); err == nil {
 			comments = append(comments, c)
 		}
 	}
@@ -769,16 +955,43 @@ func (s *Server) listComments(w http.ResponseWriter, r *http.Request, user *User
 
 func (s *Server) createComment(w http.ResponseWriter, r *http.Request, user *User) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	var in struct{ Body string }
+	var in struct {
+		Body     string `json:"body"`
+		ParentID int64  `json:"parentId"`
+	}
 	if err := readJSON(r, &in); err != nil || strings.TrimSpace(in.Body) == "" || len(in.Body) > 1000 {
 		fail(w, 400, "comment must be 1-1000 characters")
 		return
 	}
-	if _, err := s.db.Exec(`INSERT INTO comments(post_id,author_id,body) VALUES(?,?,?)`, id, user.ID, strings.TrimSpace(in.Body)); err != nil {
+	if _, _, ok := s.canViewPost(user, id); !ok {
 		fail(w, 404, "post not found")
 		return
 	}
+	parentID := int64(0)
+	var parentAuthor int64
+	if in.ParentID != 0 {
+		var grandparent int64
+		if err := s.db.QueryRow(`SELECT author_id,parent_id FROM comments WHERE id=? AND post_id=?`, in.ParentID, id).
+			Scan(&parentAuthor, &grandparent); err != nil {
+			fail(w, 400, "parent comment not found on this post")
+			return
+		}
+		parentID = in.ParentID
+		if grandparent != 0 {
+			parentID = grandparent // one nesting level: replies attach to the root
+		}
+	}
+	res, err := s.db.Exec(`INSERT INTO comments(post_id,author_id,body,parent_id) VALUES(?,?,?,?)`, id, user.ID, strings.TrimSpace(in.Body), parentID)
+	if err != nil {
+		fail(w, 404, "post not found")
+		return
+	}
+	commentID, _ := res.LastInsertId()
+	if parentAuthor != 0 {
+		s.notify(parentAuthor, user.ID, "comment_reply", user.Name+" replied to your comment", id)
+	}
 	s.notify(s.postAuthor(id), user.ID, "comment", user.Name+" commented on your post", id)
+	s.notifyMentions(user, in.Body, commentID)
 	writeJSON(w, 201, map[string]bool{"ok": true})
 }
 
@@ -817,6 +1030,7 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request, user *User) {
 		if u, err := scanUser(rows); err == nil {
 			u.Email = ""
 			u.Friend = s.friendStatus(user.ID, u.ID)
+			s.enrichFollow(&u, user)
 			users = append(users, u)
 		}
 	}
@@ -834,6 +1048,7 @@ func (s *Server) getUser(w http.ResponseWriter, r *http.Request, user *User) {
 		u.Email = ""
 	}
 	u.Friend = s.friendStatus(user.ID, u.ID)
+	s.enrichFollow(&u, user)
 	writeJSON(w, 200, u)
 }
 
@@ -1074,29 +1289,21 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request, user *User) {
 	}
 	like := "%" + strings.ReplaceAll(strings.ReplaceAll(q, "%", `\%`), "_", `\_`) + "%"
 	users := []User{}
-	if rows, err := s.db.Query(`SELECT `+userCols+` FROM users u WHERE u.is_banned=0 AND (u.name LIKE ? ESCAPE '\' OR u.bio LIKE ? ESCAPE '\' OR u.location LIKE ? ESCAPE '\') ORDER BY u.name LIMIT 50`, like, like, like); err == nil {
+	if rows, err := s.db.Query(`SELECT `+userCols+` FROM users u WHERE u.is_banned=0 AND (u.name LIKE ? ESCAPE '\' OR u.username LIKE ? ESCAPE '\' OR u.bio LIKE ? ESCAPE '\' OR u.location LIKE ? ESCAPE '\') ORDER BY u.name LIMIT 50`, like, like, like, like); err == nil {
 		for rows.Next() {
 			if u, err := scanUser(rows); err == nil {
 				u.Email = ""
 				u.Friend = s.friendStatus(user.ID, u.ID)
+				s.enrichFollow(&u, user)
 				users = append(users, u)
 			}
 		}
 		rows.Close()
 	}
-	posts := []Post{}
-	if rows, err := s.db.Query(postSelect+`WHERE (p.body LIKE ? ESCAPE '\' OR p.title LIKE ? ESCAPE '\') ORDER BY p.id DESC LIMIT 50`,
-		user.ID, user.ID, like, like); err == nil {
-		for rows.Next() {
-			var p Post
-			var liked, saved int
-			if err := rows.Scan(&p.ID, &p.AuthorID, &p.Author, &p.AuthorAvatar, &p.AuthorStatus, &p.Title, &p.Body,
-				&p.Type, &p.ImageURL, &p.GroupID, &p.GroupName, &p.CreatedAt, &p.Likes, &liked, &saved, &p.Comments); err == nil {
-				p.Liked, p.Saved = liked == 1, saved == 1
-				posts = append(posts, p)
-			}
-		}
-		rows.Close()
+	posts, _ := s.fetchPosts(user, `WHERE (p.body LIKE ? ESCAPE '\' OR p.title LIKE ? ESCAPE '\') AND `+visibleClause,
+		append([]any{like, like}, visibleArgs(user.ID)...)...)
+	if posts == nil {
+		posts = []Post{}
 	}
 	writeJSON(w, 200, map[string]any{"users": users, "posts": posts})
 }
