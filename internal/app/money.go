@@ -1,0 +1,809 @@
+package app
+
+// Test-mode wallet + double-entry ledger for MercuReal Chat freelancing.
+//
+// Money rules enforced here:
+//   - Integer kobo only; amounts enter the API as decimal strings (max 2dp)
+//     or explicit *Kobo integers. Floats never touch money.
+//   - Append-only double-entry ledger: every transaction's entries sum to
+//     zero. Rows are never edited or deleted; corrections are reversals.
+//   - Accounts: user wallets, escrow, pending cash-outs, platform wallet,
+//     paid-out, and external test funding (the ONLY account allowed below
+//     zero, since test money is created from it).
+//   - Every money action runs in ONE transaction (BEGIN IMMEDIATE via
+//     _txlock=immediate), checks balances/state inside it, and changes
+//     status conditionally (WHERE status = expected) so nothing pays twice.
+//   - Every money-moving POST requires an idempotency key; a repeat returns
+//     the stored first result and moves nothing.
+//   - CSRF: SameSite=Lax session cookie + Origin check on money routes.
+//   - No direct user-to-user transfers: money moves between users only
+//     through contracts (see freelance.go).
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// --- accounts ---
+
+const (
+	acctExternal = "external:test-funding"
+	acctPlatform = "platform"
+	acctEscrow   = "escrow"
+	acctPending  = "pending_cashouts"
+	acctPaidOut  = "paid_out"
+)
+
+func userAccount(userID int64) string { return fmt.Sprintf("user:%d", userID) }
+
+// --- fee settings ---
+
+type FeeSettings struct {
+	CommissionBps    int64 `json:"commissionBps"`    // 500 = 5%
+	DepositBps       int64 `json:"depositBps"`       // 100 = 1%
+	CashoutFlatKobo  int64 `json:"cashoutFlatKobo"`  // 10000 = ₦100
+	FeaturedFlatKobo int64 `json:"featuredFlatKobo"` // 100000 = ₦1,000
+	FeaturedDays     int   `json:"featuredDays"`     // 7
+}
+
+func feeFromBps(amountKobo, bps int64) int64 {
+	if amountKobo <= 0 || bps <= 0 {
+		return 0
+	}
+	return amountKobo * bps / 10000 // integer division rounds down to the kobo
+}
+
+func (s *Server) feeSettingsTx(tx *sql.Tx) (FeeSettings, error) {
+	var f FeeSettings
+	err := tx.QueryRow(`SELECT commission_bps,deposit_bps,cashout_flat_kobo,featured_flat_kobo,featured_days
+		FROM fee_settings WHERE id=1`).Scan(&f.CommissionBps, &f.DepositBps, &f.CashoutFlatKobo, &f.FeaturedFlatKobo, &f.FeaturedDays)
+	return f, err
+}
+
+func (s *Server) feeSettings() FeeSettings {
+	var f FeeSettings
+	_ = s.db.QueryRow(`SELECT commission_bps,deposit_bps,cashout_flat_kobo,featured_flat_kobo,featured_days
+		FROM fee_settings WHERE id=1`).Scan(&f.CommissionBps, &f.DepositBps, &f.CashoutFlatKobo, &f.FeaturedFlatKobo, &f.FeaturedDays)
+	return f
+}
+
+// --- amount parsing (string naira, max 2dp; or explicit kobo) ---
+
+var errBadAmount = errors.New("invalid amount")
+
+// parseNairaToKobo parses "10000", "10000.5", "10000.55" into kobo.
+// Rejects negatives, >2 decimal places, thousands separators, and overflow.
+func parseNairaToKobo(raw string) (int64, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || strings.HasPrefix(raw, "-") || strings.HasPrefix(raw, "+") {
+		return 0, errBadAmount
+	}
+	parts := strings.Split(raw, ".")
+	if len(parts) > 2 || parts[0] == "" || len(parts[0]) > 12 {
+		return 0, errBadAmount
+	}
+	for _, c := range parts[0] {
+		if c < '0' || c > '9' {
+			return 0, errBadAmount
+		}
+	}
+	frac := "00"
+	if len(parts) == 2 {
+		if len(parts[1]) == 0 || len(parts[1]) > 2 {
+			return 0, errBadAmount
+		}
+		for _, c := range parts[1] {
+			if c < '0' || c > '9' {
+				return 0, errBadAmount
+			}
+		}
+		frac = (parts[1] + "00")[:2]
+	}
+	whole, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil {
+		return 0, errBadAmount
+	}
+	cents, _ := strconv.ParseInt(frac, 10, 64)
+	return whole*100 + cents, nil
+}
+
+// amountInput accepts either {"amount":"10000.00"} or {"amountKobo":1000000}.
+type amountInput struct {
+	Amount     string `json:"amount"`
+	AmountKobo *int64 `json:"amountKobo"`
+}
+
+func (a amountInput) kobo() (int64, error) {
+	if a.Amount != "" {
+		return parseNairaToKobo(a.Amount)
+	}
+	if a.AmountKobo != nil {
+		if *a.AmountKobo < 0 || *a.AmountKobo > 100_000_000_000_000 {
+			return 0, errBadAmount
+		}
+		return *a.AmountKobo, nil
+	}
+	return 0, errBadAmount
+}
+
+// --- ledger core ---
+
+type ledgerEntry struct {
+	Account string
+	Amount  int64 // signed kobo
+}
+
+// postLedger writes one balanced transaction inside tx. It creates accounts
+// on demand, refuses to drive any account except external funding below
+// zero, and records the actor. Returns the transaction id.
+func postLedger(tx *sql.Tx, kind string, actorID, contractID, grossKobo, feeKobo int64, memo string, entries []ledgerEntry) (int64, error) {
+	var sum int64
+	for _, e := range entries {
+		sum += e.Amount
+	}
+	if sum != 0 {
+		return 0, fmt.Errorf("ledger entries do not balance: %d", sum)
+	}
+	var contractArg any
+	if contractID != 0 {
+		contractArg = contractID
+	}
+	res, err := tx.Exec(`INSERT INTO ledger_transactions(kind,actor_id,contract_id,gross_kobo,fee_kobo,memo)
+		VALUES(?,?,?,?,?,?)`, kind, actorID, contractArg, grossKobo, feeKobo, memo)
+	if err != nil {
+		return 0, err
+	}
+	txID, _ := res.LastInsertId()
+	for _, e := range entries {
+		if e.Amount == 0 {
+			continue
+		}
+		kind := "system"
+		var userArg any
+		if strings.HasPrefix(e.Account, "user:") {
+			kind = "user"
+			if id, err := strconv.ParseInt(strings.TrimPrefix(e.Account, "user:"), 10, 64); err == nil {
+				userArg = id
+			}
+		}
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO ledger_accounts(id,kind,user_id) VALUES(?,?,?)`,
+			e.Account, kind, userArg); err != nil {
+			return 0, err
+		}
+		var balance int64
+		if err := tx.QueryRow(`SELECT balance_kobo FROM ledger_accounts WHERE id=?`, e.Account).Scan(&balance); err != nil {
+			return 0, err
+		}
+		newBalance := balance + e.Amount
+		if newBalance < 0 && e.Account != acctExternal {
+			return 0, errInsufficient
+		}
+		if _, err := tx.Exec(`UPDATE ledger_accounts SET balance_kobo=? WHERE id=?`, newBalance, e.Account); err != nil {
+			return 0, err
+		}
+		if _, err := tx.Exec(`INSERT INTO ledger_entries(tx_id,account_id,amount_kobo,balance_after_kobo)
+			VALUES(?,?,?,?)`, txID, e.Account, e.Amount, newBalance); err != nil {
+			return 0, err
+		}
+	}
+	return txID, nil
+}
+
+var errInsufficient = errors.New("insufficient balance")
+var errConflict = errors.New("state conflict")
+
+func balanceTx(tx *sql.Tx, account string) int64 {
+	var b int64
+	_ = tx.QueryRow(`SELECT balance_kobo FROM ledger_accounts WHERE id=?`, account).Scan(&b)
+	return b
+}
+
+func (s *Server) balance(account string) int64 {
+	var b int64
+	_ = s.db.QueryRow(`SELECT balance_kobo FROM ledger_accounts WHERE id=?`, account).Scan(&b)
+	return b
+}
+
+func notifyTx(tx *sql.Tx, userID, actorID int64, kind, text string, refID int64) {
+	if userID == actorID || userID == 0 {
+		return
+	}
+	_, _ = tx.Exec(`INSERT INTO notifications(user_id,actor_id,kind,text,ref_id) VALUES(?,?,?,?,?)`,
+		userID, actorID, kind, text, refID)
+}
+
+func notifyAdminsTx(tx *sql.Tx, actorID int64, kind, text string, refID int64) {
+	rows, err := tx.Query(`SELECT id FROM users WHERE is_admin=1 AND is_banned=0`)
+	if err != nil {
+		return
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if rows.Scan(&id) == nil {
+			ids = append(ids, id)
+		}
+	}
+	rows.Close()
+	for _, id := range ids {
+		notifyTx(tx, id, actorID, kind, text, refID)
+	}
+}
+
+// --- money-route guards: origin (CSRF), rate limit, idempotency ---
+
+func checkOrigin(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		origin = r.Header.Get("Referer")
+	}
+	if origin == "" {
+		return true // non-browser client; SameSite cookie still applies in browsers
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	return strings.EqualFold(u.Host, r.Host)
+}
+
+func (s *Server) rateLimitMoney(userID int64, route string) bool {
+	const limit = 60 // per minute per user per route
+	now := time.Now()
+	s.rateMu.Lock()
+	defer s.rateMu.Unlock()
+	key := fmt.Sprintf("%d:%s", userID, route)
+	cutoff := now.Add(-time.Minute)
+	hits := s.moneyHits[key][:0]
+	for _, t := range s.moneyHits[key] {
+		if t.After(cutoff) {
+			hits = append(hits, t)
+		}
+	}
+	if len(hits) >= limit {
+		s.moneyHits[key] = hits
+		return false
+	}
+	s.moneyHits[key] = append(hits, now)
+	return true
+}
+
+// moneyGuard applies origin + rate-limit checks. Returns false after writing
+// the error response.
+func (s *Server) moneyGuard(w http.ResponseWriter, r *http.Request, user *User, route string) bool {
+	if !checkOrigin(r) {
+		fail(w, 403, "cross-origin request blocked")
+		return false
+	}
+	if !s.rateLimitMoney(user.ID, route) {
+		fail(w, 429, "too many requests, slow down")
+		return false
+	}
+	return true
+}
+
+func idempotencyKey(r *http.Request, bodyKey string) string {
+	if k := strings.TrimSpace(r.Header.Get("Idempotency-Key")); k != "" {
+		return k
+	}
+	return strings.TrimSpace(bodyKey)
+}
+
+// moneyResult is what a money action returns; stored for idempotent replay.
+type moneyResult struct {
+	Status int
+	Body   map[string]any
+}
+
+// runMoney executes fn inside one BEGIN IMMEDIATE transaction with
+// idempotency. fn returns (result, httpStatus, errMessage): on errMessage
+// the transaction rolls back and that error is sent (not stored). On success
+// the result is stored under the key and replayed verbatim on repeats.
+func (s *Server) runMoney(w http.ResponseWriter, r *http.Request, user *User, route, key string,
+	fn func(tx *sql.Tx) (map[string]any, int, string)) {
+	if key == "" || len(key) > 128 {
+		fail(w, 400, "Idempotency-Key header is required for money actions")
+		return
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		fail(w, 500, "could not start transaction")
+		return
+	}
+	defer tx.Rollback()
+	var storedStatus int
+	var storedBody string
+	err = tx.QueryRow(`SELECT response_status,response_body FROM idempotency_keys
+		WHERE user_id=? AND route=? AND key=?`, user.ID, route, key).Scan(&storedStatus, &storedBody)
+	if err == nil {
+		_ = tx.Rollback()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(storedStatus)
+		_, _ = w.Write([]byte(storedBody))
+		return
+	}
+	body, status, errMsg := fn(tx)
+	if errMsg != "" {
+		_ = tx.Rollback()
+		fail(w, status, errMsg)
+		return
+	}
+	encoded, _ := json.Marshal(body)
+	if _, err := tx.Exec(`INSERT INTO idempotency_keys(user_id,route,key,response_status,response_body)
+		VALUES(?,?,?,?,?)`, user.ID, route, key, status, string(encoded)); err != nil {
+		_ = tx.Rollback()
+		fail(w, 500, "could not record idempotency key")
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		fail(w, 500, "transaction failed")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write(encoded)
+}
+
+// --- wallet endpoints ---
+
+type walletView struct {
+	AvailableKobo     int64       `json:"availableKobo"`
+	EscrowHeldKobo    int64       `json:"escrowHeldKobo"`    // funded by me, in escrow
+	EscrowEarningKobo int64       `json:"escrowEarningKobo"` // owed to me, in escrow
+	PendingCashout    int64       `json:"pendingCashoutKobo"`
+	TestMode          bool        `json:"testMode"`
+	Fees              FeeSettings `json:"fees"`
+	History           []walletTx  `json:"history"`
+	Page              int         `json:"page"`
+	HasMore           bool        `json:"hasMore"`
+	Cashouts          []cashout   `json:"cashouts"`
+}
+
+type walletTx struct {
+	ID           int64  `json:"id"`
+	Kind         string `json:"kind"`
+	AmountKobo   int64  `json:"amountKobo"`
+	FeeKobo      int64  `json:"feeKobo"`
+	BalanceAfter int64  `json:"balanceAfterKobo"`
+	ContractID   int64  `json:"contractId"`
+	Memo         string `json:"memo"`
+	CreatedAt    string `json:"createdAt"`
+}
+
+type cashout struct {
+	ID         int64  `json:"id"`
+	UserID     int64  `json:"userId"`
+	User       string `json:"user,omitempty"`
+	AmountKobo int64  `json:"amountKobo"`
+	FeeKobo    int64  `json:"feeKobo"`
+	Status     string `json:"status"`
+	Reason     string `json:"reason"`
+	CreatedAt  string `json:"createdAt"`
+	UpdatedAt  string `json:"updatedAt"`
+}
+
+func (s *Server) getWallet(w http.ResponseWriter, r *http.Request, user *User) {
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	if page < 1 {
+		page = 1
+	}
+	const perPage = 20
+	view := walletView{
+		AvailableKobo: s.balance(userAccount(user.ID)),
+		TestMode:      true,
+		Fees:          s.feeSettings(),
+		Page:          page,
+		History:       []walletTx{},
+		Cashouts:      []cashout{},
+	}
+	_ = s.db.QueryRow(`SELECT COALESCE(SUM(amount_kobo-released_kobo-refunded_kobo),0) FROM contracts
+		WHERE client_id=? AND status IN ('pending_acceptance','in_progress','delivered','disputed')`, user.ID).Scan(&view.EscrowHeldKobo)
+	_ = s.db.QueryRow(`SELECT COALESCE(SUM(amount_kobo-released_kobo-refunded_kobo),0) FROM contracts
+		WHERE freelancer_id=? AND status IN ('pending_acceptance','in_progress','delivered','disputed')`, user.ID).Scan(&view.EscrowEarningKobo)
+	_ = s.db.QueryRow(`SELECT COALESCE(SUM(amount_kobo),0) FROM cashout_requests
+		WHERE user_id=? AND status='pending'`, user.ID).Scan(&view.PendingCashout)
+	rows, err := s.db.Query(`SELECT t.id,t.kind,e.amount_kobo,t.fee_kobo,e.balance_after_kobo,
+		COALESCE(t.contract_id,0),t.memo,t.created_at
+		FROM ledger_entries e JOIN ledger_transactions t ON t.id=e.tx_id
+		WHERE e.account_id=? ORDER BY e.id DESC LIMIT ? OFFSET ?`,
+		userAccount(user.ID), perPage+1, (page-1)*perPage)
+	if err == nil {
+		for rows.Next() {
+			var t walletTx
+			if rows.Scan(&t.ID, &t.Kind, &t.AmountKobo, &t.FeeKobo, &t.BalanceAfter, &t.ContractID, &t.Memo, &t.CreatedAt) == nil {
+				view.History = append(view.History, t)
+			}
+		}
+		rows.Close()
+	}
+	if len(view.History) > perPage {
+		view.HasMore = true
+		view.History = view.History[:perPage]
+	}
+	if rows, err := s.db.Query(`SELECT id,user_id,amount_kobo,fee_kobo,status,reason,created_at,updated_at
+		FROM cashout_requests WHERE user_id=? ORDER BY id DESC LIMIT 20`, user.ID); err == nil {
+		for rows.Next() {
+			var c cashout
+			if rows.Scan(&c.ID, &c.UserID, &c.AmountKobo, &c.FeeKobo, &c.Status, &c.Reason, &c.CreatedAt, &c.UpdatedAt) == nil {
+				view.Cashouts = append(view.Cashouts, c)
+			}
+		}
+		rows.Close()
+	}
+	writeJSON(w, 200, view)
+}
+
+const (
+	depositMinKobo = 100 * 100
+	depositMaxDay  = 100_000 * 100
+	cashoutMinKobo = 500 * 100
+	priceMinKobo   = 500 * 100
+	priceMaxKobo   = 1_000_000 * 100
+)
+
+func (s *Server) deposit(w http.ResponseWriter, r *http.Request, user *User) {
+	if !s.moneyGuard(w, r, user, "deposit") {
+		return
+	}
+	var in struct {
+		amountInput
+		IdempotencyKey string `json:"idempotencyKey"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		fail(w, 400, "invalid request")
+		return
+	}
+	amount, err := in.kobo()
+	if err != nil || amount < depositMinKobo || amount > depositMaxDay {
+		fail(w, 400, "add between ₦100 and ₦100,000 of test money")
+		return
+	}
+	s.runMoney(w, r, user, "deposit", idempotencyKey(r, in.IdempotencyKey),
+		func(tx *sql.Tx) (map[string]any, int, string) {
+			var today int64
+			_ = tx.QueryRow(`SELECT COALESCE(SUM(gross_kobo),0) FROM ledger_transactions
+				WHERE kind='deposit' AND actor_id=? AND date(created_at)=date('now')`, user.ID).Scan(&today)
+			if today+amount > depositMaxDay {
+				return nil, 400, "daily test-money limit is ₦100,000"
+			}
+			fees, err := s.feeSettingsTx(tx)
+			if err != nil {
+				return nil, 500, "fee settings unavailable"
+			}
+			fee := feeFromBps(amount, fees.DepositBps)
+			if _, err := postLedger(tx, "deposit", user.ID, 0, amount, fee, "Test money added", []ledgerEntry{
+				{acctExternal, -amount},
+				{userAccount(user.ID), amount - fee},
+				{acctPlatform, fee},
+			}); err != nil {
+				return nil, 500, "deposit failed"
+			}
+			return map[string]any{"ok": true, "amountKobo": amount, "feeKobo": fee,
+				"netKobo": amount - fee, "balanceKobo": balanceTx(tx, userAccount(user.ID)), "testMode": true}, 201, ""
+		})
+}
+
+func (s *Server) createCashout(w http.ResponseWriter, r *http.Request, user *User) {
+	if !s.moneyGuard(w, r, user, "cashout") {
+		return
+	}
+	var in struct {
+		amountInput
+		IdempotencyKey string `json:"idempotencyKey"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		fail(w, 400, "invalid request")
+		return
+	}
+	amount, err := in.kobo()
+	if err != nil || amount < cashoutMinKobo {
+		fail(w, 400, "minimum cash-out is ₦500")
+		return
+	}
+	s.runMoney(w, r, user, "cashout", idempotencyKey(r, in.IdempotencyKey),
+		func(tx *sql.Tx) (map[string]any, int, string) {
+			fees, err := s.feeSettingsTx(tx)
+			if err != nil {
+				return nil, 500, "fee settings unavailable"
+			}
+			if amount <= fees.CashoutFlatKobo {
+				return nil, 400, "cash-out must be larger than the fee"
+			}
+			if balanceTx(tx, userAccount(user.ID)) < amount {
+				return nil, 400, "insufficient balance"
+			}
+			res, err := tx.Exec(`INSERT INTO cashout_requests(user_id,amount_kobo,fee_kobo) VALUES(?,?,?)`,
+				user.ID, amount, fees.CashoutFlatKobo)
+			if err != nil {
+				return nil, 500, "could not create cash-out"
+			}
+			id, _ := res.LastInsertId()
+			if _, err := postLedger(tx, "cashout_reserve", user.ID, 0, amount, fees.CashoutFlatKobo,
+				"Cash-out reserved", []ledgerEntry{
+					{userAccount(user.ID), -amount},
+					{acctPending, amount},
+				}); err != nil {
+				return nil, 400, "insufficient balance"
+			}
+			notifyAdminsTx(tx, user.ID, "cashout_request", user.Name+" requested a cash-out", id)
+			return map[string]any{"ok": true, "id": id, "amountKobo": amount, "feeKobo": fees.CashoutFlatKobo,
+				"netKobo": amount - fees.CashoutFlatKobo, "status": "pending", "testMode": true}, 201, ""
+		})
+}
+
+func (s *Server) cancelCashout(w http.ResponseWriter, r *http.Request, user *User) {
+	if !s.moneyGuard(w, r, user, "cashout_cancel") {
+		return
+	}
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var in struct {
+		IdempotencyKey string `json:"idempotencyKey"`
+	}
+	_ = readJSON(r, &in)
+	s.runMoney(w, r, user, "cashout_cancel", idempotencyKey(r, in.IdempotencyKey),
+		func(tx *sql.Tx) (map[string]any, int, string) {
+			var amount int64
+			var status string
+			if err := tx.QueryRow(`SELECT amount_kobo,status FROM cashout_requests WHERE id=? AND user_id=?`,
+				id, user.ID).Scan(&amount, &status); err != nil {
+				return nil, 404, "cash-out not found"
+			}
+			res, err := tx.Exec(`UPDATE cashout_requests SET status='cancelled',updated_at=datetime('now')
+				WHERE id=? AND status='pending'`, id)
+			if err != nil {
+				return nil, 500, "could not cancel cash-out"
+			}
+			if n, _ := res.RowsAffected(); n == 0 {
+				return nil, 409, "cash-out is no longer pending"
+			}
+			if _, err := postLedger(tx, "cashout_cancel", user.ID, 0, amount, 0, "Cash-out cancelled, funds returned",
+				[]ledgerEntry{{acctPending, -amount}, {userAccount(user.ID), amount}}); err != nil {
+				return nil, 500, "refund failed"
+			}
+			return map[string]any{"ok": true, "id": id, "status": "cancelled"}, 200, ""
+		})
+}
+
+// --- admin money endpoints ---
+
+func (s *Server) adminCashouts(w http.ResponseWriter, r *http.Request, user *User) {
+	if !user.IsAdmin {
+		fail(w, 403, "admins only")
+		return
+	}
+	status := r.URL.Query().Get("status")
+	if status == "" {
+		status = "pending"
+	}
+	rows, err := s.db.Query(`SELECT c.id,c.user_id,u.name,c.amount_kobo,c.fee_kobo,c.status,c.reason,c.created_at,c.updated_at
+		FROM cashout_requests c JOIN users u ON u.id=c.user_id
+		WHERE (?='all' OR c.status=?) ORDER BY c.id DESC LIMIT 100`, status, status)
+	if err != nil {
+		fail(w, 500, "could not load cash-outs")
+		return
+	}
+	defer rows.Close()
+	out := []cashout{}
+	for rows.Next() {
+		var c cashout
+		if rows.Scan(&c.ID, &c.UserID, &c.User, &c.AmountKobo, &c.FeeKobo, &c.Status, &c.Reason, &c.CreatedAt, &c.UpdatedAt) == nil {
+			out = append(out, c)
+		}
+	}
+	writeJSON(w, 200, out)
+}
+
+func (s *Server) adminReviewCashout(w http.ResponseWriter, r *http.Request, user *User) {
+	if !user.IsAdmin {
+		fail(w, 403, "admins only")
+		return
+	}
+	if !s.moneyGuard(w, r, user, "cashout_review") {
+		return
+	}
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var in struct {
+		Approve        bool   `json:"approve"`
+		Reason         string `json:"reason"`
+		IdempotencyKey string `json:"idempotencyKey"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		fail(w, 400, "invalid request")
+		return
+	}
+	in.Reason = strings.TrimSpace(in.Reason)
+	if !in.Approve && (in.Reason == "" || len(in.Reason) > 500) {
+		fail(w, 400, "a reason is required to reject a cash-out")
+		return
+	}
+	s.runMoney(w, r, user, "cashout_review", idempotencyKey(r, in.IdempotencyKey),
+		func(tx *sql.Tx) (map[string]any, int, string) {
+			var ownerID, amount, fee int64
+			if err := tx.QueryRow(`SELECT user_id,amount_kobo,fee_kobo FROM cashout_requests WHERE id=?`,
+				id).Scan(&ownerID, &amount, &fee); err != nil {
+				return nil, 404, "cash-out not found"
+			}
+			newStatus := "approved"
+			if !in.Approve {
+				newStatus = "rejected"
+			}
+			res, err := tx.Exec(`UPDATE cashout_requests SET status=?,reason=?,reviewed_by=?,updated_at=datetime('now')
+				WHERE id=? AND status='pending'`, newStatus, in.Reason, user.ID, id)
+			if err != nil {
+				return nil, 500, "could not review cash-out"
+			}
+			if n, _ := res.RowsAffected(); n == 0 {
+				return nil, 409, "cash-out is no longer pending"
+			}
+			if in.Approve {
+				if _, err := postLedger(tx, "cashout_approve", user.ID, 0, amount, fee, "Cash-out approved (test mode)",
+					[]ledgerEntry{{acctPending, -amount}, {acctPlatform, fee}, {acctPaidOut, amount - fee}}); err != nil {
+					return nil, 500, "payout failed"
+				}
+				notifyTx(tx, ownerID, user.ID, "cashout_approved", "Your cash-out was approved", id)
+			} else {
+				if _, err := postLedger(tx, "cashout_reject", user.ID, 0, amount, 0, "Cash-out rejected: "+in.Reason,
+					[]ledgerEntry{{acctPending, -amount}, {userAccount(ownerID), amount}}); err != nil {
+					return nil, 500, "refund failed"
+				}
+				notifyTx(tx, ownerID, user.ID, "cashout_rejected", "Your cash-out was rejected: "+in.Reason, id)
+			}
+			return map[string]any{"ok": true, "id": id, "status": newStatus}, 200, ""
+		})
+}
+
+func (s *Server) adminPlatformWallet(w http.ResponseWriter, r *http.Request, user *User) {
+	if !user.IsAdmin {
+		fail(w, 403, "admins only")
+		return
+	}
+	from, to := r.URL.Query().Get("from"), r.URL.Query().Get("to")
+	totals := map[string]int64{}
+	rows, err := s.db.Query(`SELECT t.kind,COALESCE(SUM(t.fee_kobo),0) FROM ledger_transactions t
+		WHERE t.fee_kobo>0 AND EXISTS(SELECT 1 FROM ledger_entries e WHERE e.tx_id=t.id AND e.account_id=? AND e.amount_kobo>0)
+		  AND (?='' OR date(t.created_at)>=date(?)) AND (?='' OR date(t.created_at)<=date(?))
+		GROUP BY t.kind`, acctPlatform, from, from, to, to)
+	if err == nil {
+		for rows.Next() {
+			var kind string
+			var total int64
+			if rows.Scan(&kind, &total) == nil {
+				totals[kind] = total
+			}
+		}
+		rows.Close()
+	}
+	history := []walletTx{}
+	if rows, err := s.db.Query(`SELECT t.id,t.kind,e.amount_kobo,t.fee_kobo,e.balance_after_kobo,
+		COALESCE(t.contract_id,0),t.memo,t.created_at
+		FROM ledger_entries e JOIN ledger_transactions t ON t.id=e.tx_id
+		WHERE e.account_id=? AND (?='' OR date(t.created_at)>=date(?)) AND (?='' OR date(t.created_at)<=date(?))
+		ORDER BY e.id DESC LIMIT 100`, acctPlatform, from, from, to, to); err == nil {
+		for rows.Next() {
+			var t walletTx
+			if rows.Scan(&t.ID, &t.Kind, &t.AmountKobo, &t.FeeKobo, &t.BalanceAfter, &t.ContractID, &t.Memo, &t.CreatedAt) == nil {
+				history = append(history, t)
+			}
+		}
+		rows.Close()
+	}
+	writeJSON(w, 200, map[string]any{
+		"balanceKobo": s.balance(acctPlatform), "escrowKobo": s.balance(acctEscrow),
+		"pendingCashoutKobo": s.balance(acctPending), "paidOutKobo": s.balance(acctPaidOut),
+		"feeTotalsKobo": totals, "history": history, "fees": s.feeSettings(), "testMode": true,
+	})
+}
+
+func (s *Server) adminFeeSettings(w http.ResponseWriter, r *http.Request, user *User) {
+	if !user.IsAdmin {
+		fail(w, 403, "admins only")
+		return
+	}
+	if r.Method == http.MethodGet {
+		changes := []map[string]any{}
+		if rows, err := s.db.Query(`SELECT c.id,u.name,c.old_values,c.new_values,c.created_at
+			FROM fee_setting_changes c JOIN users u ON u.id=c.actor_id ORDER BY c.id DESC LIMIT 50`); err == nil {
+			for rows.Next() {
+				var id int64
+				var actor, oldV, newV, created string
+				if rows.Scan(&id, &actor, &oldV, &newV, &created) == nil {
+					changes = append(changes, map[string]any{"id": id, "actor": actor,
+						"old": json.RawMessage(oldV), "new": json.RawMessage(newV), "createdAt": created})
+				}
+			}
+			rows.Close()
+		}
+		writeJSON(w, 200, map[string]any{"fees": s.feeSettings(), "changes": changes})
+		return
+	}
+	if !checkOrigin(r) {
+		fail(w, 403, "cross-origin request blocked")
+		return
+	}
+	var in FeeSettings
+	if err := readJSON(r, &in); err != nil {
+		fail(w, 400, "invalid request")
+		return
+	}
+	if in.CommissionBps < 0 || in.CommissionBps > 3000 || in.DepositBps < 0 || in.DepositBps > 3000 ||
+		in.CashoutFlatKobo < 0 || in.CashoutFlatKobo > 10_000*100 ||
+		in.FeaturedFlatKobo < 0 || in.FeaturedFlatKobo > 10_000*100 ||
+		in.FeaturedDays < 1 || in.FeaturedDays > 90 {
+		fail(w, 400, "percentages must be 0-30% and flat fees ₦0-₦10,000")
+		return
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		fail(w, 500, "could not update fees")
+		return
+	}
+	defer tx.Rollback()
+	old, err := s.feeSettingsTx(tx)
+	if err != nil {
+		fail(w, 500, "could not update fees")
+		return
+	}
+	if _, err := tx.Exec(`UPDATE fee_settings SET commission_bps=?,deposit_bps=?,cashout_flat_kobo=?,
+		featured_flat_kobo=?,featured_days=?,updated_at=datetime('now') WHERE id=1`,
+		in.CommissionBps, in.DepositBps, in.CashoutFlatKobo, in.FeaturedFlatKobo, in.FeaturedDays); err != nil {
+		fail(w, 500, "could not update fees")
+		return
+	}
+	oldJSON, _ := json.Marshal(old)
+	newJSON, _ := json.Marshal(in)
+	if _, err := tx.Exec(`INSERT INTO fee_setting_changes(actor_id,old_values,new_values) VALUES(?,?,?)`,
+		user.ID, string(oldJSON), string(newJSON)); err != nil {
+		fail(w, 500, "could not update fees")
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		fail(w, 500, "could not update fees")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "fees": in})
+}
+
+func (s *Server) adminCheckBooks(w http.ResponseWriter, r *http.Request, user *User) {
+	if !user.IsAdmin {
+		fail(w, 403, "admins only")
+		return
+	}
+	var entrySum int64
+	_ = s.db.QueryRow(`SELECT COALESCE(SUM(amount_kobo),0) FROM ledger_entries`).Scan(&entrySum)
+	problems := []string{}
+	if entrySum != 0 {
+		problems = append(problems, fmt.Sprintf("ledger entries sum to %d kobo, not zero", entrySum))
+	}
+	rows, err := s.db.Query(`SELECT a.id,a.balance_kobo,COALESCE((SELECT SUM(e.amount_kobo) FROM ledger_entries e WHERE e.account_id=a.id),0)
+		FROM ledger_accounts a`)
+	if err == nil {
+		for rows.Next() {
+			var id string
+			var stored, computed int64
+			if rows.Scan(&id, &stored, &computed) == nil {
+				if stored != computed {
+					problems = append(problems, fmt.Sprintf("account %s stored %d but ledger says %d", id, stored, computed))
+				}
+				if stored < 0 && id != acctExternal {
+					problems = append(problems, fmt.Sprintf("account %s is negative (%d)", id, stored))
+				}
+			}
+		}
+		rows.Close()
+	}
+	// Per-transaction balance check.
+	var unbalanced int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM (SELECT tx_id FROM ledger_entries GROUP BY tx_id HAVING SUM(amount_kobo)<>0)`).Scan(&unbalanced)
+	if unbalanced > 0 {
+		problems = append(problems, fmt.Sprintf("%d transactions do not balance", unbalanced))
+	}
+	writeJSON(w, 200, map[string]any{"ok": len(problems) == 0, "problems": problems,
+		"platformKobo": s.balance(acctPlatform), "escrowKobo": s.balance(acctEscrow)})
+}

@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -26,6 +27,9 @@ type Server struct {
 	dataDir  string
 	secure   bool
 	demoMode bool
+	// money-route rate limiting (in-memory; single-instance deployment)
+	rateMu    sync.Mutex
+	moneyHits map[string][]time.Time
 }
 
 type User struct {
@@ -128,16 +132,22 @@ func New() (*Server, error) {
 	if err := os.MkdirAll(filepath.Join(dataDir, "uploads"), 0o755); err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite3", filepath.Join(dataDir, "circle.db")+"?_journal_mode=WAL&_foreign_keys=on&_busy_timeout=5000")
+	if err := os.MkdirAll(filepath.Join(dataDir, "private_uploads"), 0o700); err != nil {
+		return nil, err
+	}
+	// _txlock=immediate makes every sql.Tx start with BEGIN IMMEDIATE, so
+	// money actions hold the write lock before checking balances/state.
+	db, err := sql.Open("sqlite3", filepath.Join(dataDir, "circle.db")+"?_journal_mode=WAL&_foreign_keys=on&_busy_timeout=5000&_txlock=immediate")
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
 	s := &Server{
 		db: db, dataDir: dataDir,
-		webDir:   env("WEB_DIR", "./web/dist"),
-		secure:   os.Getenv("SECURE_COOKIES") == "true",
-		demoMode: os.Getenv("DEMO_MODE") == "true",
+		webDir:    env("WEB_DIR", "./web/dist"),
+		secure:    os.Getenv("SECURE_COOKIES") == "true",
+		demoMode:  os.Getenv("DEMO_MODE") == "true",
+		moneyHits: map[string][]time.Time{},
 	}
 	if err := s.migrate(); err != nil {
 		return nil, err
@@ -343,7 +353,8 @@ CREATE TABLE IF NOT EXISTS shouts(
 	s.addColumn("comments", "parent_id", "INTEGER NOT NULL DEFAULT 0")
 	_, _ = s.db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username) WHERE username<>''`)
 	s.backfillUsernames()
-	return nil
+	if err := s.migrateFreelance(); err != nil { return err }
+	return s.migrateMarket()
 }
 
 func (s *Server) seedDemo() {
@@ -433,6 +444,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/listings/{id}", s.requireAuth(s.updateListing))
 	mux.HandleFunc("DELETE /api/listings/{id}", s.requireAuth(s.deleteListing))
 	mux.HandleFunc("GET /api/memories", s.requireAuth(s.memories))
+	s.registerFreelanceRoutes(mux)
+	s.registerMarketRoutes(mux)
 	mux.Handle("GET /uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir(filepath.Join(s.dataDir, "uploads")))))
 	mux.Handle("/", s.static())
 	return securityHeaders(mux)

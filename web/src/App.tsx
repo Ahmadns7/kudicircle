@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { FreelanceView, WalletView } from './Freelance'
 
 type User = { id: number; email?: string; name: string; username: string; bio: string; location: string; status: string; avatarUrl: string; online: boolean; isAdmin: boolean; friendStatus?: string; followers: number; following: number; isFollowing: boolean }
 type PollOption = { id: number; label: string; votes: number; percent: number }
@@ -12,7 +13,7 @@ type Message = { id: number; fromId: number; toId: number; body: string; created
 type Group = { id: number; name: string; description: string; ownerId: number; owner: string; members: number; joined: boolean; createdAt: string }
 type Notif = { id: number; kind: string; text: string; actorId: number; actor: string; refId: number; read: boolean; createdAt: string }
 type Shout = { id: number; authorId: number; author: string; body: string; createdAt: string }
-type View = { kind: 'home' } | { kind: 'groups' } | { kind: 'group'; group: Group } | { kind: 'profile'; userId: number } | { kind: 'saved' } | { kind: 'search'; q: string } | { kind: 'events' } | { kind: 'marketplace' }
+type View = { kind: 'home' } | { kind: 'groups' } | { kind: 'group'; group: Group } | { kind: 'profile'; userId: number } | { kind: 'saved' } | { kind: 'search'; q: string } | { kind: 'events' } | { kind: 'marketplace' } | { kind: 'freelance' } | { kind: 'wallet' }
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...init })
@@ -139,6 +140,8 @@ export default function App() {
             <button onClick={() => go({ kind: 'saved' })} className="rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">Saved</button>
             <button onClick={() => go({ kind: 'events' })} className="rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">Events</button>
             <button onClick={() => go({ kind: 'marketplace' })} className="rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">Marketplace</button>
+            <button onClick={() => go({ kind: 'freelance' })} className="rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">Freelance</button>
+            <button onClick={() => go({ kind: 'wallet' })} className="rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">Wallet</button>
             <button onClick={() => go({ kind: 'profile', userId: me.id })} className="rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">My profile</button>
           </nav>
           <form className="ml-auto flex gap-2" onSubmit={(e) => { e.preventDefault(); if (searchQ.trim()) go({ kind: 'search', q: searchQ.trim() }) }}>
@@ -179,6 +182,8 @@ export default function App() {
           )}
           {view.kind === 'events' && <EventsView me={me} />}
           {view.kind === 'marketplace' && <MarketplaceView me={me} openChat={openChat} goProfile={(id) => go({ kind: 'profile', userId: id })} />}
+          {view.kind === 'freelance' && <FreelanceView me={me} goProfile={(id) => go({ kind: 'profile', userId: id })} openChat={(u) => openChat(u as User)} />}
+          {view.kind === 'wallet' && <WalletView me={me} />}
           {view.kind === 'groups' && <GroupsView groups={groups} refresh={refreshSide} open={(g) => go({ kind: 'group', group: g })} />}
           {view.kind === 'group' && (
             <div className={`${card} mb-6`}>
@@ -190,7 +195,7 @@ export default function App() {
               </button>
             </div>
           )}
-          {view.kind === 'profile' && <ProfileView me={me} userId={view.userId} setMe={setMe} openChat={openChat} refreshSide={refreshSide} goProfile={(id) => go({ kind: 'profile', userId: id })} />}
+          {view.kind === 'profile' && <ProfileView me={me} userId={view.userId} setMe={setMe} openChat={openChat} refreshSide={refreshSide} goProfile={(id) => go({ kind: 'profile', userId: id })} goFreelance={() => go({ kind: 'freelance' })} />}
           {view.kind === 'saved' && <h1 className="mb-6 text-2xl font-extrabold text-slate-900 dark:text-white">Saved posts</h1>}
           {view.kind === 'search' && <SearchView q={view.q} posts={posts} goProfile={(id) => go({ kind: 'profile', userId: id })} />}
 
@@ -198,7 +203,7 @@ export default function App() {
             <Composer me={me} groupId={view.kind === 'group' ? view.group.id : 0} onPosted={async () => { await loadPosts(view) }} />
           )}
 
-          {view.kind !== 'groups' && view.kind !== 'search' && view.kind !== 'events' && view.kind !== 'marketplace' && (
+          {view.kind !== 'groups' && view.kind !== 'search' && view.kind !== 'events' && view.kind !== 'marketplace' && view.kind !== 'freelance' && view.kind !== 'wallet' && (
             <PostList me={me} posts={posts} reload={async () => { await loadPosts(view); await refreshSide() }} goProfile={(id) => go({ kind: 'profile', userId: id })} />
           )}
           {view.kind === 'search' && <PostList me={me} posts={posts} reload={async () => loadPosts(view)} goProfile={(id) => go({ kind: 'profile', userId: id })} />}
@@ -510,9 +515,14 @@ function GroupsView({ groups, refresh, open }: { groups: Group[]; refresh: () =>
   )
 }
 
-function ProfileView({ me, userId, setMe, openChat, refreshSide, goProfile }: {
-  me: User; userId: number; setMe: (u: User) => void; openChat: (u: User) => void; refreshSide: () => Promise<void>; goProfile: (id: number) => void
+function ProfileView({ me, userId, setMe, openChat, refreshSide, goProfile, goFreelance }: {
+  me: User; userId: number; setMe: (u: User) => void; openChat: (u: User) => void; refreshSide: () => Promise<void>; goProfile: (id: number) => void; goFreelance: () => void
 }) {
+  const [freelancer, setFreelancer] = useState<{ headline: string; ratingAvg: number; ratingCount: number; completedCount: number } | null>(null)
+  useEffect(() => {
+    api<{ headline: string; ratingAvg: number; ratingCount: number; completedCount: number }>(`/api/freelancers/${userId}`)
+      .then(setFreelancer).catch(() => setFreelancer(null))
+  }, [userId])
   const [profile, setProfile] = useState<User | null>(null)
   const [wall, setWall] = useState<Comment[]>([])
   const [wallDraft, setWallDraft] = useState('')
@@ -567,6 +577,16 @@ function ProfileView({ me, userId, setMe, openChat, refreshSide, goProfile }: {
           <input aria-label="Location" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} placeholder="Location" className={input} />
           <button onClick={async () => { try { const u = await api<User>('/api/me', { method: 'PATCH', body: JSON.stringify(form) }); setMe(u); setEditing(false); await load(); await refreshSide() } catch (e) { alert(e instanceof Error ? e.message : 'Could not save') } }} className={btn}>Save profile</button>
         </div>
+      )}
+      {freelancer && (
+        <button onClick={goFreelance} className="mt-5 block w-full rounded-2xl bg-amber-50 px-4 py-3 text-left dark:bg-amber-950">
+          <span className="font-extrabold text-amber-700 dark:text-amber-300">💼 Freelancer:</span>{' '}
+          <span className="font-semibold">{freelancer.headline}</span>
+          <span className="block text-xs text-slate-500">
+            {freelancer.ratingCount > 0 ? `★ ${freelancer.ratingAvg.toFixed(1)} (${freelancer.ratingCount} reviews) · ` : ''}
+            {freelancer.completedCount} completed contracts · View in Freelance →
+          </span>
+        </button>
       )}
       <div className="mt-6 border-t border-slate-200 pt-4 dark:border-slate-800">
         <h2 className="font-extrabold text-slate-900 dark:text-white">Wall</h2>

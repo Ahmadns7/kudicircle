@@ -38,6 +38,75 @@ SQLite storage, single binary deployment.
   any post and ban/unban users (banned users cannot sign in)
 - Demo mode seeding (`DEMO_MODE=true`)
 
+## Freelancing, wallet & escrow (test mode)
+
+**Test mode only — no real money, no payment gateway, never enter card or
+bank details.** Amounts are integer kobo in a double-entry, append-only
+ledger (entries sum to zero; corrections are reversals). Every money action
+is one `BEGIN IMMEDIATE` transaction with conditional status changes and a
+required idempotency key; money routes check Origin and are rate-limited.
+Money moves between users only through contracts — no direct transfers.
+
+- Wallet: available balance, escrow held/earning, pending cash-outs,
+  paginated history. Add test money ₦100–₦100,000/day (1% deposit fee).
+  Cash out from ₦500 (₦100 flat fee, admin approval, cancel while pending,
+  reject with reason refunds in full)
+- Freelancer profiles: headline, about, up to 10 skills, availability,
+  up to 12 portfolio items; directory with keyword/skill search, linked from
+  normal profiles, plus a **Recommended freelancers** section (featured
+  first, then completed contracts, rating, recent activity)
+- Services: ₦500–₦1,000,000, 1–90 day delivery, up to 3 images,
+  active/paused. Hire funds escrow; freelancer accepts or declines
+  (full refund); client can cancel before acceptance
+- Jobs: budget, skills, optional deadline; one proposal per freelancer
+  (editable/withdrawable while pending, visible only to client, that
+  freelancer, admins). Hiring fills the job and notifies other applicants;
+  after a refund the client can reopen
+- Contracts & escrow: pending acceptance → in progress → delivered →
+  completed/cancelled/disputed/resolved. Private delivery files (access
+  checked on every download), request-changes loop, no auto-release
+  (freelancer can ask an admin to decide 3 days after delivery), disputes
+  freeze escrow with written statements, admin release/refund/split with a
+  written reason (admins cannot resolve their own contracts). Commission
+  5% from the freelancer's share on release, rate snapshotted at funding
+- Ratings: 1–5 stars + review after a completed/resolved contract, one per
+  party per contract, average/count on freelancer profiles and services
+- Featured listings: feature a service or open job for ₦1,000 / 7 days
+  (shown first with a label; rebuying extends; expiry checked in queries)
+- Platform wallet & admin: balance, fee totals by type with date filter,
+  history, cash-out and dispute queues, admin-editable fees (0–30%,
+  ₦0–₦10,000 flat) with a change log, and a "Check books" ledger audit.
+  Banned users cannot move money; admins can still settle their contracts
+  and cash-outs
+
+### Marketplace upgrades (top-platform features)
+
+Inspired by Upwork, Fiverr, Freelancer.com, Toptal, PeoplePerHour, Guru,
+Contra, 99designs, FlexJobs, and Truelancer — original implementation:
+
+- **Milestones**: client splits escrow into milestones; freelancer submits,
+  client approves for partial release (commission per milestone)
+- **Service packages**: up to 3 tiers (Basic/Standard/Premium) with delivery
+  days + revision counts, paid add-ons/extras, and per-service FAQ; hiring a
+  package + add-ons funds the combined total into escrow
+- **Hourly contracts + work diary**: custom hourly offers with rate and
+  weekly limit; freelancer logs time with memos, client approves entries for
+  payment from the escrow cap, ending refunds unused escrow
+- **Contests**: prize funded into escrow up front, entries (optional blind
+  mode), winner paid minus commission, cancel refunds the prize
+- **Invites, shortlists, rehire**: invite freelancers to a job, favorite/
+  shortlist profiles, one-click rehire offer after a completed contract
+- **Saved searches, job alerts, matched jobs**: alerts notify freelancers
+  when a matching job posts; recommended jobs ranked by skill overlap
+- **Skill tests, badges, identity verification**: short original quizzes
+  (80%+ earns a tested badge); admins grant identity-verified badges
+- **Seller levels & success score**: New/Rising/Level 1/Level 2/Top Rated
+  from completions, ratings, and success score, plus response-time stats
+- **Earnings analytics**: 12-month in/out chart, proposal conversion,
+  contract counts, repeat clients
+- **Custom offers**: direct-hire offers and freelancer quotes (fixed or
+  hourly); acceptance funds escrow and starts the contract
+
 ## Run
 
 ```bash
