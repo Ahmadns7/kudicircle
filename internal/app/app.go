@@ -32,6 +32,9 @@ type Server struct {
 	moneyHits  map[string][]time.Time
 	authHits   map[string][]time.Time
 	trustProxy bool
+	// compressed static-asset cache (see hardening.go)
+	gzipMu    sync.Mutex
+	gzipCache map[string][]byte
 }
 
 type User struct {
@@ -364,7 +367,10 @@ CREATE TABLE IF NOT EXISTS shouts(
 	if err := s.migrateFreelance(); err != nil {
 		return err
 	}
-	return s.migrateMarket()
+	if err := s.migrateMarket(); err != nil {
+		return err
+	}
+	return s.migrateIndexes()
 }
 
 func (s *Server) seedDemo() {
@@ -466,34 +472,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/memories", s.requireAuth(s.memories))
 	s.registerFreelanceRoutes(mux)
 	s.registerMarketRoutes(mux)
-	mux.Handle("GET /uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir(filepath.Join(s.dataDir, "uploads")))))
+	mux.HandleFunc("GET /uploads/", s.serveUpload)
 	mux.Handle("/", s.static())
-	return securityHeaders(mux)
-}
-
-func securityHeaders(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Referrer-Policy", "same-origin")
-		next.ServeHTTP(w, r)
-	})
-}
-
-func (s *Server) static() http.Handler {
-	fs := http.FileServer(http.Dir(s.webDir))
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/") {
-			writeJSON(w, 404, map[string]string{"error": "not found"})
-			return
-		}
-		path := filepath.Join(s.webDir, filepath.Clean(r.URL.Path))
-		if info, err := os.Stat(path); err == nil && !info.IsDir() {
-			fs.ServeHTTP(w, r)
-			return
-		}
-		http.ServeFile(w, r, filepath.Join(s.webDir, "index.html"))
-	})
+	return s.securityHeaders(s.apiGuard(mux))
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -589,10 +570,13 @@ func (s *Server) updateMe(w http.ResponseWriter, r *http.Request, user *User) {
 
 func (s *Server) saveUpload(w http.ResponseWriter, r *http.Request) (string, bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, 6<<20)
-	if err := r.ParseMultipartForm(6 << 20); err != nil {
+	// Small in-memory threshold: larger parts spill to temp files instead
+	// of RAM (the 6MB MaxBytesReader above still caps the total body).
+	if err := r.ParseMultipartForm(1 << 20); err != nil {
 		fail(w, 400, "image must be 5MB or smaller")
 		return "", false
 	}
+	defer r.MultipartForm.RemoveAll()
 	file, header, err := r.FormFile("image")
 	if err != nil {
 		fail(w, 400, "no image provided")
@@ -1310,6 +1294,12 @@ func Run() error {
 	server := &http.Server{
 		Addr: addr, Handler: s.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
+		// Generous enough for 16MB delivery uploads on slow links;
+		// no websockets/SSE/long-polling endpoints exist to break.
+		ReadTimeout:    2 * time.Minute,
+		WriteTimeout:   2 * time.Minute,
+		IdleTimeout:    2 * time.Minute,
+		MaxHeaderBytes: 1 << 20,
 	}
 	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("serve: %w", err)

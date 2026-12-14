@@ -230,11 +230,11 @@ type servicePackage struct {
 	Revisions    int    `json:"revisions"`
 }
 type serviceAddon struct {
-	ID         int64  `json:"id"`
-	Title      string `json:"title"`
-	PriceKobo  int64  `json:"priceKobo"`
-	Price      string `json:"price,omitempty"`
-	ExtraDays  int    `json:"extraDays"`
+	ID        int64  `json:"id"`
+	Title     string `json:"title"`
+	PriceKobo int64  `json:"priceKobo"`
+	Price     string `json:"price,omitempty"`
+	ExtraDays int    `json:"extraDays"`
 }
 type serviceFAQ struct {
 	ID       int64  `json:"id"`

@@ -1,19 +1,157 @@
 @import "tailwindcss";
 
-@custom-variant dark (&:where(.dark, .dark *));
+/* KudiCircle design system.
+   NOTE: no @custom-variant for dark: — Tailwind's default `dark:` follows
+   prefers-color-scheme. (The previous class-based variant never activated
+   because nothing ever set a `.dark` class, so dark: styles were dead.) */
 
-html { scroll-behavior: smooth; }
-body {
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  -webkit-font-smoothing: antialiased;
+@theme {
+  --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  /* Brand (amber/orange identity already used across the app) */
+  --color-brand-50: #fffbeb;
+  --color-brand-100: #fef3c7;
+  --color-brand-400: #fbbf24;
+  --color-brand-500: #f59e0b;
+  --color-brand-600: #d97706;
+  --color-brand-700: #b45309;
+  --color-brand-950: #451a03;
+
+  /* Shape + spacing tokens */
+  --radius-card: 1.5rem;
+  --radius-control: 999px;
+  --spacing-touch: 2.75rem; /* 44px minimum touch target */
 }
+
+:root {
+  color-scheme: light;
+  --kc-bg: #f8fafc;            /* slate-50  */
+  --kc-surface: #ffffff;
+  --kc-surface-muted: #f1f5f9; /* slate-100 */
+  --kc-border: #e2e8f0;        /* slate-200 */
+  --kc-text: #334155;          /* slate-700 */
+  --kc-text-strong: #0f172a;   /* slate-900 */
+  --kc-text-muted: #64748b;    /* slate-500 */
+  --kc-brand: #f59e0b;
+  --kc-brand-strong: #d97706;
+  --kc-focus: #b45309;         /* amber-700: visible on light + white */
+  --kc-skeleton: #e2e8f0;
+  --kc-skeleton-shine: #f8fafc;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --kc-bg: #020617;            /* slate-950 */
+    --kc-surface: #0f172a;       /* slate-900 */
+    --kc-surface-muted: #1e293b; /* slate-800 */
+    --kc-border: #1e293b;
+    --kc-text: #cbd5e1;          /* slate-300 */
+    --kc-text-strong: #ffffff;
+    --kc-text-muted: #94a3b8;    /* slate-400 */
+    --kc-focus: #fbbf24;         /* amber-400 on dark */
+    --kc-skeleton: #1e293b;
+    --kc-skeleton-shine: #334155;
+  }
+}
+
+html {
+  scroll-behavior: smooth;
+  overflow-x: clip;
+  /* Keep anchored / skip-link targets clear of the sticky header. */
+  scroll-padding-top: 5rem;
+}
+
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  background: var(--kc-bg);
+  color: var(--kc-text);
+  overflow-x: clip;
+  overflow-wrap: break-word;
+}
+
+#root { min-width: 0; }
+img, video { max-width: 100%; }
+
+::selection { background: var(--color-brand-100); color: var(--kc-text-strong); }
+
+/* Visible keyboard focus everywhere, including inputs that use
+   `outline-none` (unlayered rules win over Tailwind's utility layer). */
+:focus-visible {
+  outline: 3px solid var(--kc-focus);
+  outline-offset: 2px;
+}
+
+/* Minimum 44x44 touch target for icon-only / compact controls. */
+.touch-target {
+  min-width: var(--spacing-touch);
+  min-height: var(--spacing-touch);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Skip-to-content: off-screen until keyboard focus. */
+.skip-link {
+  position: fixed;
+  top: -100px;
+  left: 1rem;
+  z-index: 60;
+  border-radius: var(--radius-control);
+  background: var(--kc-text-strong);
+  color: var(--kc-bg);
+  padding: 0.625rem 1.25rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  transition: top 0.15s ease-out;
+}
+.skip-link:focus-visible { top: calc(0.75rem + env(safe-area-inset-top)); }
+
+/* Loading skeleton with shimmer. */
+.skeleton {
+  background: linear-gradient(
+    100deg,
+    var(--kc-skeleton) 40%,
+    var(--kc-skeleton-shine) 50%,
+    var(--kc-skeleton) 60%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes skeleton-shimmer {
+  from { background-position: 120% 0; }
+  to { background-position: -80% 0; }
+}
+
+/* Toast entrance (see ToastProvider in ui.tsx). */
+.toast-in { animation: toast-in 0.22s ease-out both; }
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Existing landing/auth motion. */
 @keyframes float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
 @keyframes fade-up { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 .animate-float { animation: float 6s ease-in-out infinite; }
 .animate-fade-up { animation: fade-up .7s ease-out both; }
 .animate-marquee { animation: marquee 28s linear infinite; }
+
+/* Slim, theme-aware scrollbars for overflow panels (chat, notifications…). */
+* { scrollbar-width: thin; scrollbar-color: var(--kc-border) transparent; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-thumb { background: var(--kc-border); border-radius: 999px; }
+*::-webkit-scrollbar-track { background: transparent; }
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-float, .animate-fade-up, .animate-marquee { animation: none; }
   html { scroll-behavior: auto; }
+  .animate-float, .animate-fade-up, .animate-marquee,
+  .skeleton, .toast-in { animation: none; }
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
 }

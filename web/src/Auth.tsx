@@ -51,10 +51,10 @@ function Captcha({ value, onChange, reloadKey }: { value: string; onChange: (v: 
       <label className={label} htmlFor="captcha-answer">Security check — solve the maths question</label>
       <div className="mt-2 flex items-center gap-2">
         {image
-          ? <img src={image} alt="Maths security question" className="h-16 w-[220px] max-w-full rounded-xl border border-amber-200" />
+          ? <img src={image} alt="Maths security question" width={220} height={64} decoding="async" className="h-16 w-[220px] max-w-full rounded-xl border border-amber-200" />
           : <span className="grid h-16 w-[220px] place-items-center rounded-xl bg-amber-50 text-sm text-slate-500">Loading…</span>}
         <button type="button" onClick={load} aria-label="New security question"
-          className="rounded-full border border-slate-300 px-3 py-2 text-sm font-semibold dark:border-slate-600">↻ New</button>
+          className="min-h-11 shrink-0 rounded-full border border-slate-300 px-3 py-2 text-sm font-semibold dark:border-slate-600"><span aria-hidden="true">↻</span> New</button>
       </div>
       <input id="captcha-answer" data-captcha-token={token} inputMode="numeric" autoComplete="off"
         value={value} onChange={(e) => onChange(e.target.value)} placeholder="Your answer" className={`${input} mt-2`} />
@@ -198,7 +198,7 @@ export function AuthScreen({ onAuthed }: { onAuthed: (user: AuthUser) => void })
   const showCaptcha = mode === 'signup' || mode === 'forgot' || (mode === 'login' && needCaptcha)
 
   return (
-    <div className="grid min-h-screen place-items-center bg-slate-50 px-4 py-8 text-slate-700 dark:bg-slate-950 dark:text-slate-300">
+    <main className="grid min-h-dvh place-items-center overflow-x-clip bg-slate-50 px-4 py-8 text-slate-700 dark:bg-slate-950 dark:text-slate-300">
       <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8 dark:border-slate-800 dark:bg-slate-900">
         <p className="text-4xl" aria-hidden="true">◉</p>
         <h1 className="mt-3 text-3xl font-extrabold text-slate-900 dark:text-white">KudiCircle</h1>
@@ -288,7 +288,7 @@ export function AuthScreen({ onAuthed }: { onAuthed: (user: AuthUser) => void })
           {(mode === 'forgot' || mode === 'reset') && <button onClick={() => switchMode('login')} className="block w-full">Back to sign in</button>}
         </div>
       </div>
-    </div>
+    </main>
   )
 }
 

@@ -1,6 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { FreelanceView, WalletView } from './Freelance'
-import { AuthScreen, SessionsCard } from './Auth'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
+import { EmptyState, ToastProvider, ViewSkeleton, toast } from './ui'
+
+// Code-split: Freelance (+ Market, which it imports), Wallet and Auth are
+// separate chunks, fetched only when those views are first opened.
+const FreelanceView = lazy(() => import('./Freelance').then((m) => ({ default: m.FreelanceView })))
+const WalletView = lazy(() => import('./Freelance').then((m) => ({ default: m.WalletView })))
+const AuthScreen = lazy(() => import('./Auth').then((m) => ({ default: m.AuthScreen })))
+const SessionsCard = lazy(() => import('./Auth').then((m) => ({ default: m.SessionsCard })))
 
 type User = { id: number; email?: string; emailVerified?: boolean; name: string; username: string; bio: string; location: string; status: string; avatarUrl: string; online: boolean; isAdmin: boolean; friendStatus?: string; followers: number; following: number; isFollowing: boolean }
 type PollOption = { id: number; label: string; votes: number; percent: number }
@@ -34,16 +40,16 @@ async function upload(file: File): Promise<string> {
 
 const card = 'rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900'
 const input = 'w-full rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800'
-const btn = 'rounded-full bg-amber-500 px-5 py-2 text-sm font-bold text-white transition enabled:hover:bg-amber-600 disabled:opacity-40'
-const chip = 'rounded-full bg-slate-100 px-4 py-1.5 text-sm font-semibold dark:bg-slate-800'
+const btn = 'inline-flex min-h-11 items-center justify-center rounded-full bg-amber-500 px-5 py-2 text-sm font-bold text-white transition enabled:hover:bg-amber-600 disabled:opacity-40'
+const chip = 'inline-flex min-h-11 items-center justify-center rounded-full bg-slate-100 px-4 py-1.5 text-sm font-semibold dark:bg-slate-800'
 
 function Avatar({ user, size = 'h-10 w-10' }: { user: { name: string; avatarUrl?: string; online?: boolean }; size?: string }) {
   return (
     <span className="relative inline-block shrink-0">
       {user.avatarUrl
-        ? <img src={user.avatarUrl} alt="" className={`${size} rounded-full object-cover`} />
+        ? <img src={user.avatarUrl} alt="" width={80} height={80} loading="lazy" decoding="async" className={`${size} rounded-full object-cover`} />
         : <span className={`grid ${size} place-items-center rounded-full bg-amber-100 font-extrabold text-amber-700 dark:bg-amber-950`}>{user.name.charAt(0).toUpperCase()}</span>}
-      {user.online && <span aria-label="online" className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white bg-green-500 dark:border-slate-900" />}
+      {user.online && <span aria-hidden="true" className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white bg-green-500 dark:border-slate-900" />}
     </span>
   )
 }
@@ -56,6 +62,14 @@ function RichText({ text }: { text: string }) {
 }
 
 export default function App() {
+  return (
+    <ToastProvider>
+      <AppInner />
+    </ToastProvider>
+  )
+}
+
+function AppInner() {
   const [me, setMe] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
   const [view, setView] = useState<View>({ kind: 'home' })
@@ -70,6 +84,7 @@ export default function App() {
   const [messages, setMessages] = useState<Message[]>([])
   const [searchQ, setSearchQ] = useState('')
   const [newCount, setNewCount] = useState(0)
+  const [postsLoading, setPostsLoading] = useState(false)
 
   const refreshSide = useCallback(async () => {
     const [users, grps, sh, nt] = await Promise.all([
@@ -79,15 +94,24 @@ export default function App() {
     setPeople(users); setGroups(grps); setShouts(sh); setNotifs(nt.notifications); setUnread(nt.unread)
   }, [])
 
-  const loadPosts = useCallback(async (v: View) => {
-    if (v.kind === 'home') setPosts(await api<Post[]>('/api/posts'))
-    else if (v.kind === 'group') setPosts(await api<Post[]>(`/api/groups/${v.group.id}/posts`))
-    else if (v.kind === 'profile') setPosts(await api<Post[]>(`/api/users/${v.userId}/posts`))
-    else if (v.kind === 'saved') setPosts(await api<Post[]>('/api/saved'))
-    else if (v.kind === 'search') setPosts((await api<{ posts: Post[] }>(`/api/search?q=${encodeURIComponent(v.q)}`)).posts)
+  const loadPosts = useCallback(async (v: View, showSkeleton = false) => {
+    if (showSkeleton) setPostsLoading(true)
+    try {
+      if (v.kind === 'home') setPosts(await api<Post[]>('/api/posts'))
+      else if (v.kind === 'group') setPosts(await api<Post[]>(`/api/groups/${v.group.id}/posts`))
+      else if (v.kind === 'profile') setPosts(await api<Post[]>(`/api/users/${v.userId}/posts`))
+      else if (v.kind === 'saved') setPosts(await api<Post[]>('/api/saved'))
+      else if (v.kind === 'search') setPosts((await api<{ posts: Post[] }>(`/api/search?q=${encodeURIComponent(v.q)}`)).posts)
+    } finally {
+      if (showSkeleton) setPostsLoading(false)
+    }
   }, [])
 
-  const go = useCallback(async (v: View) => { setView(v); await loadPosts(v).catch(() => setPosts([])) }, [loadPosts])
+  const go = useCallback(async (v: View) => {
+    setView(v)
+    window.scrollTo({ top: 0 })
+    await loadPosts(v, true).catch(() => setPosts([]))
+  }, [loadPosts])
 
   useEffect(() => {
     api<User>('/api/me')
@@ -119,36 +143,57 @@ export default function App() {
     setMessages(await api<Message[]>(`/api/messages/${person.id}`))
   }
 
-  if (loading) return <div className="grid min-h-screen place-items-center bg-slate-50 text-slate-600 dark:bg-slate-950 dark:text-slate-300">Loading KudiCircle…</div>
-  if (!me) return <AuthScreen onAuthed={onAuthed} />
+  if (loading) return (
+    <div className="min-h-dvh bg-slate-50 px-5 py-8 dark:bg-slate-950">
+      <div className="mx-auto max-w-6xl">
+        <p className="mb-6 flex items-center gap-2 text-lg font-extrabold text-slate-900 dark:text-white">
+          <span aria-hidden="true" className="grid h-9 w-9 place-items-center rounded-full bg-gradient-to-br from-amber-400 to-orange-600 text-white">◉</span>
+          KudiCircle
+        </p>
+        <ViewSkeleton label="Loading KudiCircle…" />
+      </div>
+    </div>
+  )
+  if (!me) return (
+    <Suspense fallback={<div className="min-h-dvh bg-slate-50 px-5 py-8 dark:bg-slate-950"><div className="mx-auto max-w-md"><ViewSkeleton label="Loading sign-in…" /></div></div>}>
+      <AuthScreen onAuthed={onAuthed} />
+    </Suspense>
+  )
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-700 dark:bg-slate-950 dark:text-slate-300">
+    <div className="min-h-dvh overflow-x-clip bg-slate-50 text-slate-700 dark:bg-slate-950 dark:text-slate-300">
+      <a href="#main-content" className="skip-link">Skip to content</a>
       <header className="sticky top-0 z-10 border-b border-slate-200 bg-white/90 backdrop-blur dark:border-slate-800 dark:bg-slate-950/90">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-5 py-3">
           <button onClick={() => go({ kind: 'home' })} className="flex items-center gap-2 text-lg font-extrabold text-slate-900 dark:text-white">
-            <span className="grid h-9 w-9 place-items-center rounded-full bg-gradient-to-br from-amber-400 to-orange-600 text-white">◉</span>
+            <span aria-hidden="true" className="grid h-9 w-9 place-items-center rounded-full bg-gradient-to-br from-amber-400 to-orange-600 text-white">◉</span>
             KudiCircle
           </button>
-          <nav className="flex gap-1 text-sm font-semibold">
-            <button onClick={() => go({ kind: 'home' })} className="rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">Feed</button>
-            <button onClick={() => go({ kind: 'groups' })} className="rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">Groups</button>
-            <button onClick={() => go({ kind: 'saved' })} className="rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">Saved</button>
-            <button onClick={() => go({ kind: 'events' })} className="rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">Events</button>
-            <button onClick={() => go({ kind: 'marketplace' })} className="rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">Marketplace</button>
-            <button onClick={() => go({ kind: 'freelance' })} className="rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">Freelance</button>
-            <button onClick={() => go({ kind: 'wallet' })} className="rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">Wallet</button>
-            <button onClick={() => go({ kind: 'profile', userId: me.id })} className="rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">My profile</button>
+          <nav aria-label="Primary" className="hidden gap-1 text-sm font-semibold md:flex">
+            {([
+              ['Feed', { kind: 'home' }], ['Groups', { kind: 'groups' }], ['Saved', { kind: 'saved' }],
+              ['Events', { kind: 'events' }], ['Marketplace', { kind: 'marketplace' }],
+              ['Freelance', { kind: 'freelance' }], ['Wallet', { kind: 'wallet' }],
+              ['My profile', { kind: 'profile', userId: me.id }],
+            ] as [string, View][]).map(([label, target]) => {
+              const active = view.kind === target.kind && (target.kind !== 'profile' || view.kind !== 'profile' || view.userId === me.id)
+              return (
+                <button key={label} onClick={() => go(target)} aria-current={active ? 'page' : undefined}
+                  className={`min-h-11 rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 ${active ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200' : ''}`}>
+                  {label}
+                </button>
+              )
+            })}
           </nav>
-          <form className="ml-auto flex gap-2" onSubmit={(e) => { e.preventDefault(); if (searchQ.trim()) go({ kind: 'search', q: searchQ.trim() }) }}>
-            <input aria-label="Search" value={searchQ} onChange={(e) => setSearchQ(e.target.value)} placeholder="Search people & posts…" className="w-44 rounded-full border border-slate-300 px-4 py-1.5 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
+          <form role="search" className="flex min-w-0 flex-1 gap-2 md:ml-auto md:flex-none" onSubmit={(e) => { e.preventDefault(); if (searchQ.trim()) go({ kind: 'search', q: searchQ.trim() }) }}>
+            <input aria-label="Search" value={searchQ} onChange={(e) => setSearchQ(e.target.value)} placeholder="Search people & posts…" className="min-h-11 w-full min-w-0 rounded-full border border-slate-300 px-4 py-1.5 text-sm outline-none focus:border-amber-500 md:w-44 dark:border-slate-700 dark:bg-slate-800" />
           </form>
           <div className="relative">
-            <button aria-label="Notifications" onClick={async () => { setShowNotifs(!showNotifs); if (!showNotifs) { await api('/api/notifications/read', { method: 'POST' }); setUnread(0) } }} className="relative rounded-full border border-slate-300 px-3 py-1.5 dark:border-slate-700">
-              🔔{unread > 0 && <span className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-red-500 text-[11px] font-bold text-white">{unread}</span>}
+            <button aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'} aria-expanded={showNotifs} onClick={async () => { setShowNotifs(!showNotifs); if (!showNotifs) { await api('/api/notifications/read', { method: 'POST' }); setUnread(0) } }} className="touch-target relative rounded-full border border-slate-300 px-3 py-1.5 dark:border-slate-700">
+              <span aria-hidden="true">🔔</span>{unread > 0 && <span className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-red-500 text-[11px] font-bold text-white">{unread}</span>}
             </button>
             {showNotifs && (
-              <div className="absolute right-0 mt-2 max-h-96 w-80 overflow-y-auto rounded-3xl border border-slate-200 bg-white p-4 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+              <div className="absolute right-0 z-20 mt-2 max-h-96 w-[min(20rem,calc(100vw-2.5rem))] overflow-y-auto rounded-3xl border border-slate-200 bg-white p-4 shadow-xl dark:border-slate-800 dark:bg-slate-900">
                 <h2 className="font-extrabold text-slate-900 dark:text-white">Notifications</h2>
                 {notifs.length === 0 && <p className="mt-2 text-sm text-slate-500">Nothing yet.</p>}
                 <ul className="mt-2 space-y-2 text-sm">
@@ -163,7 +208,7 @@ export default function App() {
             )}
           </div>
           <span className="hidden items-center gap-2 text-sm font-semibold sm:flex"><Avatar user={me} size="h-8 w-8" />{me.name}{me.isAdmin && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-950">admin</span>}</span>
-          <button onClick={async () => { await api('/api/auth/logout', { method: 'POST' }); setMe(null) }} className="rounded-full border border-slate-300 px-4 py-1.5 text-sm font-semibold dark:border-slate-700">Sign out</button>
+          <button onClick={async () => { await api('/api/auth/logout', { method: 'POST' }); setMe(null) }} className="min-h-11 rounded-full border border-slate-300 px-4 py-1.5 text-sm font-semibold dark:border-slate-700">Sign out</button>
         </div>
       </header>
 
@@ -172,10 +217,10 @@ export default function App() {
           <p className="flex-1 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">
             Please verify your email address. Until email delivery is connected, the verification link is in the server log (ask the admin).
           </p>
-          <button className={chip} onClick={async () => { try { const r = await api<{ message: string }>('/api/auth/resend-verification', { method: 'POST' }); alert(r.message) } catch (e) { alert(e instanceof Error ? e.message : 'Could not resend') } }}>Resend link</button>
+          <button className={chip} onClick={async () => { try { const r = await api<{ message: string }>('/api/auth/resend-verification', { method: 'POST' }); toast(r.message, 'success') } catch (e) { toast(e instanceof Error ? e.message : 'Could not resend', 'error') } }}>Resend link</button>
         </div>
       )}
-      <main className="mx-auto grid max-w-6xl gap-6 px-5 py-8 lg:grid-cols-[1fr_320px]">
+      <main id="main-content" tabIndex={-1} className="mx-auto grid max-w-6xl gap-6 px-5 pt-8 pb-[calc(6.75rem+env(safe-area-inset-bottom))] outline-none md:pb-8 lg:grid-cols-[minmax(0,1fr)_320px]">
         <section className="min-w-0">
           {view.kind === 'home' && <StoryTray me={me} goProfile={(id) => go({ kind: 'profile', userId: id })} />}
           {view.kind === 'home' && <MemoriesCard me={me} reload={async () => { await loadPosts(view); await refreshSide() }} goProfile={(id) => go({ kind: 'profile', userId: id })} />}
@@ -186,13 +231,13 @@ export default function App() {
           )}
           {view.kind === 'events' && <EventsView me={me} />}
           {view.kind === 'marketplace' && <MarketplaceView me={me} openChat={openChat} goProfile={(id) => go({ kind: 'profile', userId: id })} />}
-          {view.kind === 'freelance' && <FreelanceView me={me} goProfile={(id) => go({ kind: 'profile', userId: id })} openChat={(u) => openChat(u as User)} />}
-          {view.kind === 'wallet' && <WalletView me={me} />}
+          {view.kind === 'freelance' && <Suspense fallback={<ViewSkeleton label="Loading freelance…" />}><FreelanceView me={me} goProfile={(id) => go({ kind: 'profile', userId: id })} openChat={(u) => openChat(u as User)} /></Suspense>}
+          {view.kind === 'wallet' && <Suspense fallback={<ViewSkeleton label="Loading wallet…" />}><WalletView me={me} /></Suspense>}
           {view.kind === 'groups' && <GroupsView groups={groups} refresh={refreshSide} open={(g) => go({ kind: 'group', group: g })} />}
           {view.kind === 'group' && (
             <div className={`${card} mb-6`}>
               <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white">{view.group.name}</h1>
-              <p className="mt-1 text-sm">{view.group.description}</p>
+              <p className="mt-1 break-words text-sm">{view.group.description}</p>
               <p className="mt-2 text-xs text-slate-500">{view.group.members} members · created by {view.group.owner}</p>
               <button onClick={async () => { await api(`/api/groups/${view.group.id}/${view.group.joined ? 'leave' : 'join'}`, { method: 'POST' }); await refreshSide(); go({ kind: 'groups' }) }} className={`${btn} mt-3`}>
                 {view.group.joined ? 'Leave group' : 'Join group'}
@@ -207,20 +252,24 @@ export default function App() {
             <Composer me={me} groupId={view.kind === 'group' ? view.group.id : 0} onPosted={async () => { await loadPosts(view) }} />
           )}
 
-          {view.kind !== 'groups' && view.kind !== 'search' && view.kind !== 'events' && view.kind !== 'marketplace' && view.kind !== 'freelance' && view.kind !== 'wallet' && (
-            <PostList me={me} posts={posts} reload={async () => { await loadPosts(view); await refreshSide() }} goProfile={(id) => go({ kind: 'profile', userId: id })} />
-          )}
-          {view.kind === 'search' && <PostList me={me} posts={posts} reload={async () => loadPosts(view)} goProfile={(id) => go({ kind: 'profile', userId: id })} />}
+          {postsLoading && view.kind !== 'groups' && view.kind !== 'events' && view.kind !== 'marketplace' && view.kind !== 'freelance' && view.kind !== 'wallet'
+            ? <ViewSkeleton label="Loading posts…" />
+            : <>
+              {view.kind !== 'groups' && view.kind !== 'search' && view.kind !== 'events' && view.kind !== 'marketplace' && view.kind !== 'freelance' && view.kind !== 'wallet' && (
+                <PostList me={me} posts={posts} reload={async () => { await loadPosts(view); await refreshSide() }} goProfile={(id) => go({ kind: 'profile', userId: id })} />
+              )}
+              {view.kind === 'search' && <PostList me={me} posts={posts} reload={async () => loadPosts(view)} goProfile={(id) => go({ kind: 'profile', userId: id })} />}
+            </>}
         </section>
 
-        <aside className="space-y-6">
+        <aside aria-label="People, shoutbox and chat" className="min-w-0 space-y-6">
           <section className={card}>
             <h2 className="font-extrabold text-slate-900 dark:text-white">People</h2>
             {people.length === 0 && <p className="mt-3 text-sm text-slate-500">No other members yet. Invite someone to join.</p>}
             <ul className="mt-3 space-y-3">
               {people.map((person) => (
                 <li key={person.id} className="flex items-center gap-3">
-                  <button onClick={() => go({ kind: 'profile', userId: person.id })}><Avatar user={person} size="h-9 w-9" /></button>
+                  <button aria-label={`View ${person.name}'s profile`} onClick={() => go({ kind: 'profile', userId: person.id })}><Avatar user={person} size="h-9 w-9" /></button>
                   <span className="min-w-0 flex-1">
                     <button onClick={() => go({ kind: 'profile', userId: person.id })} className="block truncate font-semibold text-slate-900 dark:text-white">{person.name}</button>
                     <span className="block truncate text-xs text-slate-500">@{person.username}{person.status ? ` · ${person.status}` : ''}{person.online ? ' · online' : ''}</span>
@@ -236,7 +285,37 @@ export default function App() {
           {chatWith && <ChatPanel me={me} person={chatWith} messages={messages} reload={() => openChat(chatWith)} />}
         </aside>
       </main>
+      <MobileNav view={view} meId={me.id} go={go} />
     </div>
+  )
+}
+
+function MobileNav({ view, meId, go }: { view: View; meId: number; go: (v: View) => Promise<void> }) {
+  const items: { label: string; icon: string; target: View; active: boolean }[] = [
+    { label: 'Feed', icon: '🏠', target: { kind: 'home' }, active: view.kind === 'home' },
+    { label: 'Freelance', icon: '💼', target: { kind: 'freelance' }, active: view.kind === 'freelance' },
+    { label: 'Wallet', icon: '👛', target: { kind: 'wallet' }, active: view.kind === 'wallet' },
+    { label: 'Market', icon: '🛍️', target: { kind: 'marketplace' }, active: view.kind === 'marketplace' },
+    { label: 'Profile', icon: '👤', target: { kind: 'profile', userId: meId }, active: view.kind === 'profile' && view.userId === meId },
+  ]
+  return (
+    <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden dark:border-slate-800 dark:bg-slate-950/95">
+      <ul className="mx-auto grid max-w-lg grid-cols-5">
+        {items.map((item) => (
+          <li key={item.label}>
+            <button
+              onClick={() => go(item.target)}
+              aria-label={item.label}
+              aria-current={item.active ? 'page' : undefined}
+              className={`flex min-h-14 w-full flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-semibold ${item.active ? 'text-amber-700 dark:text-amber-300' : 'text-slate-500 dark:text-slate-400'}`}
+            >
+              <span aria-hidden="true" className={`grid h-7 w-12 place-items-center rounded-full text-base leading-none ${item.active ? 'bg-amber-100 dark:bg-amber-950' : ''}`}>{item.icon}</span>
+              {item.label}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </nav>
   )
 }
 
@@ -254,9 +333,9 @@ function Composer({ me, groupId, onPosted }: { me: User; groupId: number; onPost
     setBusy(true)
     try {
       await api('/api/posts', { method: 'POST', body: JSON.stringify({ body: draft, title, type: note ? 'note' : 'post', imageUrl, groupId, audience, pollOptions: pollOn ? pollOptions.filter((o) => o.trim()) : [] }) })
-      setDraft(''); setTitle(''); setImageUrl(''); setNote(false); setPollOn(false); setPollOptions(['', ''])
+      setDraft(''); setTitle(''); setImageUrl(''); setNote(false); setPollOn(false); setPollOptions(['', '']); toast(note ? 'Note published' : 'Post published', 'success')
       await onPosted()
-    } catch (e) { alert(e instanceof Error ? e.message : 'Could not post') } finally { setBusy(false) }
+    } catch (e) { toast(e instanceof Error ? e.message : 'Could not post', 'error') } finally { setBusy(false) }
   }
   return (
     <div className={`${card} mb-6`}>
@@ -264,7 +343,7 @@ function Composer({ me, groupId, onPosted }: { me: User; groupId: number; onPost
       <textarea aria-label="Share something" value={draft} onChange={(e) => setDraft(e.target.value)} rows={note ? 6 : 3}
         placeholder={note ? 'Write your note…' : `What's on your mind, ${me.name.split(' ')[0]}?`}
         className="w-full resize-none rounded-2xl border border-slate-300 p-4 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
-      {imageUrl && <img src={imageUrl} alt="Attached" className="mt-3 max-h-64 rounded-2xl object-cover" />}
+      {imageUrl && <img src={imageUrl} alt="Attached photo preview" loading="lazy" decoding="async" className="mt-3 aspect-[16/10] max-h-64 w-full rounded-2xl object-cover" />}
       {pollOn && (
         <div className="mt-3 space-y-2">
           {pollOptions.map((opt, i) => (
@@ -277,7 +356,7 @@ function Composer({ me, groupId, onPosted }: { me: User; groupId: number; onPost
       )}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/gif,image/webp" className="hidden"
-          onChange={async (e) => { const f = e.target.files?.[0]; if (f) { try { setImageUrl(await upload(f)) } catch (err) { alert(err instanceof Error ? err.message : 'Upload failed') } } }} />
+          onChange={async (e) => { const f = e.target.files?.[0]; if (f) { try { setImageUrl(await upload(f)) } catch (err) { toast(err instanceof Error ? err.message : 'Upload failed', 'error') } } }} />
         <button onClick={() => fileRef.current?.click()} className={chip}>📷 Photo</button>
         <button onClick={() => setNote(!note)} className={`${chip} ${note ? 'bg-amber-500 text-white' : ''}`}>📝 Note</button>
         <button onClick={() => setPollOn(!pollOn)} className={`${chip} ${pollOn ? 'bg-amber-500 text-white' : ''}`}>📊 Poll</button>
@@ -318,7 +397,7 @@ function PostList({ me, posts, reload, goProfile }: { me: User; posts: Post[]; r
     setComments(await api<Comment[]>(`/api/posts/${postId}/comments`))
     await reload()
   }
-  if (posts.length === 0) return <p className="rounded-3xl border border-dashed border-slate-300 p-10 text-center dark:border-slate-700">Nothing here yet.</p>
+  if (posts.length === 0) return <EmptyState title="Nothing here yet." hint="Posts will appear here once there is something to show." />
 
   const roots = comments.filter((c) => !c.parentId)
   const repliesOf = (id: number) => comments.filter((c) => c.parentId === id)
@@ -331,7 +410,7 @@ function PostList({ me, posts, reload, goProfile }: { me: User; posts: Post[]; r
         return (
         <article key={p.id} className={card}>
           <div className="flex items-center gap-3">
-            <button onClick={() => goProfile(p.authorId)}><Avatar user={{ name: p.author, avatarUrl: p.authorAvatar }} /></button>
+            <button aria-label={`View ${p.author}'s profile`} onClick={() => goProfile(p.authorId)}><Avatar user={{ name: p.author, avatarUrl: p.authorAvatar }} /></button>
             <div className="min-w-0">
               <button onClick={() => goProfile(p.authorId)} className="font-bold text-slate-900 dark:text-white">{p.author}</button>
               <span className="ml-1.5 text-xs text-slate-400">@{p.authorUsername}</span>
@@ -350,8 +429,8 @@ function PostList({ me, posts, reload, goProfile }: { me: User; posts: Post[]; r
             ? <EditPost post={p} done={async () => { setEditFor(null); await reload() }} />
             : <>
               {p.title && <h2 className="mt-4 text-xl font-extrabold text-slate-900 dark:text-white">{p.title}</h2>}
-              {p.body && <p className="mt-3 whitespace-pre-wrap leading-relaxed"><RichText text={p.body} /></p>}
-              {p.imageUrl && <img src={p.imageUrl} alt="" className="mt-4 max-h-[28rem] w-full rounded-2xl object-cover" />}
+              {p.body && <p className="mt-3 whitespace-pre-wrap break-words leading-relaxed"><RichText text={p.body} /></p>}
+              {p.imageUrl && <img src={p.imageUrl} alt={p.title ? `Photo for ${p.title}` : `Photo shared by ${p.author}`} loading="lazy" decoding="async" className="mt-4 aspect-[16/10] max-h-[28rem] w-full rounded-2xl object-cover" />}
               {p.sharedPost && <SharedEmbed post={p.sharedPost} goProfile={goProfile} />}
               {p.poll && <PollView post={p} reload={reload} />}
             </>}
@@ -383,11 +462,11 @@ function PostList({ me, posts, reload, goProfile }: { me: User; posts: Post[]; r
 
           {shareFor === p.id && (
             <div className="mt-3 flex gap-2">
-              <input value={shareDraft} onChange={(e) => setShareDraft(e.target.value)} placeholder="Say something about this (optional)…"
-                className="flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
+              <input aria-label="Share comment" value={shareDraft} onChange={(e) => setShareDraft(e.target.value)} placeholder="Say something about this (optional)…"
+                className="min-w-0 flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
               <button onClick={async () => {
                 try { await api(`/api/posts/${p.id}/share`, { method: 'POST', body: JSON.stringify({ body: shareDraft }) }); setShareFor(null); await reload() }
-                catch (e) { alert(e instanceof Error ? e.message : 'Could not share') }
+                catch (e) { toast(e instanceof Error ? e.message : 'Could not share', 'error') }
               }} className="rounded-full bg-amber-500 px-4 py-2 text-sm font-bold text-white">Share now</button>
             </div>
           )}
@@ -416,10 +495,10 @@ function PostList({ me, posts, reload, goProfile }: { me: User; posts: Post[]; r
                   <button onClick={() => setReplyTo(null)} className="ml-2 font-semibold text-red-500">cancel</button></p>
               )}
               <div className="flex gap-2">
-                <input value={commentDraft} onChange={(e) => setCommentDraft(e.target.value)}
+                <input aria-label={replyTo ? `Reply to ${replyTo.author}` : 'Write a comment'} value={commentDraft} onChange={(e) => setCommentDraft(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && sendComment(p.id)}
                   placeholder={replyTo ? `Reply to ${replyTo.author}…` : 'Write a comment… (@username to mention)'}
-                  className="flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
+                  className="min-w-0 flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
                 <button onClick={() => sendComment(p.id)} className="rounded-full bg-slate-900 px-4 py-2 text-sm font-bold text-white dark:bg-white dark:text-slate-900">Send</button>
               </div>
             </div>
@@ -435,15 +514,15 @@ function SharedEmbed({ post, goProfile }: { post: Post; goProfile: (id: number) 
   return (
     <div className="mt-4 rounded-2xl border border-slate-200 p-4 dark:border-slate-800">
       <div className="flex items-center gap-2.5">
-        <button onClick={() => goProfile(post.authorId)}><Avatar user={{ name: post.author, avatarUrl: post.authorAvatar }} size="h-8 w-8" /></button>
+        <button aria-label={`View ${post.author}'s profile`} onClick={() => goProfile(post.authorId)}><Avatar user={{ name: post.author, avatarUrl: post.authorAvatar }} size="h-8 w-8" /></button>
         <span className="text-sm">
           <button onClick={() => goProfile(post.authorId)} className="font-bold text-slate-900 dark:text-white">{post.author}</button>
           <span className="ml-1.5 text-xs text-slate-400">@{post.authorUsername} · {post.createdAt} UTC</span>
         </span>
       </div>
       {post.title && <h3 className="mt-2.5 font-extrabold text-slate-900 dark:text-white">{post.title}</h3>}
-      {post.body && <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed"><RichText text={post.body} /></p>}
-      {post.imageUrl && <img src={post.imageUrl} alt="" className="mt-3 max-h-80 w-full rounded-xl object-cover" />}
+      {post.body && <p className="mt-1.5 whitespace-pre-wrap break-words text-sm leading-relaxed"><RichText text={post.body} /></p>}
+      {post.imageUrl && <img src={post.imageUrl} alt={`Photo shared by ${post.author}`} loading="lazy" decoding="async" className="mt-3 aspect-[16/10] max-h-80 w-full rounded-xl object-cover" />}
     </div>
   )
 }
@@ -481,7 +560,7 @@ function EditPost({ post, done }: { post: Post; done: () => Promise<void> }) {
         </select>
         <button onClick={async () => {
           try { await api(`/api/posts/${post.id}`, { method: 'PATCH', body: JSON.stringify({ body, title, audience }) }); await done() }
-          catch (e) { alert(e instanceof Error ? e.message : 'Could not save') }
+          catch (e) { toast(e instanceof Error ? e.message : 'Could not save', 'error') }
         }} className={btn}>Save changes</button>
         <button onClick={done} className={chip}>Cancel</button>
       </div>
@@ -502,7 +581,7 @@ function GroupsView({ groups, refresh, open }: { groups: Group[]; refresh: () =>
         <button disabled={!name.trim()} onClick={async () => { await api('/api/groups', { method: 'POST', body: JSON.stringify({ name, description }) }); setName(''); setDescription(''); await refresh() }} className={`${btn} mt-3`}>Create group</button>
       </div>
       <div className="space-y-4">
-        {groups.length === 0 && <p className="rounded-3xl border border-dashed border-slate-300 p-10 text-center dark:border-slate-700">No groups yet. Start the first one.</p>}
+        {groups.length === 0 && <EmptyState title="No groups yet." hint="Start the first one above." />}
         {groups.map((g) => (
           <article key={g.id} className={card}>
             <button onClick={() => open(g)} className="text-lg font-extrabold text-slate-900 dark:text-white">{g.name}</button>
@@ -549,7 +628,7 @@ function ProfileView({ me, userId, setMe, openChat, refreshSide, goProfile, goFr
           <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white">{profile.name}{profile.isAdmin && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-950">admin</span>}</h1>
           <p className="text-sm text-slate-500">@{profile.username} · {profile.followers} follower{profile.followers === 1 ? '' : 's'} · {profile.following} following</p>
           {profile.status && <p className="text-sm font-semibold text-amber-600">{profile.status}</p>}
-          <p className="text-sm">{profile.bio}</p>
+          <p className="break-words text-sm">{profile.bio}</p>
           <p className="text-xs text-slate-500">{profile.location}{profile.online ? ' · online now' : ''}</p>
         </div>
       </div>
@@ -568,8 +647,8 @@ function ProfileView({ me, userId, setMe, openChat, refreshSide, goProfile, goFr
           <button onClick={async () => { await api(`/api/users/${profile.id}/follow`, { method: 'POST' }); await load(); await refreshSide() }}
             className={profile.isFollowing ? chip : btn}>{profile.isFollowing ? 'Following ✓' : 'Follow'}</button>
           <button onClick={() => openChat(profile)} className={chip}>Message</button>
-          <button onClick={async () => { await api(`/api/users/${profile.id}/poke`, { method: 'POST' }); alert(`You poked ${profile.name}`) }} className={chip}>👉 Poke</button>
-          {me.isAdmin && <button onClick={async () => { if (confirm(`Ban ${profile.name}?`)) { await api(`/api/admin/users/${profile.id}/ban`, { method: 'POST', body: JSON.stringify({ banned: true }) }); await refreshSide(); alert('User banned') } }} className="rounded-full bg-red-100 px-4 py-1.5 text-sm font-semibold text-red-600 dark:bg-red-950">Ban user</button>}
+          <button onClick={async () => { await api(`/api/users/${profile.id}/poke`, { method: 'POST' }); toast(`You poked ${profile.name}`, 'success') }} className={chip}>👉 Poke</button>
+          {me.isAdmin && <button onClick={async () => { if (confirm(`Ban ${profile.name}?`)) { await api(`/api/admin/users/${profile.id}/ban`, { method: 'POST', body: JSON.stringify({ banned: true }) }); await refreshSide(); toast('User banned', 'success') } }} className="rounded-full bg-red-100 px-4 py-1.5 text-sm font-semibold text-red-600 dark:bg-red-950">Ban user</button>}
         </>}
       </div>
       {editing && isMe && (
@@ -579,7 +658,7 @@ function ProfileView({ me, userId, setMe, openChat, refreshSide, goProfile, goFr
           <input aria-label="Status" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })} placeholder="Status / mood" className={input} />
           <input aria-label="Bio" value={form.bio} onChange={(e) => setForm({ ...form, bio: e.target.value })} placeholder="Bio" className={input} />
           <input aria-label="Location" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} placeholder="Location" className={input} />
-          <button onClick={async () => { try { const u = await api<User>('/api/me', { method: 'PATCH', body: JSON.stringify(form) }); setMe(u); setEditing(false); await load(); await refreshSide() } catch (e) { alert(e instanceof Error ? e.message : 'Could not save') } }} className={btn}>Save profile</button>
+          <button onClick={async () => { try { const u = await api<User>('/api/me', { method: 'PATCH', body: JSON.stringify(form) }); setMe(u); setEditing(false); await load(); await refreshSide() } catch (e) { toast(e instanceof Error ? e.message : 'Could not save', 'error') } }} className={btn}>Save profile</button>
         </div>
       )}
       {freelancer && (
@@ -592,7 +671,7 @@ function ProfileView({ me, userId, setMe, openChat, refreshSide, goProfile, goFr
           </span>
         </button>
       )}
-      {isMe && <SessionsCard />}
+      {isMe && <Suspense fallback={<ViewSkeleton label="Loading signed-in devices…" />}><SessionsCard /></Suspense>}
       <div className="mt-6 border-t border-slate-200 pt-4 dark:border-slate-800">
         <h2 className="font-extrabold text-slate-900 dark:text-white">Wall</h2>
         <div className="mt-3 space-y-2">
@@ -605,7 +684,7 @@ function ProfileView({ me, userId, setMe, openChat, refreshSide, goProfile, goFr
           ))}
         </div>
         <div className="mt-3 flex gap-2">
-          <input value={wallDraft} onChange={(e) => setWallDraft(e.target.value)} placeholder={`Write on ${isMe ? 'your' : profile.name + "'s"} wall…`} className="flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
+          <input aria-label={`Write on ${isMe ? 'your' : profile.name + "'s"} wall`} value={wallDraft} onChange={(e) => setWallDraft(e.target.value)} placeholder={`Write on ${isMe ? 'your' : profile.name + "'s"} wall…`} className="min-w-0 flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
           <button onClick={async () => { if (!wallDraft.trim()) return; await api(`/api/users/${profile.id}/wall`, { method: 'POST', body: JSON.stringify({ body: wallDraft }) }); setWallDraft(''); await load() }} className="rounded-full bg-slate-900 px-4 py-2 text-sm font-bold text-white dark:bg-white dark:text-slate-900">Sign wall</button>
         </div>
       </div>
@@ -626,7 +705,7 @@ function SearchView({ q, goProfile }: { q: string; posts: Post[]; goProfile: (id
           <ul className="mt-3 space-y-3">
             {users.map((u) => (
               <li key={u.id} className="flex items-center gap-3">
-                <button onClick={() => goProfile(u.id)}><Avatar user={u} size="h-9 w-9" /></button>
+                <button aria-label={`View ${u.name}'s profile`} onClick={() => goProfile(u.id)}><Avatar user={u} size="h-9 w-9" /></button>
                 <span className="min-w-0">
                   <button onClick={() => goProfile(u.id)} className="block truncate font-semibold text-slate-900 dark:text-white">{u.name}</button>
                   <span className="block truncate text-xs text-slate-500">@{u.username}{u.status ? ` · ${u.status}` : ''}</span>
@@ -653,7 +732,7 @@ function Shoutbox({ shouts, refresh, goProfile }: { shouts: Shout[]; refresh: ()
         ))}
       </div>
       <div className="mt-3 flex gap-2">
-        <input value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={async (e) => { if (e.key === 'Enter' && draft.trim()) { await api('/api/shouts', { method: 'POST', body: JSON.stringify({ body: draft }) }); setDraft(''); await refresh() } }} placeholder="Shout something…" className="flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
+        <input value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={async (e) => { if (e.key === 'Enter' && draft.trim()) { await api('/api/shouts', { method: 'POST', body: JSON.stringify({ body: draft }) }); setDraft(''); await refresh() } }} aria-label="Shout something" placeholder="Shout something…" className="min-w-0 flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
         <button onClick={async () => { if (!draft.trim()) return; await api('/api/shouts', { method: 'POST', body: JSON.stringify({ body: draft }) }); setDraft(''); await refresh() }} className="rounded-full bg-amber-500 px-4 py-2 text-sm font-bold text-white">Shout</button>
       </div>
     </section>
@@ -674,11 +753,11 @@ function ChatPanel({ me, person, messages, reload }: { me: User; person: User; m
       <div className="mt-4 max-h-72 space-y-2 overflow-y-auto">
         {messages.length === 0 && <p className="text-sm text-slate-500">No messages yet. Say hello.</p>}
         {messages.map((m) => (
-          <p key={m.id} className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-sm ${m.fromId === me.id ? 'ml-auto bg-amber-500 text-white' : 'bg-slate-100 dark:bg-slate-800'}`}>{m.body}</p>
+          <p key={m.id} className={`max-w-[85%] break-words rounded-2xl px-3.5 py-2 text-sm ${m.fromId === me.id ? 'ml-auto bg-amber-500 text-white' : 'bg-slate-100 dark:bg-slate-800'}`}>{m.body}</p>
         ))}
       </div>
       <div className="mt-4 flex gap-2">
-        <input value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} placeholder="Message…" className="flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
+        <input value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} aria-label={`Message ${person.name}`} placeholder="Message…" className="min-w-0 flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
         <button onClick={send} className="rounded-full bg-amber-500 px-4 py-2 text-sm font-bold text-white">Send</button>
       </div>
       <button onClick={reload} className="mt-3 text-xs font-semibold text-slate-500">Refresh messages</button>
@@ -724,10 +803,10 @@ function StoryTray({ me, goProfile }: { me: User; goProfile: (id: number) => voi
       {adding && (
         <div className="mt-4 space-y-2">
           <input aria-label="Story text" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={280} placeholder="Story text…" className={input} />
-          {imageUrl && <img src={imageUrl} alt="Story" className="max-h-48 rounded-2xl object-cover" />}
+          {imageUrl && <img src={imageUrl} alt="Story photo preview" loading="lazy" decoding="async" className="aspect-[16/10] max-h-48 w-full rounded-2xl object-cover" />}
           <div className="flex flex-wrap gap-2">
             <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/gif,image/webp" className="hidden"
-              onChange={async (e) => { const f = e.target.files?.[0]; if (f) { try { setImageUrl(await upload(f)) } catch (err) { alert(err instanceof Error ? err.message : 'Upload failed') } } }} />
+              onChange={async (e) => { const f = e.target.files?.[0]; if (f) { try { setImageUrl(await upload(f)) } catch (err) { toast(err instanceof Error ? err.message : 'Upload failed', 'error') } } }} />
             <button onClick={() => fileRef.current?.click()} className={chip}>📷 Photo</button>
             <button disabled={!draft.trim() && !imageUrl} onClick={async () => {
               await api('/api/stories', { method: 'POST', body: JSON.stringify({ body: draft, imageUrl }) })
@@ -737,7 +816,7 @@ function StoryTray({ me, goProfile }: { me: User; goProfile: (id: number) => voi
         </div>
       )}
       {viewing && (
-        <div className="fixed inset-0 z-20 grid place-items-center bg-black/70 px-5" onClick={() => setViewing(null)}>
+        <div role="dialog" aria-modal="true" aria-label={`Story by ${viewing.author}`} className="fixed inset-0 z-40 grid place-items-center overflow-y-auto bg-black/70 px-5 py-6" onClick={() => setViewing(null)}>
           <div className="w-full max-w-sm rounded-3xl bg-slate-900 p-5 text-white" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-3">
               <Avatar user={{ name: viewing.author, avatarUrl: viewing.authorAvatar }} size="h-10 w-10" />
@@ -745,10 +824,10 @@ function StoryTray({ me, goProfile }: { me: User; goProfile: (id: number) => voi
                 <button onClick={() => { setViewing(null); goProfile(viewing.authorId) }} className="block truncate font-bold">{viewing.author}</button>
                 <span className="block text-xs text-slate-400">@{viewing.username} · {viewing.createdAt} UTC{viewing.authorId === me.id ? ` · ${viewing.views} views` : ''}</span>
               </span>
-              <button aria-label="Close story" onClick={() => setViewing(null)} className="text-xl">✕</button>
+              <button aria-label="Close story" onClick={() => setViewing(null)} className="touch-target rounded-full text-xl">✕</button>
             </div>
-            {viewing.imageUrl && <img src={viewing.imageUrl} alt="" className="mt-4 max-h-[60vh] w-full rounded-2xl object-cover" />}
-            {viewing.body && <p className="mt-4 whitespace-pre-wrap text-lg font-semibold"><RichText text={viewing.body} /></p>}
+            {viewing.imageUrl && <img src={viewing.imageUrl} alt={`Story photo by ${viewing.author}`} decoding="async" className="mt-4 aspect-[4/5] max-h-[60vh] w-full rounded-2xl object-cover" />}
+            {viewing.body && <p className="mt-4 whitespace-pre-wrap break-words text-lg font-semibold"><RichText text={viewing.body} /></p>}
             {viewing.authorId === me.id && (
               <button onClick={async () => { await api(`/api/stories/${viewing.id}`, { method: 'DELETE' }); setViewing(null); await load() }}
                 className="mt-4 text-sm font-semibold text-red-400">Delete story</button>
@@ -769,7 +848,7 @@ function MemoriesCard({ me, reload, goProfile }: { me: User; reload: () => Promi
     <div className="mb-6 rounded-3xl border border-amber-200 bg-amber-50 p-5 dark:border-amber-900 dark:bg-amber-950/40">
       <div className="flex items-center justify-between">
         <h2 className="font-extrabold text-slate-900 dark:text-white">🕰️ {data.fallback ? 'From your archive' : 'On this day'}</h2>
-        <button aria-label="Dismiss memories" onClick={() => setDismissed(true)} className="text-slate-500">✕</button>
+        <button aria-label="Dismiss memories" onClick={() => setDismissed(true)} className="touch-target rounded-full text-slate-500">✕</button>
       </div>
       <p className="mb-4 mt-1 text-sm text-slate-500">{data.fallback ? 'Posts from over a month ago.' : 'Your posts from this day in past years.'}</p>
       <PostList me={me} posts={data.memories} reload={reload} goProfile={goProfile} />
@@ -795,11 +874,11 @@ function EventsView({ me }: { me: User }) {
         </div>
         <button disabled={!form.title.trim() || !form.startsAt} onClick={async () => {
           try { await api('/api/events', { method: 'POST', body: JSON.stringify(form) }); setForm({ title: '', description: '', location: '', startsAt: '' }); await load() }
-          catch (e) { alert(e instanceof Error ? e.message : 'Could not create event') }
+          catch (e) { toast(e instanceof Error ? e.message : 'Could not create event', 'error') }
         }} className={`${btn} mt-3`}>Create event</button>
       </div>
       <div className="space-y-4">
-        {events.length === 0 && <p className="rounded-3xl border border-dashed border-slate-300 p-10 text-center dark:border-slate-700">No upcoming events. Create the first one.</p>}
+        {events.length === 0 && <EmptyState title="No upcoming events." hint="Create the first one above." />}
         {events.map((e) => (
           <article key={e.id} className={card}>
             <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">{e.title}</h2>
@@ -847,15 +926,15 @@ function MarketplaceView({ me, openChat, goProfile }: { me: User; openChat: (u: 
             {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
           <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/gif,image/webp" className="hidden"
-            onChange={async (e) => { const f = e.target.files?.[0]; if (f) { try { setForm({ ...form, imageUrl: await upload(f) }) } catch (err) { alert(err instanceof Error ? err.message : 'Upload failed') } } }} />
+            onChange={async (e) => { const f = e.target.files?.[0]; if (f) { try { setForm({ ...form, imageUrl: await upload(f) }) } catch (err) { toast(err instanceof Error ? err.message : 'Upload failed', 'error') } } }} />
           <button onClick={() => fileRef.current?.click()} className={chip}>📷 Photo</button>
         </div>
-        {form.imageUrl && <img src={form.imageUrl} alt="Listing" className="mt-3 max-h-48 rounded-2xl object-cover" />}
+        {form.imageUrl && <img src={form.imageUrl} alt="Listing photo preview" loading="lazy" decoding="async" className="mt-3 aspect-[16/10] max-h-48 w-full rounded-2xl object-cover" />}
         <button disabled={!form.title.trim() || form.priceNaira === ''} onClick={async () => {
           try {
             await api('/api/listings', { method: 'POST', body: JSON.stringify({ ...form, priceNaira: Number(form.priceNaira) }) })
-            setForm({ title: '', description: '', priceNaira: '', category: 'general', imageUrl: '' }); await load()
-          } catch (e) { alert(e instanceof Error ? e.message : 'Could not create listing') }
+            setForm({ title: '', description: '', priceNaira: '', category: 'general', imageUrl: '' }); toast('Listing published', 'success'); await load()
+          } catch (e) { toast(e instanceof Error ? e.message : 'Could not create listing', 'error') }
         }} className={`${btn} mt-3`}>Publish listing</button>
       </div>
       <div className="mb-4 flex flex-wrap gap-2">
@@ -866,10 +945,10 @@ function MarketplaceView({ me, openChat, goProfile }: { me: User; openChat: (u: 
         </select>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
-        {listings.length === 0 && <p className="rounded-3xl border border-dashed border-slate-300 p-10 text-center dark:border-slate-700 sm:col-span-2">No listings match. Be the first to sell.</p>}
+        {listings.length === 0 && <div className="sm:col-span-2"><EmptyState title="No listings match." hint="Try another search, or be the first to sell." /></div>}
         {listings.map((l) => (
           <article key={l.id} className={card}>
-            {l.imageUrl && <img src={l.imageUrl} alt="" className={`mb-3 h-44 w-full rounded-2xl object-cover ${l.sold ? 'opacity-50 grayscale' : ''}`} />}
+            {l.imageUrl && <img src={l.imageUrl} alt={`Photo of ${l.title}`} loading="lazy" decoding="async" width={640} height={352} className={`mb-3 h-44 w-full rounded-2xl object-cover ${l.sold ? 'opacity-50 grayscale' : ''}`} />}
             <p className="text-xl font-extrabold text-slate-900 dark:text-white">₦{l.priceNaira.toLocaleString()}{l.sold && <span className="ml-2 rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold text-red-600 dark:bg-red-950">SOLD</span>}</p>
             <h2 className="mt-1 font-bold text-slate-900 dark:text-white">{l.title}</h2>
             {l.description && <p className="mt-1 text-sm">{l.description}</p>}

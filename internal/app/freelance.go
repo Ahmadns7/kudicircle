@@ -1736,10 +1736,13 @@ func (s *Server) contractDeliver(w http.ResponseWriter, r *http.Request, user *U
 	}
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<20)
-	if err := r.ParseMultipartForm(16 << 20); err != nil {
+	// Small in-memory threshold: file parts spill to temp files instead of
+	// RAM (the 16MB MaxBytesReader above still caps the total body).
+	if err := r.ParseMultipartForm(2 << 20); err != nil {
 		fail(w, 400, "delivery files must total 15MB or less")
 		return
 	}
+	defer r.MultipartForm.RemoveAll()
 	note := strings.TrimSpace(r.FormValue("note"))
 	link := strings.TrimSpace(r.FormValue("linkUrl"))
 	if len(note) > 3000 || !validHTTPLink(link) {
@@ -1882,6 +1885,8 @@ func (s *Server) contractFile(w http.ResponseWriter, r *http.Request, user *User
 		return
 	}
 	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	w.Header().Set("Cache-Control", "private, no-store")
 	http.ServeFile(w, r, filepath.Join(s.dataDir, "private_uploads", storedName))
 }

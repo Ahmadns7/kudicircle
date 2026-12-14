@@ -1,5 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { BadgesLine, ContestsTab, ContractMarketTools, FavoriteButton, MarketMoreTab, OffersTab, SendOfferButton, ServiceExtrasView } from './Market'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
+import { Skeleton, ViewSkeleton, toast } from './ui'
+
+// All Market UI is a separate chunk, loaded when Freelance first opens
+// (a static import of any Market export would defeat the split).
+const ContestsTab = lazy(() => import('./Market').then((m) => ({ default: m.ContestsTab })))
+const OffersTab = lazy(() => import('./Market').then((m) => ({ default: m.OffersTab })))
+const MarketMoreTab = lazy(() => import('./Market').then((m) => ({ default: m.MarketMoreTab })))
+const ServiceExtrasView = lazy(() => import('./Market').then((m) => ({ default: m.ServiceExtrasView })))
+const ContractMarketTools = lazy(() => import('./Market').then((m) => ({ default: m.ContractMarketTools })))
+const BadgesLine = lazy(() => import('./Market').then((m) => ({ default: m.BadgesLine })))
+const FavoriteButton = lazy(() => import('./Market').then((m) => ({ default: m.FavoriteButton })))
+const SendOfferButton = lazy(() => import('./Market').then((m) => ({ default: m.SendOfferButton })))
 
 // Freelancing + test-mode wallet for KudiCircle. Original UI.
 // All money is integer kobo from the API; displayed as ₦ with 2 decimals.
@@ -8,8 +19,8 @@ export type Me = { id: number; name: string; username: string; avatarUrl: string
 
 const card = 'rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900'
 const input = 'w-full rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800'
-const btn = 'rounded-full bg-amber-500 px-5 py-2 text-sm font-bold text-white transition enabled:hover:bg-amber-600 disabled:opacity-40'
-const chip = 'rounded-full bg-slate-100 px-4 py-1.5 text-sm font-semibold dark:bg-slate-800'
+const btn = 'inline-flex min-h-11 items-center justify-center rounded-full bg-amber-500 px-5 py-2 text-sm font-bold text-white transition enabled:hover:bg-amber-600 disabled:opacity-40'
+const chip = 'inline-flex min-h-11 items-center justify-center rounded-full bg-slate-100 px-4 py-1.5 text-sm font-semibold dark:bg-slate-800'
 
 async function api<T>(path: string, init?: RequestInit, idem?: string): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
@@ -89,7 +100,7 @@ type Contract = {
   reviews?: Review[]
 }
 
-const err = (e: unknown) => alert(e instanceof Error ? e.message : 'Something went wrong')
+const err = (e: unknown) => toast(e instanceof Error ? e.message : 'Something went wrong', 'error')
 
 // --- Wallet ---
 
@@ -273,7 +284,7 @@ function AdminMoney() {
             ))}
           </div>
           <button className={`${btn} mt-3`} onClick={async () => {
-            try { await api('/api/admin/fees', { method: 'PUT', body: JSON.stringify(feeForm) }); await load(); alert('Fees updated') } catch (e) { err(e) }
+            try { await api('/api/admin/fees', { method: 'PUT', body: JSON.stringify(feeForm) }); await load(); toast('Fees updated', 'success') } catch (e) { err(e) }
           }}>Save fees</button>
         </div>
       )}
@@ -330,16 +341,16 @@ export function FreelanceView({ me, goProfile, openChat }: {
       <TestModeBanner />
       <div className="mb-5 flex flex-wrap gap-2">
         {([['freelancers', 'Freelancers'], ['services', 'Services'], ['jobs', 'Jobs'], ['contests', '🏆 Contests'], ['offers', 'Offers'], ['contracts', 'My contracts'], ['more', 'Alerts & analytics'], ['mine', 'My freelance profile']] as const).map(([key, label]) => (
-          <button key={key} onClick={() => setTab(key)} className={tab === key ? btn : chip}>{label}</button>
+          <button key={key} onClick={() => setTab(key)} aria-pressed={tab === key} className={tab === key ? btn : chip}>{label}</button>
         ))}
       </div>
       {tab === 'freelancers' && <FreelancersTab goProfile={goProfile} me={me} />}
       {tab === 'services' && <ServicesTab me={me} goProfile={goProfile} />}
       {tab === 'jobs' && <JobsTab me={me} goProfile={goProfile} openChat={openChat} />}
-      {tab === 'contests' && <ContestsTab me={me} />}
-      {tab === 'offers' && <OffersTab me={me} />}
+      {tab === 'contests' && <Suspense fallback={<ViewSkeleton label="Loading contests…" />}><ContestsTab me={me} /></Suspense>}
+      {tab === 'offers' && <Suspense fallback={<ViewSkeleton label="Loading offers…" />}><OffersTab me={me} /></Suspense>}
       {tab === 'contracts' && <ContractsTab me={me} openChat={openChat} />}
-      {tab === 'more' && <MarketMoreTab me={me} />}
+      {tab === 'more' && <Suspense fallback={<ViewSkeleton label="Loading alerts and analytics…" />}><MarketMoreTab me={me} /></Suspense>}
       {tab === 'mine' && <MyFreelanceTab me={me} />}
     </div>
   )
@@ -350,7 +361,7 @@ function FreelancerCard({ f, goProfile, me }: { f: Freelancer; goProfile: (id: n
     <article className={card}>
       <div className="flex items-center gap-3">
         {f.avatarUrl
-          ? <img src={f.avatarUrl} alt="" className="h-12 w-12 rounded-full object-cover" />
+          ? <img loading="lazy" decoding="async" src={f.avatarUrl} alt="" width={48} height={48} className="h-12 w-12 rounded-full object-cover" />
           : <span className="grid h-12 w-12 place-items-center rounded-full bg-amber-100 font-extrabold text-amber-700 dark:bg-amber-950">{f.name.charAt(0).toUpperCase()}</span>}
         <div className="min-w-0 flex-1">
           <button onClick={() => goProfile(f.userId)} className="block truncate font-extrabold text-slate-900 dark:text-white">
@@ -359,10 +370,10 @@ function FreelancerCard({ f, goProfile, me }: { f: Freelancer; goProfile: (id: n
           <p className="truncate text-sm text-slate-500">{f.headline}</p>
           <p className="text-xs text-slate-500">@{f.username} · {f.availability}{f.online ? ' · online' : ''} · {f.completedCount} completed</p>
           <Stars avg={f.ratingAvg} count={f.ratingCount} />
-          <BadgesLine userId={f.userId} />
+          <Suspense fallback={null}><BadgesLine userId={f.userId} /></Suspense>
         </div>
       </div>
-      {f.about && <p className="mt-3 text-sm">{f.about}</p>}
+      {f.about && <p className="mt-3 break-words text-sm">{f.about}</p>}
       {f.skills.length > 0 && (
         <p className="mt-3 flex flex-wrap gap-1.5">
           {f.skills.map((sk) => <span key={sk} className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold dark:bg-slate-800">{sk}</span>)}
@@ -372,7 +383,7 @@ function FreelancerCard({ f, goProfile, me }: { f: Freelancer; goProfile: (id: n
         <div className="mt-3 grid grid-cols-3 gap-2">
           {f.portfolio.slice(0, 6).map((p, i) => (
             <div key={i} className="min-w-0">
-              {p.imageUrl && <img src={p.imageUrl} alt="" className="h-20 w-full rounded-2xl object-cover" />}
+              {p.imageUrl && <img loading="lazy" decoding="async" src={p.imageUrl} alt={p.title ? `Portfolio: ${p.title}` : 'Portfolio image'} width={320} height={160} className="h-20 w-full rounded-2xl object-cover" />}
               <p className="mt-1 truncate text-xs font-semibold">{p.linkUrl
                 ? <a href={p.linkUrl} target="_blank" rel="noreferrer" className="text-amber-600 underline">{p.title}</a>
                 : p.title}</p>
@@ -382,8 +393,10 @@ function FreelancerCard({ f, goProfile, me }: { f: Freelancer; goProfile: (id: n
       )}
       {me && me.id !== f.userId && (
         <div className="mt-3 flex flex-wrap gap-2">
-          <FavoriteButton freelancerId={f.userId} />
-          <SendOfferButton freelancerId={f.userId} freelancerName={f.name} />
+          <Suspense fallback={<Skeleton className="h-11 w-28 rounded-full" />}>
+            <FavoriteButton freelancerId={f.userId} />
+            <SendOfferButton freelancerId={f.userId} freelancerName={f.name} />
+          </Suspense>
         </div>
       )}
       {f.reviews && f.reviews.length > 0 && (
@@ -452,7 +465,7 @@ function ServicesTab({ me, goProfile }: { me: Me; goProfile: (id: number) => voi
         {services.length === 0 && <p className="rounded-3xl border border-dashed border-slate-300 p-10 text-center dark:border-slate-700 sm:col-span-2">No services yet.</p>}
         {services.map((sv) => (
           <article key={sv.id} className={card}>
-            {sv.images[0] && <img src={sv.images[0]} alt="" className="mb-3 h-40 w-full rounded-2xl object-cover" />}
+            {sv.images[0] && <img loading="lazy" decoding="async" src={sv.images[0]} alt={`Photo for ${sv.title}`} width={640} height={320} className="mb-3 h-40 w-full rounded-2xl object-cover" />}
             <p className="text-xl font-extrabold text-slate-900 dark:text-white">{naira(sv.priceKobo)}
               {sv.featured && <span className="ml-2 rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-white">Featured</span>}</p>
             <h3 className="mt-1 font-bold text-slate-900 dark:text-white">{sv.title}</h3>
@@ -467,12 +480,12 @@ function ServicesTab({ me, goProfile }: { me: Me; goProfile: (id: number) => voi
                   setBusy(sv.id)
                   try {
                     await api(`/api/services/${sv.id}/hire`, { method: 'POST', body: '{}' }, idem())
-                    alert('Hired! Funds are in escrow. See My contracts.')
+                    toast('Hired! Funds are in escrow. See My contracts.', 'success')
                   } catch (e) { err(e) } finally { setBusy(0) }
                 }}>Hire</button>
               )}
             </div>
-            <ServiceExtrasView serviceId={sv.id} isOwner={sv.freelancerId === me.id} canHire={sv.freelancerId !== me.id} basePrice={sv.priceKobo} />
+            <Suspense fallback={null}><ServiceExtrasView serviceId={sv.id} isOwner={sv.freelancerId === me.id} canHire={sv.freelancerId !== me.id} basePrice={sv.priceKobo} /></Suspense>
           </article>
         ))}
       </div>
@@ -667,7 +680,7 @@ function InviteForm({ jobId }: { jobId: number }) {
         <button className={btn} disabled={!freelancerId} onClick={async () => {
           try {
             await api(`/api/jobs/${jobId}/invite`, { method: 'POST', body: JSON.stringify({ freelancerId: Number(freelancerId), message }) })
-            alert('Invite sent!'); setFreelancerId(''); setMessage('')
+            toast('Invite sent!', 'success'); setFreelancerId(''); setMessage('')
           } catch (e) { err(e) }
         }}>Invite</button>
       </div>
@@ -745,7 +758,7 @@ function ContractDetail({ me, contract: c, refresh, openChat }: {
           <div className="mt-2 flex flex-wrap gap-2">
             {d.files.map((f) => (
               <a key={f.id} href={f.url} target="_blank" rel="noreferrer">
-                <img src={f.url} alt="Delivery file" className="h-24 w-24 rounded-2xl object-cover" />
+                <img loading="lazy" decoding="async" src={f.url} alt="Delivery file" width={96} height={96} className="h-24 w-24 rounded-2xl object-cover" />
               </a>
             ))}
           </div>
@@ -855,7 +868,7 @@ function ContractDetail({ me, contract: c, refresh, openChat }: {
           </button>
         </div>
       )}
-      <ContractMarketTools me={me} contract={c} refresh={refresh} />
+      <Suspense fallback={null}><ContractMarketTools me={me} contract={c} refresh={refresh} /></Suspense>
       {c.reviews?.map((r) => (
         <p key={r.id} className="mt-2 text-sm">
           <span className="font-semibold text-amber-600">{'★'.repeat(r.stars)}</span> {r.body}
@@ -915,7 +928,7 @@ function MyFreelanceTab({ me }: { me: Me }) {
             <input aria-label="Portfolio link" value={p.linkUrl} placeholder="https://…"
               onChange={(e) => setPortfolio(portfolio.map((x, j) => j === i ? { ...x, linkUrl: e.target.value } : x))}
               className="min-w-36 flex-1 rounded-2xl border border-slate-300 px-4 py-2 outline-none dark:border-slate-700 dark:bg-slate-800" />
-            {p.imageUrl && <img src={p.imageUrl} alt="" className="h-10 w-10 rounded-xl object-cover" />}
+            {p.imageUrl && <img loading="lazy" decoding="async" src={p.imageUrl} alt="" width={40} height={40} className="h-10 w-10 rounded-xl object-cover" />}
             <button className={chip} onClick={() => setPortfolio(portfolio.filter((_, j) => j !== i))}>Remove</button>
           </div>
         ))}
@@ -946,7 +959,7 @@ function MyFreelanceTab({ me }: { me: Me }) {
                 method: 'PUT',
                 body: JSON.stringify({ ...form, skills: form.skills.split(',').map((s) => s.trim()).filter(Boolean), portfolio }),
               })
-              await load(); alert('Freelancer profile saved')
+              await load(); toast('Freelancer profile saved', 'success')
             } catch (e) { err(e) }
           }}>Save profile</button>
           {profile && <button className="text-sm font-semibold text-red-500" onClick={async () => {
@@ -977,7 +990,7 @@ function MyFreelanceTab({ me }: { me: Me }) {
           </select>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          {svc.images.map((img) => <img key={img} src={img} alt="Service" className="h-16 w-16 rounded-2xl object-cover" />)}
+          {svc.images.map((img) => <img loading="lazy" decoding="async" key={img} src={img} alt="Service photo" width={64} height={64} className="h-16 w-16 rounded-2xl object-cover" />)}
           <label className={`${chip} cursor-pointer`}>📷 Images (max 3)
             <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" className="hidden"
               onChange={async (e) => {

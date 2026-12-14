@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Me } from './Freelance'
+import { toast } from './ui'
 
 // Marketplace upgrades UI: milestones, packages, hourly diary, contests,
 // invites/shortlists, saved-search alerts, skill tests/badges/levels,
@@ -7,8 +8,8 @@ import type { Me } from './Freelance'
 
 const card = 'rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900'
 const input = 'w-full rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800'
-const btn = 'rounded-full bg-amber-500 px-5 py-2 text-sm font-bold text-white transition enabled:hover:bg-amber-600 disabled:opacity-40'
-const chip = 'rounded-full bg-slate-100 px-4 py-1.5 text-sm font-semibold dark:bg-slate-800'
+const btn = 'inline-flex min-h-11 items-center justify-center rounded-full bg-amber-500 px-5 py-2 text-sm font-bold text-white transition enabled:hover:bg-amber-600 disabled:opacity-40'
+const chip = 'inline-flex min-h-11 items-center justify-center rounded-full bg-slate-100 px-4 py-1.5 text-sm font-semibold dark:bg-slate-800'
 const small = 'w-36 rounded-2xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800'
 
 async function api<T>(path: string, init?: RequestInit, idemKey?: string): Promise<T> {
@@ -22,7 +23,7 @@ async function api<T>(path: string, init?: RequestInit, idemKey?: string): Promi
 const idem = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`)
 export const nairaFmt = (kobo: number) =>
   '₦' + (kobo / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-const err = (e: unknown) => alert(e instanceof Error ? e.message : 'Something went wrong')
+const err = (e: unknown) => toast(e instanceof Error ? e.message : 'Something went wrong', 'error')
 const post = (path: string, body: unknown, money = false) =>
   api(path, { method: 'POST', body: JSON.stringify(body) }, money ? idem() : undefined)
 
@@ -93,7 +94,7 @@ export function ServiceExtrasView({ serviceId, isOwner, canHire, basePrice }: {
           if (!confirm(`Hire for ${nairaFmt(total)}? Funds move to escrow (test mode).`)) return
           try {
             await post(`/api/services/${serviceId}/hire`, { packageId: pkgId, addonIds }, true)
-            alert('Hired! Funds are in escrow. See My contracts.')
+            toast('Hired! Funds are in escrow. See My contracts.', 'success')
           } catch (e) { err(e) }
         }}>Hire package · {nairaFmt(total)}</button>
       )}
@@ -220,7 +221,7 @@ export function ContractMarketTools({ me, contract, refresh }: {
       {isClient && (contract.status === 'completed' || contract.status === 'resolved') && (
         <button className={btn} onClick={() => act(async () => {
           await post(`/api/contracts/${contract.id}/rehire`, {})
-          alert('Rehire offer sent — see Offers tab.')
+          toast('Rehire offer sent — see Offers tab.', 'success')
         })}>🔁 Rehire freelancer</button>
       )}
     </div>
@@ -292,7 +293,7 @@ export function ContestsTab({ me }: { me: Me }) {
               <div key={e.id} className="rounded-2xl border border-slate-200 p-4 dark:border-slate-800">
                 <p className="text-sm"><b>{e.freelancer}</b> · <span className="capitalize">{e.status.replaceAll('_', ' ')}</span></p>
                 <p className="mt-1 text-sm">{e.message}</p>
-                {e.imageUrl && <img src={e.imageUrl} alt="" className="mt-2 h-40 rounded-2xl object-cover" />}
+                {e.imageUrl && <img loading="lazy" decoding="async" src={e.imageUrl} alt={`Contest entry by ${e.freelancer}`} width={640} height={320} className="mt-2 aspect-[2/1] h-40 w-full rounded-2xl object-cover" />}
                 {e.linkUrl && <a href={e.linkUrl} target="_blank" rel="noreferrer" className="text-sm text-amber-600 underline">{e.linkUrl}</a>}
                 {open.clientId === me.id && open.status === 'open' && (
                   <button className={`${btn} mt-2`} onClick={async () => {
@@ -396,7 +397,7 @@ export function SendOfferButton({ freelancerId, freelancerName }: { freelancerId
               deliveryDays: form.deliveryDays, kind: form.kind, hourlyRate: form.hourlyRate,
               weeklyLimitMinutes: form.weeklyHours * 60,
             })
-            alert('Offer sent!'); setOpen(false)
+            toast('Offer sent!', 'success'); setOpen(false)
           } catch (e) { err(e) }
         }}>Send offer</button>
         <button className={chip} onClick={() => setOpen(false)}>Cancel</button>
@@ -567,7 +568,7 @@ export function MarketMoreTab({ me }: { me: Me }) {
                 onClick={async () => {
                   try {
                     const r = await post(`/api/skill-tests/${encodeURIComponent(t.skill)}/submit`, { answers: answers[t.skill] }) as { score: number; passed: boolean }
-                    alert(r.passed ? `Passed with ${r.score}% — badge earned!` : `Scored ${r.score}% — 80% needed. Try again.`)
+                    toast(r.passed ? `Passed with ${r.score}% — badge earned!` : `Scored ${r.score}% — 80% needed. Try again.`, r.passed ? 'success' : 'info')
                     await load()
                   } catch (e) { err(e) }
                 }}>Submit test</button>

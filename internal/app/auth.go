@@ -230,6 +230,18 @@ func (s *Server) rateLimitAuth(key string, limit int, window time.Duration) bool
 		s.authHits = map[string][]time.Time{}
 	}
 	now := time.Now()
+	// Bound memory: keys are per-IP/per-identifier, so a flood of distinct
+	// keys could otherwise grow the map forever. Only entries idle longer
+	// than the longest window in use (1h) are dropped, so no active limit
+	// is ever reset by the sweep.
+	if len(s.authHits) > 8192 {
+		cutoff := now.Add(-time.Hour)
+		for k, v := range s.authHits {
+			if len(v) == 0 || v[len(v)-1].Before(cutoff) {
+				delete(s.authHits, k)
+			}
+		}
+	}
 	hits := s.authHits[key][:0]
 	for _, t := range s.authHits[key] {
 		if now.Sub(t) < window {
