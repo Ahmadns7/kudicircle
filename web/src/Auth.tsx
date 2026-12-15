@@ -33,13 +33,14 @@ function passwordScore(pw: string): { score: number; text: string } {
   return { score, text: ['Too weak', 'Weak', 'Okay', 'Good', 'Strong', 'Excellent'][score] }
 }
 
-function Captcha({ value, onChange, reloadKey }: { value: string; onChange: (v: string) => void; reloadKey: number }) {
+function Captcha({ value, onChange, onToken, reloadKey }: {
+  value: string; onChange: (v: string) => void; onToken: (t: string) => void; reloadKey: number
+}) {
   const [image, setImage] = useState('')
-  const [token, setToken] = useState('')
   const load = useCallback(async () => {
     try {
       const c = await authApi<{ token: string; image: string }>('/api/auth/captcha')
-      setToken(c.token)
+      onToken(c.token)
       setImage(c.image)
       onChange('')
     } catch { /* keep previous challenge */ }
@@ -57,14 +58,10 @@ function Captcha({ value, onChange, reloadKey }: { value: string; onChange: (v: 
         <button type="button" onClick={load} aria-label="New security question"
           className="min-h-11 shrink-0 rounded-full border border-slate-300 px-3 py-2 text-sm font-semibold dark:border-slate-600"><span aria-hidden="true">↻</span> New</button>
       </div>
-      <input id="captcha-answer" data-captcha-token={token} inputMode="numeric" autoComplete="off"
+      <input id="captcha-answer" inputMode="numeric" autoComplete="off"
         value={value} onChange={(e) => onChange(e.target.value)} placeholder="Your answer" className={`${input} mt-2`} />
     </div>
   )
-}
-
-function captchaTokenFromDom(): string {
-  return document.getElementById('captcha-answer')?.dataset.captchaToken ?? ''
 }
 
 function PasswordField({ id, labelText, value, onChange, autoComplete, hint }: {
@@ -124,6 +121,7 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
   const [confirm, setConfirm] = useState('')
   const [remember, setRemember] = useState(true)
   const [captcha, setCaptcha] = useState('')
+  const [captchaToken, setCaptchaToken] = useState('')
   const [captchaReload, setCaptchaReload] = useState(0)
   const [needCaptcha, setNeedCaptcha] = useState(false)
   const [need2fa, setNeed2fa] = useState(false)
@@ -161,7 +159,7 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
   }, [username, mode])
 
   const botFields = () => ({
-    captchaToken: captchaTokenFromDom(),
+    captchaToken,
     captchaAnswer: captcha.trim(),
     website: honeypot,
     formStartedAt: formStartedAt.current,
@@ -189,7 +187,7 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
           method: 'POST',
           body: JSON.stringify({
             identifier: identifier.trim(), password, rememberMe: remember,
-            captchaToken: captchaTokenFromDom(), captchaAnswer: captcha.trim(), website: honeypot, twoFactorCode: twoFactorCode.trim(),
+            captchaToken, captchaAnswer: captcha.trim(), website: honeypot, twoFactorCode: twoFactorCode.trim(),
           }),
         })
         onAuthed(user)
@@ -248,7 +246,8 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
         <form onSubmit={submit} className="mt-6 space-y-3" noValidate={false}>
           {/* honeypot: hidden from humans, bots fill it */}
           <input aria-hidden="true" tabIndex={-1} autoComplete="off" value={honeypot}
-            onChange={(e) => setHoneypot(e.target.value)} name="website"
+            onChange={(e) => setHoneypot(e.target.value)} name="kc_field_9f3"
+            data-lpignore="true" data-1p-ignore="true" data-form-type="other"
             className="absolute -left-[9999px] h-0 w-0 opacity-0" />
           {mode === 'signup' && (
             <>
@@ -297,7 +296,7 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
               {confirm && confirm !== password && <p className="text-left text-xs font-semibold text-red-500">Passwords do not match</p>}
             </>
           )}
-          {showCaptcha && <Captcha value={captcha} onChange={setCaptcha} reloadKey={captchaReload} />}
+          {showCaptcha && <Captcha value={captcha} onChange={setCaptcha} onToken={setCaptchaToken} reloadKey={captchaReload} />}
           {mode === 'login' && need2fa && (
             <div>
               <label className={label} htmlFor="two-factor-code">Authenticator code</label>

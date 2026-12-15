@@ -195,11 +195,15 @@ func passwordProblem(pw, email, username string) string {
 
 func (s *Server) clientIP(r *http.Request) string {
 	if s.trustProxy {
-		if ip := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); ip != "" {
-			return ip
-		}
+		// Take the LAST X-Forwarded-For entry: the trusted proxy (Caddy /
+		// cloudflared) appends the real peer IP, while earlier entries and
+		// CF-Connecting-IP can be spoofed by the client through Caddy and
+		// would let attackers evade per-IP rate limits and lockouts.
 		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			return strings.TrimSpace(strings.SplitN(xff, ",", 2)[0])
+			parts := strings.Split(xff, ",")
+			if ip := strings.TrimSpace(parts[len(parts)-1]); ip != "" {
+				return ip
+			}
 		}
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
