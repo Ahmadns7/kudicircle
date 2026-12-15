@@ -2,6 +2,7 @@ import {
   useCallback, useEffect, useRef, useState,
   type ReactNode,
 } from 'react'
+import { createPortal } from 'react-dom'
 import {
   EmptyState, UNAUTHORIZED_EVENT, ViewSkeleton,
   act, api, btn, btnGhost, card, chip, input, toast,
@@ -321,7 +322,7 @@ function ProfileAvatar({ profile, size = 'h-24 w-24 sm:h-28 sm:w-28' }: {
   )
 }
 
-function CompletionMeter({ profile, onEdit }: { profile: ProfileData; onEdit?: () => void }) {
+function CompletionMeter({ profile, onEdit }: { profile: ProfileData; onEdit?: (field?: string) => void }) {
   const { percent, missing } = profile.completion
   return (
     <section className={card} aria-label="Profile completion">
@@ -334,7 +335,7 @@ function CompletionMeter({ profile, onEdit }: { profile: ProfileData; onEdit?: (
             Complete profiles get more trust, friends and clients.
           </p>
         </div>
-        {onEdit && <button type="button" className={btn} onClick={onEdit}>Complete profile</button>}
+        {onEdit && <button type="button" className={btn} onClick={() => onEdit()}>Complete profile</button>}
       </div>
       <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"
         role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}
@@ -345,8 +346,17 @@ function CompletionMeter({ profile, onEdit }: { profile: ProfileData; onEdit?: (
       {missing.length > 0 && (
         <ul className="mt-3 flex flex-wrap gap-2" aria-label="Still missing">
           {missing.map((m) => (
-            <li key={m} className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700 dark:bg-amber-950 dark:text-amber-300">
-              {missingLabel(m)}
+            <li key={m}>
+              {onEdit ? (
+                <button type="button" onClick={() => onEdit(m)}
+                  className="min-h-11 rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700 transition hover:bg-amber-100 active:scale-[0.98] dark:bg-amber-950 dark:text-amber-300 dark:hover:bg-amber-900">
+                  {missingLabel(m)}
+                </button>
+              ) : (
+                <span className="inline-block rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700 dark:bg-amber-950 dark:text-amber-300">
+                  {missingLabel(m)}
+                </span>
+              )}
             </li>
           ))}
         </ul>
@@ -429,9 +439,11 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 
 export type ImageKind = 'avatar' | 'cover'
 
-function EditProfileSheet({ profile, imageBusy, onClose, onSaved, onImageChange, onImageRemove }: {
+function EditProfileSheet({ profile, imageBusy, focusField, onClose, onSaved, onImageChange, onImageRemove }: {
   profile: ProfileData
   imageBusy: string
+  /** Completion-hint key to scroll to + focus when the sheet opens. */
+  focusField?: string
   onClose: () => void
   /** next = fresh profile from the server, or null to refetch. */
   onSaved: (next: ProfileData | null, form: EditForm) => Promise<void>
@@ -443,6 +455,7 @@ function EditProfileSheet({ profile, imageBusy, onClose, onSaved, onImageChange,
   const [error, setError] = useState('')
   const avatarRef = useRef<HTMLInputElement>(null)
   const coverRef = useRef<HTMLInputElement>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
   const set = (patch: Partial<EditForm>) => setForm((f) => ({ ...f, ...patch }))
 
   useEffect(() => {
@@ -455,6 +468,24 @@ function EditProfileSheet({ profile, imageBusy, onClose, onSaved, onImageChange,
       document.documentElement.style.overflow = prevOverflow
     }
   }, [onClose])
+
+  // Hint chips open the sheet on the relevant field: scroll it into
+  // view inside the sheet and focus it (buttons for avatar/cover).
+  useEffect(() => {
+    if (!focusField) return
+    const aliases: Record<string, string> = {
+      avatarUrl: 'avatar', coverUrl: 'cover', emailVerified: 'name',
+    }
+    const key = aliases[focusField] ?? focusField
+    const timer = window.setTimeout(() => {
+      const el = dialogRef.current?.querySelector<HTMLElement>(
+        `[data-profile-field="${key}"]`)
+      if (!el) return
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      el.focus({ preventScroll: true })
+    }, 80)
+    return () => window.clearTimeout(timer)
+  }, [focusField])
 
   async function save() {
     const name = form.name.trim()
@@ -513,10 +544,15 @@ function EditProfileSheet({ profile, imageBusy, onClose, onSaved, onImageChange,
       }} />
   )
 
-  return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-slate-950/50 sm:items-center sm:p-6"
+  // Portal to <body>: ancestors with a transform (the .view-in page
+  // entrance animation) become the containing block for fixed
+  // descendants, which anchored this sheet to the bottom of the whole
+  // page instead of the viewport — tapping Complete profile mid-page
+  // looked like nothing happened.
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 sm:items-center sm:p-6"
       onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label="Edit profile"
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Edit profile"
         className="sheet-in max-h-[92dvh] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-t-3xl bg-white pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-6 dark:bg-slate-900"
         onClick={(e) => e.stopPropagation()}>
         <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-slate-200 bg-white/95 px-5 py-3 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95">
@@ -544,7 +580,7 @@ function EditProfileSheet({ profile, imageBusy, onClose, onSaved, onImageChange,
                 ? <img src={profile.coverUrl} alt="Your cover photo" className="h-full w-full object-cover" />
                 : <div aria-hidden="true" className="h-full w-full bg-gradient-to-br from-amber-400 via-orange-500 to-amber-600" />}
               <div className="absolute bottom-2 right-2 flex gap-2">
-                <button type="button" className={chip} disabled={!!imageBusy}
+                <button type="button" className={chip} disabled={!!imageBusy} data-profile-field="cover"
                   onClick={() => coverRef.current?.click()}>
                   {imageBusy === 'cover' ? 'Uploading…' : '🖼️ Change cover'}
                 </button>
@@ -559,7 +595,7 @@ function EditProfileSheet({ profile, imageBusy, onClose, onSaved, onImageChange,
             <div className="relative z-10 -mt-10 flex flex-wrap items-end gap-3 px-2">
               <ProfileAvatar profile={profile} size="h-20 w-20" />
               <div className="flex flex-wrap gap-2 pb-1">
-                <button type="button" className={chip} disabled={!!imageBusy}
+                <button type="button" className={chip} disabled={!!imageBusy} data-profile-field="avatar"
                   onClick={() => avatarRef.current?.click()}>
                   {imageBusy === 'avatar' ? 'Uploading…' : '📷 Change photo'}
                 </button>
@@ -579,29 +615,29 @@ function EditProfileSheet({ profile, imageBusy, onClose, onSaved, onImageChange,
 
           <section aria-label="Basic details" className="grid gap-4 sm:grid-cols-2">
             <Field label="Name">
-              <input aria-label="Name" value={form.name} maxLength={80}
+              <input aria-label="Name" data-profile-field="name" value={form.name} maxLength={80}
                 onChange={(e) => set({ name: e.target.value })} className={`${input} mt-1`} />
             </Field>
             <Field label="Username" hint={`Your profile link: /@${form.username.trim().toLowerCase().replace(/^@/, '') || 'username'}`}>
-              <input aria-label="Username" value={form.username} maxLength={30}
+              <input aria-label="Username" data-profile-field="username" value={form.username} maxLength={30}
                 autoCapitalize="none" autoCorrect="off" spellCheck={false}
                 onChange={(e) => set({ username: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '') })}
                 className={`${input} mt-1`} />
             </Field>
             <Field label="Headline / tagline">
-              <input aria-label="Headline" value={form.headline} maxLength={120}
+              <input aria-label="Headline" data-profile-field="headline" value={form.headline} maxLength={120}
                 placeholder="e.g. Web designer helping startups launch"
                 onChange={(e) => set({ headline: e.target.value })} className={`${input} mt-1`} />
             </Field>
             <Field label="Status / mood">
-              <input aria-label="Status" value={form.status} maxLength={80}
+              <input aria-label="Status" data-profile-field="status" value={form.status} maxLength={80}
                 placeholder="e.g. Open to new projects"
                 onChange={(e) => set({ status: e.target.value })} className={`${input} mt-1`} />
             </Field>
           </section>
 
           <Field label="Bio">
-            <textarea aria-label="Bio" value={form.bio} rows={4} maxLength={500}
+            <textarea aria-label="Bio" data-profile-field="bio" value={form.bio} rows={4} maxLength={500}
               placeholder="Tell people who you are and what you do…"
               onChange={(e) => set({ bio: e.target.value })}
               className="mt-1 w-full resize-none rounded-2xl border border-slate-300 p-4 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
@@ -609,38 +645,38 @@ function EditProfileSheet({ profile, imageBusy, onClose, onSaved, onImageChange,
 
           <section aria-label="More details" className="grid gap-4 sm:grid-cols-2">
             <Field label="Location">
-              <input aria-label="Location" value={form.location} maxLength={80}
+              <input aria-label="Location" data-profile-field="location" value={form.location} maxLength={80}
                 placeholder="e.g. Kano, Nigeria"
                 onChange={(e) => set({ location: e.target.value })} className={`${input} mt-1`} />
             </Field>
             <Field label="Website">
-              <input aria-label="Website" value={form.website} inputMode="url"
+              <input aria-label="Website" data-profile-field="website" value={form.website} inputMode="url"
                 autoCapitalize="none" autoCorrect="off" spellCheck={false}
                 placeholder="https://example.com"
                 onChange={(e) => set({ website: e.target.value })} className={`${input} mt-1`} />
             </Field>
             <Field label="Pronouns">
-              <input aria-label="Pronouns" value={form.pronouns} maxLength={40}
+              <input aria-label="Pronouns" data-profile-field="pronouns" value={form.pronouns} maxLength={40}
                 placeholder="e.g. he/him"
                 onChange={(e) => set({ pronouns: e.target.value })} className={`${input} mt-1`} />
             </Field>
             <Field label="Work">
-              <input aria-label="Work" value={form.work} maxLength={120}
+              <input aria-label="Work" data-profile-field="work" value={form.work} maxLength={120}
                 placeholder="e.g. Founder at MercuReal Tech Solutions"
                 onChange={(e) => set({ work: e.target.value })} className={`${input} mt-1`} />
             </Field>
             <Field label="Education">
-              <input aria-label="Education" value={form.education} maxLength={120}
+              <input aria-label="Education" data-profile-field="education" value={form.education} maxLength={120}
                 placeholder="e.g. BSc Computer Science"
                 onChange={(e) => set({ education: e.target.value })} className={`${input} mt-1`} />
             </Field>
             <Field label="Skills" hint="Separate with commas">
-              <input aria-label="Skills" value={form.skills}
+              <input aria-label="Skills" data-profile-field="skills" value={form.skills}
                 placeholder="React, TypeScript, UI design"
                 onChange={(e) => set({ skills: e.target.value })} className={`${input} mt-1`} />
             </Field>
             <Field label="Languages" hint="Separate with commas">
-              <input aria-label="Languages" value={form.languages}
+              <input aria-label="Languages" data-profile-field="languages" value={form.languages}
                 placeholder="English, Hausa"
                 onChange={(e) => set({ languages: e.target.value })} className={`${input} mt-1`} />
             </Field>
@@ -651,7 +687,7 @@ function EditProfileSheet({ profile, imageBusy, onClose, onSaved, onImageChange,
             <div className="mt-3 grid gap-4 sm:grid-cols-2">
               {SOCIAL_PLATFORMS.map((s) => (
                 <Field key={s.key} label={s.label}>
-                  <input aria-label={s.label} value={form.socialLinks[s.key]}
+                  <input aria-label={s.label} data-profile-field={s.key === 'x' ? 'socialLinks' : undefined} value={form.socialLinks[s.key]}
                     autoCapitalize="none" autoCorrect="off" spellCheck={false}
                     placeholder={s.placeholder}
                     onChange={(e) => set({
@@ -690,7 +726,8 @@ function EditProfileSheet({ profile, imageBusy, onClose, onSaved, onImageChange,
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
@@ -723,6 +760,7 @@ export function ProfilePage({ me, userId, username, postsContent, manageContent,
   const [loadError, setLoadError] = useState('')
   const [tab, setTab] = useState<ProfileTab>('posts')
   const [editing, setEditing] = useState(false)
+  const [editFocus, setEditFocus] = useState<string | undefined>(undefined)
   const [actionBusy, setActionBusy] = useState('')
   const [imageBusy, setImageBusy] = useState('')
   const [wall, setWall] = useState<WallComment[]>([])
@@ -734,6 +772,15 @@ export function ProfilePage({ me, userId, username, postsContent, manageContent,
   const [lightbox, setLightbox] = useState<ProfileMedia | null>(null)
   const avatarRef = useRef<HTMLInputElement>(null)
   const coverRef = useRef<HTMLInputElement>(null)
+
+  const openEditor = useCallback((field?: string) => {
+    try {
+      setEditFocus(field)
+      setEditing(true)
+    } catch {
+      toast('Could not open the profile editor — please refresh and try again', 'error')
+    }
+  }, [])
 
   // The same person can be addressed by id or by username (and the
   // username can change after an edit). Remember every key that maps
@@ -1067,7 +1114,7 @@ export function ProfilePage({ me, userId, username, postsContent, manageContent,
 
           <div className="mt-4 flex flex-wrap items-center gap-2">
             {isMe ? (
-              <button type="button" className={btn} onClick={() => setEditing(true)}>Edit profile</button>
+              <button type="button" className={btn} onClick={() => openEditor()}>Edit profile</button>
             ) : (
               <>
                 <button type="button" disabled={!!actionBusy}
@@ -1147,7 +1194,7 @@ export function ProfilePage({ me, userId, username, postsContent, manageContent,
       </section>
 
       {isMe && profile.completion.percent < 100 && (
-        <CompletionMeter profile={profile} onEdit={() => setEditing(true)} />
+        <CompletionMeter profile={profile} onEdit={openEditor} />
       )}
 
       {profile.restricted && !isMe ? (
@@ -1207,7 +1254,7 @@ export function ProfilePage({ me, userId, username, postsContent, manageContent,
                       </dl>
                     )}
                   {isMe && (
-                    <button type="button" className={`${chip} mt-4`} onClick={() => setEditing(true)}>
+                    <button type="button" className={`${chip} mt-4`} onClick={() => openEditor()}>
                       ✏️ Edit details
                     </button>
                   )}
@@ -1477,15 +1524,16 @@ export function ProfilePage({ me, userId, username, postsContent, manageContent,
         <EditProfileSheet
           profile={profile}
           imageBusy={imageBusy}
-          onClose={() => setEditing(false)}
+          focusField={editFocus}
+          onClose={() => { setEditing(false); setEditFocus(undefined) }}
           onSaved={handleSaved}
           onImageChange={handleImageChange}
           onImageRemove={handleImageRemove}
         />
       )}
 
-      {lightbox && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/80 p-4"
+      {lightbox && createPortal(
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4"
           onClick={() => setLightbox(null)}>
           <figure role="dialog" aria-modal="true" aria-label="Photo"
             className="sheet-in w-full max-w-lg overflow-hidden rounded-3xl bg-white shadow-xl dark:bg-slate-900"
@@ -1505,7 +1553,8 @@ export function ProfilePage({ me, userId, username, postsContent, manageContent,
                 className="touch-target shrink-0 rounded-full text-slate-500 dark:text-slate-400">✕</button>
             </figcaption>
           </figure>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   )

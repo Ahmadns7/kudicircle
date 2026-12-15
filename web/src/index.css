@@ -181,7 +181,10 @@ input, textarea, select {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
 }
-.view-in { animation: view-in 0.25s ease-out both; }
+/* fill backwards, NOT both: a retained final transform would make
+   this section the containing block for fixed descendants (modals,
+   sheets), anchoring them to the page instead of the viewport. */
+.view-in { animation: view-in 0.25s ease-out backwards; }
 
 @keyframes sheet-in {
   from { opacity: 0; transform: translateY(16px); }
