@@ -357,12 +357,12 @@ function AppInner() {
     <div className="min-h-dvh overflow-x-clip bg-slate-50 text-slate-700 dark:bg-slate-950 dark:text-slate-300">
       <a href="#main-content" className="skip-link">Skip to content</a>
       <header className="sticky top-0 z-10 border-b border-slate-200 bg-white/90 backdrop-blur dark:border-slate-800 dark:bg-slate-950/90">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-5 py-3">
-          <button onClick={() => go({ kind: 'home' })} className="flex items-center gap-2 text-lg font-extrabold text-slate-900 dark:text-white">
-            <span aria-hidden="true" className="grid h-9 w-9 place-items-center rounded-full bg-gradient-to-br from-amber-400 to-orange-600 text-white">◉</span>
+        <div className="relative mx-auto flex max-w-6xl flex-wrap items-center gap-x-2 gap-y-2 pb-2 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-5 md:gap-3 md:pb-3 md:pt-[max(0.75rem,env(safe-area-inset-top))]">
+          <button onClick={() => go({ kind: 'home' })} className="order-1 flex min-h-11 shrink-0 items-center gap-2 text-base font-extrabold text-slate-900 sm:text-lg md:order-1 dark:text-white">
+            <span aria-hidden="true" className="grid h-8 w-8 place-items-center rounded-full bg-gradient-to-br from-amber-400 to-orange-600 text-white sm:h-9 sm:w-9">◉</span>
             KudiCircle
           </button>
-          <nav aria-label="Primary" className="hidden gap-1 text-sm font-semibold md:flex">
+          <nav aria-label="Primary" className="hidden gap-1 text-sm font-semibold md:order-2 md:flex">
             {([
               ['Feed', { kind: 'home' }], ['Groups', { kind: 'groups' }], ['Saved', { kind: 'saved' }],
               ['Events', { kind: 'events' }], ['Marketplace', { kind: 'marketplace' }],
@@ -379,20 +379,36 @@ function AppInner() {
               )
             })}
           </nav>
-          <form role="search" className="flex min-w-0 flex-1 gap-2 md:ml-auto md:flex-none" onSubmit={(e) => { e.preventDefault(); if (searchQ.trim()) go({ kind: 'search', q: searchQ.trim() }) }}>
-            <input aria-label="Search" value={searchQ} onChange={(e) => setSearchQ(e.target.value)} placeholder={t('nav.searchPlaceholder')} className="min-h-11 w-full min-w-0 rounded-full border border-slate-300 px-4 py-1.5 text-sm outline-none focus:border-amber-500 md:w-44 dark:border-slate-700 dark:bg-slate-800" />
+          {/* Mobile: search gets its own full-width row (order-5, beside the
+              language toggle) instead of being squeezed beside the logo.
+              Desktop keeps the original single-row layout. */}
+          <form role="search" className="order-5 flex min-w-0 flex-1 basis-40 items-center gap-2 md:order-3 md:ml-auto md:flex-none md:basis-auto" onSubmit={(e) => { e.preventDefault(); if (searchQ.trim()) { setShowNotifs(false); (document.activeElement as HTMLElement | null)?.blur(); go({ kind: 'search', q: searchQ.trim() }) } }}>
+            <div className="relative min-w-0 flex-1 md:flex-none">
+              <span aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm">🔍</span>
+              <input type="search" inputMode="search" enterKeyHint="search" autoComplete="off" aria-label={t('nav.search')} value={searchQ} onChange={(e) => setSearchQ(e.target.value)} placeholder={t('nav.searchPlaceholder')} className="min-h-11 w-full min-w-0 rounded-full border border-slate-300 py-1.5 pl-10 pr-11 text-base outline-none focus:border-amber-500 md:w-44 md:text-sm dark:border-slate-700 dark:bg-slate-800 [&::-webkit-search-cancel-button]:hidden" />
+              {searchQ && (
+                <button type="button" aria-label={t('nav.clearSearch')} onClick={() => setSearchQ('')} className="touch-target absolute right-0 top-1/2 -translate-y-1/2 rounded-full text-slate-500 dark:text-slate-400">✕</button>
+              )}
+            </div>
+            <button type="submit" className="min-h-11 shrink-0 rounded-full bg-amber-500 px-4 py-1.5 text-sm font-bold text-white active:bg-amber-700 md:hidden">{t('nav.search')}</button>
           </form>
-          <div className="relative" ref={notifsRef}>
+          <div className="order-2 ml-auto md:relative md:order-4 md:ml-0" ref={notifsRef}>
             <button aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'} aria-expanded={showNotifs} onClick={() => {
               const opening = !showNotifs
               setShowNotifs(opening)
               if (opening) void act(async () => { await api('/api/notifications/read', { method: 'POST' }); setUnread(0) }, 'Could not mark notifications as read')
-            }} className="touch-target relative rounded-full border border-slate-300 px-3 py-1.5 dark:border-slate-700">
-              <span aria-hidden="true">🔔</span>{unread > 0 && <span className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-red-500 text-[11px] font-bold text-white">{unread}</span>}
+            }} className="touch-target relative shrink-0 rounded-full border border-slate-300 px-3 py-1.5 dark:border-slate-700">
+              <span aria-hidden="true">🔔</span>{unread > 0 && <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-red-500 px-1 text-[11px] font-bold text-white">{unread > 99 ? '99+' : unread}</span>}
             </button>
             {showNotifs && (
-              <div className="absolute right-0 z-20 mt-2 max-h-96 w-[min(20rem,calc(100vw-2.5rem))] overflow-y-auto rounded-3xl border border-slate-200 bg-white p-4 shadow-xl dark:border-slate-800 dark:bg-slate-900">
-                <h2 className="font-extrabold text-slate-900 dark:text-white">{t('nav.notifications')}</h2>
+              /* Mobile: full-width sheet anchored to the header container
+                 (the bell wrapper is static below md), so it can never
+                 spill off-screen. Desktop: original bell dropdown. */
+              <div role="dialog" aria-label={t('nav.notifications')} className="absolute inset-x-3 top-full z-40 mt-2 max-h-[min(32rem,calc(100dvh-11rem))] overflow-y-auto overscroll-contain rounded-3xl border border-slate-200 bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl sm:inset-x-5 md:inset-x-auto md:right-0 md:max-h-96 md:w-80 md:pb-4 dark:border-slate-800 dark:bg-slate-900">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-extrabold text-slate-900 dark:text-white">{t('nav.notifications')}</h2>
+                  <button aria-label={t('nav.closeNotifications')} onClick={() => setShowNotifs(false)} className="touch-target -my-2 -mr-2 shrink-0 rounded-full text-slate-500 dark:text-slate-400">✕</button>
+                </div>
                 {notifs.length === 0 && (
                   <div className="mt-2">
                     <p className="text-sm text-slate-500">
@@ -405,24 +421,26 @@ function AppInner() {
                     </div>
                   </div>
                 )}
-                <ul className="mt-2 space-y-2 text-sm">
+                <ul className="mt-2 space-y-1 text-sm">
                   {notifs.map((n) => (
                     <li key={n.id} className={n.read ? 'text-slate-500' : 'font-semibold text-slate-900 dark:text-white'}>
-                      <button className="text-left" onClick={() => { setShowNotifs(false); go({ kind: 'profile', userId: n.actorId }) }}>{n.text}</button>
-                      <span className="block text-xs font-normal text-slate-400">{n.createdAt} UTC</span>
+                      <button className="block min-h-11 w-full break-words rounded-2xl px-3 py-2.5 text-left hover:bg-slate-100 active:bg-slate-200 dark:hover:bg-slate-800 dark:active:bg-slate-700" onClick={() => { setShowNotifs(false); go({ kind: 'profile', userId: n.actorId }) }}>
+                        {n.text}
+                        <span className="mt-0.5 block text-xs font-normal text-slate-400">{n.createdAt} UTC</span>
+                      </button>
                     </li>
                   ))}
                 </ul>
               </div>
             )}
           </div>
-          <LanguageToggle compact />
-          <span className="hidden items-center gap-2 text-sm font-semibold sm:flex"><Avatar user={me} size="h-8 w-8" />{me.name}{me.isAdmin && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-950">admin</span>}</span>
+          <div className="order-6 shrink-0 md:order-5"><LanguageToggle compact /></div>
+          <span className="order-7 hidden min-w-0 items-center gap-2 text-sm font-semibold md:order-6 md:flex"><Avatar user={me} size="h-8 w-8" /><span className="max-w-32 truncate">{me.name}</span>{me.isAdmin && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-950">admin</span>}</span>
           <button onClick={async () => {
             await act(() => api('/api/auth/logout', { method: 'POST' }), 'Could not sign out on the server')
             meRef.current = null
             setAuthMode(null); setMe(null)
-          }} className="min-h-11 rounded-full border border-slate-300 px-4 py-1.5 text-sm font-semibold dark:border-slate-700">{t('nav.signOut')}</button>
+          }} className="order-4 min-h-11 shrink-0 rounded-full border border-slate-300 px-3 py-1.5 text-sm font-semibold sm:px-4 md:order-7 dark:border-slate-700">{t('nav.signOut')}</button>
         </div>
       </header>
 
@@ -1032,18 +1050,20 @@ function SearchView({ q, goProfile }: { q: string; posts: Post[]; goProfile: (id
   useEffect(() => { api<{ users: User[] }>(`/api/search?q=${encodeURIComponent(q)}`).then((d) => setUsers(d.users)).catch(() => setUsers([])) }, [q])
   return (
     <div className="mb-6">
-      <h1 className="mb-4 text-2xl font-extrabold text-slate-900 dark:text-white">Results for “{q}”</h1>
+      <h1 className="mb-4 break-words text-2xl font-extrabold text-slate-900 dark:text-white">Results for “{q}”</h1>
       {users.length > 0 && (
         <div className={`${card} mb-4`}>
           <h2 className="font-extrabold text-slate-900 dark:text-white">People</h2>
-          <ul className="mt-3 space-y-3">
+          <ul className="mt-3 space-y-1">
             {users.map((u) => (
-              <li key={u.id} className="flex items-center gap-3">
-                <button aria-label={`View ${u.name}'s profile`} onClick={() => goProfile(u.id)}><Avatar user={u} size="h-9 w-9" /></button>
-                <span className="min-w-0">
-                  <button onClick={() => goProfile(u.id)} className="block truncate font-semibold text-slate-900 dark:text-white">{u.name}</button>
-                  <span className="block truncate text-xs text-slate-500">@{u.username}{u.status ? ` · ${u.status}` : ''}</span>
-                </span>
+              <li key={u.id}>
+                <button aria-label={`View ${u.name}'s profile`} onClick={() => goProfile(u.id)} className="flex min-h-11 w-full items-center gap-3 rounded-2xl px-2 py-1.5 text-left hover:bg-slate-100 active:bg-slate-200 dark:hover:bg-slate-800 dark:active:bg-slate-700">
+                  <Avatar user={u} size="h-9 w-9" />
+                  <span className="min-w-0">
+                    <span className="block truncate font-semibold text-slate-900 dark:text-white">{u.name}</span>
+                    <span className="block truncate text-xs text-slate-500">@{u.username}{u.status ? ` · ${u.status}` : ''}</span>
+                  </span>
+                </button>
               </li>
             ))}
           </ul>

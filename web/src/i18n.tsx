@@ -23,6 +23,8 @@ const en = {
   'nav.admin': 'Admin', 'nav.more': 'More', 'nav.market': 'Market',
   'nav.signOut': 'Sign out', 'nav.notifications': 'Notifications',
   'nav.searchPlaceholder': 'Search people & posts…',
+  'nav.search': 'Search', 'nav.clearSearch': 'Clear search',
+  'nav.closeNotifications': 'Close notifications',
   'nav.nothingYet': 'Nothing yet.',
   // language
   'lang.language': 'Language', 'lang.english': 'English', 'lang.hausa': 'Hausa',
@@ -123,6 +125,8 @@ const ha: Partial<Record<I18nKey, string>> = {
   'nav.admin': 'Mai gudanarwa', 'nav.more': 'Ƙari', 'nav.market': 'Kasuwa',
   'nav.signOut': 'Fita', 'nav.notifications': 'Sanarwa',
   'nav.searchPlaceholder': 'Nemi mutane da sakonni…',
+  'nav.search': 'Nema', 'nav.clearSearch': 'Goge nema',
+  'nav.closeNotifications': 'Rufe sanarwa',
   'nav.nothingYet': 'Babu komai tukuna.',
   'lang.language': 'Harshe', 'lang.english': 'Turanci', 'lang.hausa': 'Hausa',
   'lang.choose': 'Zaɓi harshenka',
