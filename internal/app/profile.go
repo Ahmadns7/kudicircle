@@ -22,8 +22,9 @@ package app
 //     links = website/socialLinks, skills = skills/languages,
 //     work = work/education, media = media[]/mediaCount,
 //     services = services[]/jobs[]/freelancer block/isFreelancer,
-//     wall = postsCount (the wall tab; wall comments themselves are
-//     served by the existing wall endpoints).
+//     wall = postsCount (the wall tab). Wall comments themselves are
+//     served by GET|POST /api/users/{id}/wall, which enforce the same
+//     gates via wallAccess below (reading and posting alike).
 //   - A block in either direction yields the minimal restricted profile.
 //   - Banned/deactivated accounts 404 for everyone except an admin (the
 //     owner cannot authenticate while banned/deactivated anyway).
@@ -263,6 +264,63 @@ func canSeeProfileSection(isMe bool, friendStatus, value string) bool {
 		return true
 	}
 	return value == "friends" && friendStatus == "accepted"
+}
+
+// wallAccess gates GET|POST /api/users/{id}/wall with the same semantics
+// buildRichProfile applies to the wall section, so the comments endpoint
+// cannot be used to bypass profile privacy. Posting requires the same
+// access as reading (an only_me wall accepts posts from the owner only).
+// Returns 0 when access is allowed, otherwise the HTTP status to fail
+// with: 404 when the owner does not exist or must not be revealed to
+// this viewer (banned/deactivated and viewer is neither owner nor
+// admin, matching the profile), 403 when the owner exists for this
+// viewer (the profile endpoint already shows them a restricted header)
+// but the wall itself is closed to them: a block in either direction,
+// non-public privacy_visibility without an accepted friendship, or a
+// wall section privacy the viewer does not satisfy. Admins get no
+// bypass beyond the banned/deactivated rule, exactly as in
+// buildRichProfile.
+func (s *Server) wallAccess(viewer *User, ownerID int64) int {
+	var banned int
+	var deactivatedAt, visibility, privacyJSON string
+	err := s.db.QueryRow(`SELECT is_banned,deactivated_at,privacy_visibility,profile_privacy_json
+		FROM users WHERE id=?`, ownerID).
+		Scan(&banned, &deactivatedAt, &visibility, &privacyJSON)
+	if err != nil {
+		return 404
+	}
+	if viewer.ID == ownerID {
+		return 0
+	}
+	if (banned == 1 || deactivatedAt != "") && !viewer.IsAdmin {
+		return 404
+	}
+	if s.eitherBlocked(viewer.ID, ownerID) {
+		return 403
+	}
+	friendStatus := s.friendStatus(viewer.ID, ownerID)
+	if visibility != "public" && friendStatus != "accepted" {
+		// 'friends' and 'private' visibility both gate to accepted friends.
+		return 403
+	}
+	if !canSeeProfileSection(false, friendStatus, parseProfilePrivacy(privacyJSON)["wall"]) {
+		return 403
+	}
+	return 0
+}
+
+// checkWallAccess writes the wallAccess failure (if any) and reports
+// whether the handler may proceed.
+func (s *Server) checkWallAccess(w http.ResponseWriter, viewer *User, ownerID int64) bool {
+	switch s.wallAccess(viewer, ownerID) {
+	case 0:
+		return true
+	case 404:
+		fail(w, 404, "user not found")
+	default:
+		fail(w, 403, "you cannot access this wall")
+	}
+	return false
 }
 
 // --- profile assembly ---

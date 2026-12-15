@@ -412,7 +412,7 @@ CREATE TABLE IF NOT EXISTS shouts(
 	if err := s.migrateGrowth(); err != nil {
 		return err
 	}
-	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage, s.migrateProfile} {
+	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage, s.migrateProfile, s.migrateStories} {
 		if err := m(); err != nil {
 			return err
 		}
@@ -535,6 +535,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerOnboardingRoutes(mux) // + /share/... OG preview pages
 	s.registerAdminOpsRoutes(mux)
 	s.registerProfileRoutes(mux)
+	s.registerStoryRoutes(mux)
 	mux.HandleFunc("GET /uploads/", s.serveUpload)
 	mux.Handle("/", s.static())
 	return s.securityHeaders(s.apiGuard(mux))
@@ -1153,6 +1154,9 @@ func (s *Server) poke(w http.ResponseWriter, r *http.Request, user *User) {
 
 func (s *Server) listWall(w http.ResponseWriter, r *http.Request, user *User) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if !s.checkWallAccess(w, user, id) {
+		return
+	}
 	rows, err := s.db.Query(`SELECT c.id,c.author_id,u.name,c.body,c.created_at FROM wall_comments c
 JOIN users u ON u.id=c.author_id WHERE c.profile_id=? AND c.moderation_hidden=0 ORDER BY c.id DESC LIMIT 100`, id)
 	if err != nil {
@@ -1172,6 +1176,9 @@ JOIN users u ON u.id=c.author_id WHERE c.profile_id=? AND c.moderation_hidden=0 
 
 func (s *Server) createWall(w http.ResponseWriter, r *http.Request, user *User) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if !s.checkWallAccess(w, user, id) {
+		return
+	}
 	var in struct{ Body string }
 	if err := readJSON(r, &in); err != nil || strings.TrimSpace(in.Body) == "" || len(in.Body) > 1000 {
 		fail(w, 400, "wall comment must be 1-1000 characters")
