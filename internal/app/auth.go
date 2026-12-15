@@ -754,10 +754,11 @@ func (s *Server) recordLoginAttempt(identifier, ip string, success bool) {
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Identifier string `json:"identifier"` // email or username
-		Email      string `json:"email"`      // legacy field
-		Password   string `json:"password"`
-		RememberMe *bool  `json:"rememberMe"`
+		Identifier    string `json:"identifier"` // email or username
+		Email         string `json:"email"`      // legacy field
+		Password      string `json:"password"`
+		RememberMe    *bool  `json:"rememberMe"`
+		TwoFactorCode string `json:"twoFactorCode"`
 		captchaFields
 	}
 	if err := readJSON(r, &in); err != nil {
@@ -815,7 +816,16 @@ WHERE lower(trim(u.email))=? OR lower(u.username)=? LIMIT 1`, identifier, identi
 		fail(w, 403, "this account is banned")
 		return
 	}
+	if s.accountDeactivated(u.ID) {
+		writeJSON(w, 403, map[string]any{"error": "this account is deactivated", "deactivated": true})
+		return
+	}
+	if s.totpEnabled(u.ID) && !s.verifySecondFactor(u.ID, in.TwoFactorCode) {
+		writeJSON(w, 401, map[string]any{"error": "enter the 6-digit code from your authenticator app (or a recovery code)", "twoFactorRequired": true})
+		return
+	}
 	s.recordLoginAttempt(identifier, ip, true)
+	s.recordSecurityEventReq(r, u.ID, "login", "Signed in")
 	_, _ = s.db.Exec(`DELETE FROM login_attempts WHERE identifier=? AND success=0`, identifier)
 	u.IsAdmin, u.Online, u.EmailVerified = admin == 1, true, verified == 1
 	_, _ = s.db.Exec(`UPDATE users SET last_seen=datetime('now') WHERE id=?`, u.ID)

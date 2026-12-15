@@ -6,7 +6,7 @@ export type AuthUser = {
   isAdmin: boolean; friendStatus?: string; followers: number; following: number; isFollowing: boolean
 }
 
-type ApiError = Error & { captchaRequired?: boolean }
+type ApiError = Error & { captchaRequired?: boolean; twoFactorRequired?: boolean }
 
 async function authApi<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...init })
@@ -14,6 +14,7 @@ async function authApi<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     const err = new Error((data as { error?: string }).error ?? 'Something went wrong') as ApiError
     err.captchaRequired = (data as { captchaRequired?: boolean }).captchaRequired
+    err.twoFactorRequired = (data as { twoFactorRequired?: boolean }).twoFactorRequired
     throw err
   }
   return data as T
@@ -125,6 +126,8 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
   const [captcha, setCaptcha] = useState('')
   const [captchaReload, setCaptchaReload] = useState(0)
   const [needCaptcha, setNeedCaptcha] = useState(false)
+  const [need2fa, setNeed2fa] = useState(false)
+  const [twoFactorCode, setTwoFactorCode] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
@@ -186,7 +189,7 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
           method: 'POST',
           body: JSON.stringify({
             identifier: identifier.trim(), password, rememberMe: remember,
-            captchaToken: captchaTokenFromDom(), captchaAnswer: captcha.trim(), website: honeypot,
+            captchaToken: captchaTokenFromDom(), captchaAnswer: captcha.trim(), website: honeypot, twoFactorCode: twoFactorCode.trim(),
           }),
         })
         onAuthed(user)
@@ -210,6 +213,7 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
     } catch (err) {
       const e2 = err as ApiError
       setError(e2.message || 'Something went wrong')
+      if (e2.twoFactorRequired) setNeed2fa(true)
       if (e2.captchaRequired) {
         setNeedCaptcha(true)
         setCaptchaReload((n) => n + 1)
@@ -294,6 +298,13 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
             </>
           )}
           {showCaptcha && <Captcha value={captcha} onChange={setCaptcha} reloadKey={captchaReload} />}
+          {mode === 'login' && need2fa && (
+            <div>
+              <label className={label} htmlFor="two-factor-code">Authenticator code</label>
+              <input id="two-factor-code" inputMode="numeric" autoComplete="one-time-code" value={twoFactorCode}
+                onChange={(e) => setTwoFactorCode(e.target.value)} placeholder="6-digit code or recovery code" className={`${input} mt-1`} />
+            </div>
+          )}
           {(mode === 'login' || mode === 'signup') && (
             <label className="flex items-center gap-2 text-sm font-medium">
               <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)}

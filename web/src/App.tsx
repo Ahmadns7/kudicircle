@@ -11,6 +11,15 @@ const Landing = lazy(() => import('./Landing'))
 const AdminDashboard = lazy(() => import('./Growth').then((m) => ({ default: m.AdminDashboard })))
 const ReferralCard = lazy(() => import('./Growth').then((m) => ({ default: m.ReferralCard })))
 const PushSettingsCard = lazy(() => import('./Growth').then((m) => ({ default: m.PushSettingsCard })))
+const SecurityCenter = lazy(() => import('./Security'))
+const DiscoveryHub = lazy(() => import('./Discovery'))
+const WorkHub = lazy(() => import('./Work'))
+const SocialHub = lazy(() => import('./Social2'))
+const PlatformHub = lazy(() => import('./Platform'))
+const AnnouncementBanner = lazy(() => import('./Platform').then((m) => ({ default: m.AnnouncementBanner })))
+const MaintenanceNotice = lazy(() => import('./Platform').then((m) => ({ default: m.MaintenanceNotice })))
+const OnlineIndicator = lazy(() => import('./Platform').then((m) => ({ default: m.OnlineIndicator })))
+const KeyboardShortcutsHelp = lazy(() => import('./Platform').then((m) => ({ default: m.KeyboardShortcutsHelp })))
 
 type User = { id: number; email?: string; emailVerified?: boolean; name: string; username: string; bio: string; location: string; status: string; avatarUrl: string; online: boolean; isAdmin: boolean; friendStatus?: string; followers: number; following: number; isFollowing: boolean }
 type PollOption = { id: number; label: string; votes: number; percent: number }
@@ -24,7 +33,7 @@ type Message = { id: number; fromId: number; toId: number; body: string; created
 type Group = { id: number; name: string; description: string; ownerId: number; owner: string; members: number; joined: boolean; createdAt: string }
 type Notif = { id: number; kind: string; text: string; actorId: number; actor: string; refId: number; read: boolean; createdAt: string }
 type Shout = { id: number; authorId: number; author: string; body: string; createdAt: string }
-type View = { kind: 'home' } | { kind: 'groups' } | { kind: 'group'; group: Group } | { kind: 'profile'; userId: number } | { kind: 'saved' } | { kind: 'search'; q: string } | { kind: 'events' } | { kind: 'marketplace' } | { kind: 'freelance' } | { kind: 'wallet' } | { kind: 'admin' }
+type View = { kind: 'home' } | { kind: 'groups' } | { kind: 'group'; group: Group } | { kind: 'profile'; userId: number } | { kind: 'saved' } | { kind: 'search'; q: string } | { kind: 'events' } | { kind: 'marketplace' } | { kind: 'freelance' } | { kind: 'wallet' } | { kind: 'admin' } | { kind: 'more'; tab: string }
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...init })
@@ -208,7 +217,7 @@ function AppInner() {
             {([
               ['Feed', { kind: 'home' }], ['Groups', { kind: 'groups' }], ['Saved', { kind: 'saved' }],
               ['Events', { kind: 'events' }], ['Marketplace', { kind: 'marketplace' }],
-              ['Freelance', { kind: 'freelance' }], ['Wallet', { kind: 'wallet' }],
+              ['Freelance', { kind: 'freelance' }], ['Wallet', { kind: 'wallet' }], ['Discover', { kind: 'more', tab: 'discover' }], ['Work', { kind: 'more', tab: 'work' }], ['Social', { kind: 'more', tab: 'social' }], ['Security', { kind: 'more', tab: 'security' }], ['Settings', { kind: 'more', tab: 'settings' }],
               ['My profile', { kind: 'profile', userId: me.id }],
               ...(me.isAdmin ? [['Admin', { kind: 'admin' }] as [string, View]] : []),
             ] as [string, View][]).map(([label, target]) => {
@@ -248,6 +257,7 @@ function AppInner() {
         </div>
       </header>
 
+      <Suspense fallback={null}><AnnouncementBanner /><MaintenanceNotice /><OnlineIndicator /><KeyboardShortcutsHelp /></Suspense>
       {me.emailVerified === false && (
         <div className="mx-auto mt-4 flex max-w-6xl flex-wrap items-center gap-3 px-5">
           <p className="flex-1 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">
@@ -270,6 +280,21 @@ function AppInner() {
           {view.kind === 'freelance' && <Suspense fallback={<ViewSkeleton label="Loading freelance…" />}><FreelanceView me={me} goProfile={(id) => go({ kind: 'profile', userId: id })} openChat={(u) => openChat(u as User)} /></Suspense>}
           {view.kind === 'wallet' && <Suspense fallback={<ViewSkeleton label="Loading wallet…" />}><WalletView me={me} /></Suspense>}
           {view.kind === 'admin' && me.isAdmin && <Suspense fallback={<ViewSkeleton label="Loading admin dashboard…" />}><AdminDashboard /></Suspense>}
+          {view.kind === 'more' && (<>
+            <nav aria-label="More sections" className="mb-4 flex flex-wrap gap-2">
+              {([['discover','Discover'],['work','Work'],['social','Social'],['security','Security'],['settings','Settings']] as [string,string][]).map(([tab,label]) => (
+                <button key={tab} onClick={() => go({ kind: 'more', tab })} aria-current={view.tab === tab ? 'page' : undefined}
+                  className={`min-h-11 rounded-full px-4 py-2 text-sm font-bold ${view.tab === tab ? 'bg-amber-500 text-white' : 'bg-slate-100 dark:bg-slate-800'}`}>{label}</button>
+              ))}
+            </nav>
+            <Suspense fallback={<ViewSkeleton label="Loading…" />}>
+              {view.tab === 'discover' && <DiscoveryHub user={me} />}
+              {view.tab === 'work' && <WorkHub user={me} />}
+              {view.tab === 'social' && <SocialHub user={me} />}
+              {view.tab === 'security' && <SecurityCenter user={me} />}
+              {view.tab === 'settings' && <PlatformHub user={me} />}
+            </Suspense></>
+          )}
           {view.kind === 'groups' && <GroupsView groups={groups} refresh={refreshSide} open={(g) => go({ kind: 'group', group: g })} />}
           {view.kind === 'group' && (
             <div className={`${card} mb-6`}>
@@ -333,11 +358,12 @@ function MobileNav({ view, meId, go }: { view: View; meId: number; go: (v: View)
     { label: 'Freelance', icon: '💼', target: { kind: 'freelance' }, active: view.kind === 'freelance' },
     { label: 'Wallet', icon: '👛', target: { kind: 'wallet' }, active: view.kind === 'wallet' },
     { label: 'Market', icon: '🛍️', target: { kind: 'marketplace' }, active: view.kind === 'marketplace' },
+    { label: 'More', icon: '✦', target: { kind: 'more', tab: 'discover' }, active: view.kind === 'more' },
     { label: 'Profile', icon: '👤', target: { kind: 'profile', userId: meId }, active: view.kind === 'profile' && view.userId === meId },
   ]
   return (
     <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden dark:border-slate-800 dark:bg-slate-950/95">
-      <ul className="mx-auto grid max-w-lg grid-cols-5">
+      <ul className="mx-auto grid max-w-lg grid-cols-6">
         {items.map((item) => (
           <li key={item.label}>
             <button

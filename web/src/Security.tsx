@@ -1,0 +1,707 @@
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { EmptyState, toast } from './ui'
+
+// Batch A (features 1-20): Security Center — 2FA + recovery codes,
+// security activity, password/email change, deactivation, data export,
+// privacy, block/mute, reporting + admin moderation queue, password and
+// username checks, session device labels, login alerts, panic freeze,
+// and the security checkup score. Self-contained; coordinator mounts it.
+
+const card = 'rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900'
+const input = 'w-full rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800'
+const btn = 'inline-flex min-h-11 items-center justify-center rounded-full bg-amber-500 px-5 py-2 text-sm font-bold text-white transition enabled:hover:bg-amber-600 disabled:opacity-40'
+const btnGhost = 'inline-flex min-h-11 items-center justify-center rounded-full bg-slate-100 px-4 py-2 text-sm font-semibold transition enabled:hover:bg-slate-200 disabled:opacity-40 dark:bg-slate-800 dark:enabled:hover:bg-slate-700'
+const btnDanger = 'inline-flex min-h-11 items-center justify-center rounded-full bg-red-600 px-5 py-2 text-sm font-bold text-white transition enabled:hover:bg-red-700 disabled:opacity-40'
+const labelCls = 'block text-sm font-semibold text-slate-700 dark:text-slate-200'
+
+async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    ...init,
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error((data as { error?: string }).error ?? 'Something went wrong')
+  return data as T
+}
+
+const errText = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong')
+const pretty = (s: string) => s.replaceAll('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+
+type Privacy = { visibility: string; discoverable: boolean; messagePolicy: string }
+type Status = {
+  totpEnabled: boolean
+  recoveryCodesRemaining: number
+  emailVerified: boolean
+  email: string
+  deactivated: boolean
+  walletFrozen: boolean
+  privacy: Privacy
+  loginAlerts: { enabled: boolean; newDeviceOnly: boolean }
+}
+type CheckupItem = { key: string; label: string; done: boolean; points: number; maxPoints: number; hint: string }
+type Checkup = { score: number; maxScore: number; grade: string; items: CheckupItem[]; walletFrozen: boolean; deactivated: boolean }
+type SecEvent = { id: number; kind: string; detail: string; ip: string; device: string; createdAt: string }
+type Relation = { userId: number; name: string; username: string; avatarUrl: string; createdAt: string }
+type Report = {
+  id: number; reporter?: string; targetType: string; targetId: number; targetUser?: string
+  reason: string; details: string; snapshot?: string; status: string; adminNote?: string; createdAt: string
+}
+type Session = { id: number; device: string; ip: string; createdAt: string; lastUsedAt: string; remember: boolean; current: boolean }
+
+const REPORT_REASONS = [
+  'spam', 'scam_fraud', 'harassment', 'hate', 'sexual_content', 'violence',
+  'impersonation', 'copyright', 'off_platform_payment', 'other',
+]
+
+function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+  return (
+    <section className={card}>
+      <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">{title}</h2>
+      {hint && <p className="mt-1 text-sm text-slate-500">{hint}</p>}
+      <div className="mt-4 space-y-3">{children}</div>
+    </section>
+  )
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="block space-y-1">
+      <span className={labelCls}>{label}</span>
+      {children}
+    </label>
+  )
+}
+
+export default function SecurityCenter({ user }: { user: any }) {
+  const [status, setStatus] = useState<Status | null>(null)
+  const [checkup, setCheckup] = useState<Checkup | null>(null)
+  const [events, setEvents] = useState<SecEvent[]>([])
+  const [blocks, setBlocks] = useState<Relation[]>([])
+  const [mutes, setMutes] = useState<Relation[]>([])
+  const [myReports, setMyReports] = useState<Report[]>([])
+  const [sessions, setSessions] = useState<Session[]>([])
+  const [adminReports, setAdminReports] = useState<Report[]>([])
+  const [adminOpen, setAdminOpen] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [loadError, setLoadError] = useState('')
+
+  // Form state
+  const [totpPassword, setTotpPassword] = useState('')
+  const [totpSecret, setTotpSecret] = useState('')
+  const [totpUrl, setTotpUrl] = useState('')
+  const [totpCode, setTotpCode] = useState('')
+  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([])
+  const [curPw, setCurPw] = useState('')
+  const [newPw, setNewPw] = useState('')
+  const [newPwHint, setNewPwHint] = useState('')
+  const [emailPw, setEmailPw] = useState('')
+  const [newEmail, setNewEmail] = useState('')
+  const [emailToken, setEmailToken] = useState(
+    () => new URLSearchParams(window.location.search).get('emailChange') ?? '',
+  )
+  const [privacy, setPrivacy] = useState<Privacy>({ visibility: 'public', discoverable: true, messagePolicy: 'everyone' })
+  const [alerts, setAlerts] = useState({ enabled: true, newDeviceOnly: false })
+  const [blockName, setBlockName] = useState('')
+  const [muteName, setMuteName] = useState('')
+  const [reportType, setReportType] = useState('user')
+  const [reportId, setReportId] = useState('')
+  const [reportReason, setReportReason] = useState('spam')
+  const [reportDetails, setReportDetails] = useState('')
+  const [adminNote, setAdminNote] = useState('')
+  const [dangerPw, setDangerPw] = useState('')
+  const [freezeCode, setFreezeCode] = useState('')
+  const [usernameCheck, setUsernameCheck] = useState('')
+  const [usernameResult, setUsernameResult] = useState('')
+
+  const load = useCallback(async () => {
+    try {
+      const [st, ck, ev, bl, mu, mr, se] = await Promise.all([
+        api<Status>('/api/security/status'),
+        api<Checkup>('/api/security/checkup'),
+        api<SecEvent[]>('/api/security/events'),
+        api<Relation[]>('/api/security/blocks'),
+        api<Relation[]>('/api/security/mutes'),
+        api<Report[]>('/api/reports/mine'),
+        api<Session[]>('/api/security/sessions'),
+      ])
+      setStatus(st)
+      setCheckup(ck)
+      setEvents(ev)
+      setBlocks(bl)
+      setMutes(mu)
+      setMyReports(mr)
+      setSessions(se)
+      setPrivacy(st.privacy)
+      setAlerts(st.loginAlerts)
+      setLoadError('')
+      if (user?.isAdmin) {
+        const q = await api<{ reports: Report[]; openCount: number }>('/api/admin/reports?status=open')
+        setAdminReports(q.reports)
+        setAdminOpen(q.openCount)
+      }
+    } catch (e) {
+      setLoadError(errText(e))
+    }
+  }, [user?.isAdmin])
+
+  useEffect(() => { void load() }, [load])
+
+  async function run(fn: () => Promise<void>, success?: string) {
+    setBusy(true)
+    try {
+      await fn()
+      if (success) toast(success, 'success')
+    } catch (e) {
+      toast(errText(e), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const post = <T,>(path: string, body: unknown) =>
+    api<T>(path, { method: 'POST', body: JSON.stringify(body) })
+
+  async function downloadExport() {
+    await run(async () => {
+      const res = await fetch('/api/security/export', { credentials: 'same-origin' })
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        throw new Error((data as { error?: string }).error ?? 'Export failed')
+      }
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = 'kudicircle-export.json'
+      a.click()
+      URL.revokeObjectURL(url)
+      await load()
+    }, 'Your data export has downloaded.')
+  }
+
+  async function checkNewPassword(pw: string) {
+    setNewPw(pw)
+    if (pw.length < 8) { setNewPwHint(''); return }
+    try {
+      const r = await post<{ common: boolean; problem: string }>('/api/security/password-check', { password: pw })
+      setNewPwHint(r.common ? '⚠ That password is too common.' : r.problem || '✓ Looks acceptable.')
+    } catch { setNewPwHint('') }
+  }
+
+  if (loadError && !status) {
+    return (
+      <div className="space-y-4">
+        <EmptyState title="Security Center could not load." hint={loadError} />
+        <button type="button" className={btn} onClick={() => void load()}>Try again</button>
+      </div>
+    )
+  }
+  if (!status || !checkup) {
+    return <div className={card} role="status"><p className="text-sm text-slate-500">Loading your security settings…</p></div>
+  }
+
+  const scorePct = Math.round((checkup.score / Math.max(1, checkup.maxScore)) * 100)
+
+  return (
+    <div className="space-y-4">
+      <header>
+        <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white">Security &amp; privacy</h1>
+        <p className="mt-1 text-sm text-slate-500">
+          Protect your account, control who can reach you, and report problems.
+          {status.walletFrozen && <span className="font-bold text-red-600"> Your wallet is currently frozen.</span>}
+        </p>
+      </header>
+
+      {/* 20. Security checkup */}
+      <Section title={`Security checkup — ${checkup.score}/${checkup.maxScore} (${checkup.grade})`}>
+        <div className="h-3 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800" role="progressbar"
+          aria-valuenow={scorePct} aria-valuemin={0} aria-valuemax={100} aria-label="Security score">
+          <div className="h-full rounded-full bg-amber-500 transition-all" style={{ width: `${scorePct}%` }} />
+        </div>
+        <ul className="space-y-2">
+          {checkup.items.map((item) => (
+            <li key={item.key} className="flex items-start gap-2 text-sm">
+              <span aria-hidden="true">{item.done ? '✓' : '○'}</span>
+              <span className="flex-1">
+                <span className="font-semibold">{item.label}</span>
+                {!item.done && <span className="block text-slate-500">{item.hint}</span>}
+              </span>
+              <span className="text-slate-500">{item.points}/{item.maxPoints}</span>
+            </li>
+          ))}
+        </ul>
+      </Section>
+
+      {/* 1-2. TOTP 2FA + recovery codes */}
+      <Section title="Two-factor authentication (2FA)"
+        hint={status.totpEnabled
+          ? `2FA is on. ${status.recoveryCodesRemaining} recovery code(s) remaining.`
+          : 'Add a code from an authenticator app (Google Authenticator, Authy, etc.) at sign-in.'}>
+        {!status.totpEnabled && !totpSecret && (
+          <div className="space-y-3">
+            <Field label="Confirm your password to start setup">
+              <input type="password" className={input} value={totpPassword} autoComplete="current-password"
+                onChange={(e) => setTotpPassword(e.target.value)} />
+            </Field>
+            <button type="button" className={btn} disabled={busy || !totpPassword}
+              onClick={() => void run(async () => {
+                const r = await post<{ secret: string; otpauthUrl: string }>('/api/security/totp/setup', { password: totpPassword })
+                setTotpSecret(r.secret)
+                setTotpUrl(r.otpauthUrl)
+                setTotpPassword('')
+              })}>
+              Set up 2FA
+            </button>
+          </div>
+        )}
+        {!status.totpEnabled && totpSecret && (
+          <div className="space-y-3">
+            <p className="text-sm">
+              Add this secret to your authenticator app, then enter the 6-digit code it shows.
+            </p>
+            <p className="break-all rounded-2xl bg-slate-100 px-4 py-3 font-mono text-sm dark:bg-slate-800">{totpSecret}</p>
+            <p className="break-all text-xs text-slate-500">{totpUrl}</p>
+            <Field label="6-digit code">
+              <input className={input} inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+                value={totpCode} onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))} />
+            </Field>
+            <button type="button" className={btn} disabled={busy || totpCode.length !== 6}
+              onClick={() => void run(async () => {
+                const r = await post<{ recoveryCodes: string[] }>('/api/security/totp/enable', { code: totpCode })
+                setRecoveryCodes(r.recoveryCodes)
+                setTotpSecret('')
+                setTotpCode('')
+                await load()
+              }, '2FA is on. Save your recovery codes now.')}>
+              Confirm and enable 2FA
+            </button>
+          </div>
+        )}
+        {status.totpEnabled && (
+          <div className="space-y-3">
+            <Field label="Confirm your password">
+              <input type="password" className={input} value={totpPassword} autoComplete="current-password"
+                onChange={(e) => setTotpPassword(e.target.value)} />
+            </Field>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={btnGhost} disabled={busy || !totpPassword}
+                onClick={() => void run(async () => {
+                  const r = await post<{ recoveryCodes: string[] }>('/api/security/recovery-codes/regenerate', { password: totpPassword })
+                  setRecoveryCodes(r.recoveryCodes)
+                  setTotpPassword('')
+                  await load()
+                }, 'New recovery codes created — old ones no longer work.')}>
+                Regenerate recovery codes
+              </button>
+              <button type="button" className={btnDanger} disabled={busy || !totpPassword}
+                onClick={() => {
+                  if (!window.confirm('Turn off 2FA? Your account will rely on your password only.')) return
+                  void run(async () => {
+                    await post('/api/security/totp/disable', { password: totpPassword })
+                    setTotpPassword('')
+                    setRecoveryCodes([])
+                    await load()
+                  }, '2FA turned off.')
+                }}>
+                Turn off 2FA
+              </button>
+            </div>
+          </div>
+        )}
+        {recoveryCodes.length > 0 && (
+          <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950">
+            <p className="text-sm font-bold">Save these recovery codes — shown only once. Each works one time if you lose your authenticator.</p>
+            <ul className="mt-2 grid grid-cols-2 gap-1 font-mono text-sm">
+              {recoveryCodes.map((c) => <li key={c}>{c}</li>)}
+            </ul>
+            <button type="button" className={`${btnGhost} mt-3`}
+              onClick={() => void run(async () => {
+                await navigator.clipboard.writeText(recoveryCodes.join('\n'))
+              }, 'Recovery codes copied.')}>
+              Copy codes
+            </button>
+          </div>
+        )}
+      </Section>
+
+      {/* 4. Change password */}
+      <Section title="Change password" hint="Other devices will be signed out.">
+        <Field label="Current password">
+          <input type="password" className={input} value={curPw} autoComplete="current-password"
+            onChange={(e) => setCurPw(e.target.value)} />
+        </Field>
+        <Field label="New password">
+          <input type="password" className={input} value={newPw} autoComplete="new-password"
+            onChange={(e) => void checkNewPassword(e.target.value)} />
+        </Field>
+        {newPwHint && <p className="text-sm text-slate-500" role="status">{newPwHint}</p>}
+        <button type="button" className={btn} disabled={busy || !curPw || newPw.length < 8}
+          onClick={() => void run(async () => {
+            await post('/api/security/change-password', {
+              currentPassword: curPw, newPassword: newPw, confirmPassword: newPw,
+            })
+            setCurPw(''); setNewPw(''); setNewPwHint('')
+            await load()
+          }, 'Password changed. Other devices signed out.')}>
+          Change password
+        </button>
+      </Section>
+
+      {/* 5. Change email */}
+      <Section title="Change email"
+        hint={`Current: ${status.email}${status.emailVerified ? ' (verified)' : ' (not verified)'}. We send a confirmation link to the new address; nothing changes until you confirm.`}>
+        <Field label="New email">
+          <input type="email" className={input} value={newEmail} autoComplete="email"
+            onChange={(e) => setNewEmail(e.target.value)} />
+        </Field>
+        <Field label="Confirm your password">
+          <input type="password" className={input} value={emailPw} autoComplete="current-password"
+            onChange={(e) => setEmailPw(e.target.value)} />
+        </Field>
+        <button type="button" className={btn} disabled={busy || !newEmail || !emailPw}
+          onClick={() => void run(async () => {
+            const r = await post<{ message: string }>('/api/security/change-email', { password: emailPw, newEmail })
+            setEmailPw('')
+            toast(r.message, 'info')
+            await load()
+          })}>
+          Send confirmation link
+        </button>
+        <Field label="Confirmation token (from the link)">
+          <input className={input} value={emailToken} onChange={(e) => setEmailToken(e.target.value)} />
+        </Field>
+        <button type="button" className={btnGhost} disabled={busy || !emailToken}
+          onClick={() => void run(async () => {
+            const r = await post<{ message: string }>('/api/security/change-email/confirm', { token: emailToken.trim() })
+            setEmailToken('')
+            toast(r.message, 'success')
+            await load()
+          })}>
+          Confirm new email
+        </button>
+      </Section>
+
+      {/* 8. Privacy + 17. login alerts */}
+      <Section title="Privacy">
+        <Field label="Who can see your profile">
+          <select className={input} value={privacy.visibility}
+            onChange={(e) => setPrivacy({ ...privacy, visibility: e.target.value })}>
+            <option value="public">Everyone</option>
+            <option value="friends">Friends only</option>
+            <option value="private">Only me</option>
+          </select>
+        </Field>
+        <Field label="Who can message you">
+          <select className={input} value={privacy.messagePolicy}
+            onChange={(e) => setPrivacy({ ...privacy, messagePolicy: e.target.value })}>
+            <option value="everyone">Everyone</option>
+            <option value="friends">Friends only</option>
+            <option value="none">Nobody</option>
+          </select>
+        </Field>
+        <label className="flex min-h-11 items-center gap-3 text-sm font-semibold">
+          <input type="checkbox" className="h-5 w-5" checked={privacy.discoverable}
+            onChange={(e) => setPrivacy({ ...privacy, discoverable: e.target.checked })} />
+          Let people find me in search and people lists
+        </label>
+        <button type="button" className={btn} disabled={busy}
+          onClick={() => void run(async () => {
+            await api('/api/security/privacy', { method: 'PUT', body: JSON.stringify(privacy) })
+            await load()
+          }, 'Privacy settings saved.')}>
+          Save privacy settings
+        </button>
+        <div className="border-t border-slate-200 pt-3 dark:border-slate-800">
+          <label className="flex min-h-11 items-center gap-3 text-sm font-semibold">
+            <input type="checkbox" className="h-5 w-5" checked={alerts.enabled}
+              onChange={(e) => setAlerts({ ...alerts, enabled: e.target.checked })} />
+            Login alerts
+          </label>
+          <label className="flex min-h-11 items-center gap-3 text-sm font-semibold">
+            <input type="checkbox" className="h-5 w-5" checked={alerts.newDeviceOnly} disabled={!alerts.enabled}
+              onChange={(e) => setAlerts({ ...alerts, newDeviceOnly: e.target.checked })} />
+            Only alert me about new devices
+          </label>
+          <button type="button" className={btnGhost} disabled={busy}
+            onClick={() => void run(async () => {
+              await api('/api/security/login-alerts', { method: 'PUT', body: JSON.stringify(alerts) })
+              await load()
+            }, 'Login-alert preferences saved.')}>
+            Save login alerts
+          </button>
+        </div>
+      </Section>
+
+      {/* 16. Sessions with device labels */}
+      <Section title="Active sessions" hint="Devices currently signed in to your account.">
+        {sessions.length === 0 ? <EmptyState title="No active sessions found." /> : (
+          <ul className="space-y-2">
+            {sessions.map((s) => (
+              <li key={s.id} className="rounded-2xl bg-slate-50 px-4 py-3 text-sm dark:bg-slate-800">
+                <span className="font-bold">{s.device}</span>
+                {s.current && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-900 dark:text-amber-100">This device</span>}
+                <span className="block text-slate-500">
+                  {s.ip || 'unknown IP'} · since {s.createdAt || 'unknown'}{s.remember ? ' · remember me' : ''}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+
+      {/* 3. Security activity */}
+      <Section title="Security activity" hint="Recent sign-ins and security changes on your account.">
+        {events.length === 0 ? <EmptyState title="No security events yet." /> : (
+          <ul className="space-y-2">
+            {events.slice(0, 30).map((e) => (
+              <li key={e.id} className="text-sm">
+                <span className="font-semibold">{pretty(e.kind)}</span>
+                {e.detail && <span className="text-slate-500"> — {e.detail}</span>}
+                <span className="block text-xs text-slate-500">{e.createdAt} · {e.device}{e.ip ? ` · ${e.ip}` : ''}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+
+      {/* 9-10. Block / mute */}
+      <Section title="Blocked and muted people"
+        hint="Blocked people cannot interact with you. Muted people stay hidden from you without knowing.">
+        <div className="flex flex-wrap gap-2">
+          <input className={`${input} min-w-48 flex-1`} placeholder="@username to block" value={blockName}
+            aria-label="Username to block" onChange={(e) => setBlockName(e.target.value)} />
+          <button type="button" className={btnDanger} disabled={busy || !blockName.trim()}
+            onClick={() => void run(async () => {
+              await post('/api/security/blocks', { username: blockName.trim() })
+              setBlockName('')
+              await load()
+            }, 'User blocked.')}>
+            Block
+          </button>
+        </div>
+        {blocks.length === 0 ? <p className="text-sm text-slate-500">Nobody blocked.</p> : (
+          <ul className="space-y-2">
+            {blocks.map((b) => (
+              <li key={b.userId} className="flex items-center gap-2 text-sm">
+                <span className="flex-1 font-semibold">{b.name} <span className="text-slate-500">@{b.username}</span></span>
+                <button type="button" className={btnGhost} disabled={busy}
+                  onClick={() => void run(async () => {
+                    await api(`/api/security/blocks/${b.userId}`, { method: 'DELETE' })
+                    await load()
+                  }, 'User unblocked.')}>
+                  Unblock
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="flex flex-wrap gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+          <input className={`${input} min-w-48 flex-1`} placeholder="@username to mute" value={muteName}
+            aria-label="Username to mute" onChange={(e) => setMuteName(e.target.value)} />
+          <button type="button" className={btnGhost} disabled={busy || !muteName.trim()}
+            onClick={() => void run(async () => {
+              await post('/api/security/mutes', { username: muteName.trim() })
+              setMuteName('')
+              await load()
+            }, 'User muted.')}>
+            Mute
+          </button>
+        </div>
+        {mutes.length === 0 ? <p className="text-sm text-slate-500">Nobody muted.</p> : (
+          <ul className="space-y-2">
+            {mutes.map((m) => (
+              <li key={m.userId} className="flex items-center gap-2 text-sm">
+                <span className="flex-1 font-semibold">{m.name} <span className="text-slate-500">@{m.username}</span></span>
+                <button type="button" className={btnGhost} disabled={busy}
+                  onClick={() => void run(async () => {
+                    await api(`/api/security/mutes/${m.userId}`, { method: 'DELETE' })
+                    await load()
+                  }, 'User unmuted.')}>
+                  Unmute
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+
+      {/* 11-12. Report + my reports */}
+      <Section title="Report a problem"
+        hint="Report a user, post, message, service, or job by its ID. We keep a copy of the content for review.">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="What are you reporting?">
+            <select className={input} value={reportType} onChange={(e) => setReportType(e.target.value)}>
+              <option value="user">User</option>
+              <option value="post">Post</option>
+              <option value="message">Message</option>
+              <option value="service">Service</option>
+              <option value="job">Job</option>
+            </select>
+          </Field>
+          <Field label="ID">
+            <input className={input} inputMode="numeric" value={reportId}
+              onChange={(e) => setReportId(e.target.value.replace(/\D/g, ''))} />
+          </Field>
+        </div>
+        <Field label="Reason">
+          <select className={input} value={reportReason} onChange={(e) => setReportReason(e.target.value)}>
+            {REPORT_REASONS.map((r) => <option key={r} value={r}>{pretty(r)}</option>)}
+          </select>
+        </Field>
+        <Field label="Details (optional)">
+          <textarea className={input} rows={3} maxLength={1000} value={reportDetails}
+            onChange={(e) => setReportDetails(e.target.value)} />
+        </Field>
+        <button type="button" className={btn} disabled={busy || !reportId}
+          onClick={() => void run(async () => {
+            const r = await post<{ message: string }>('/api/reports', {
+              targetType: reportType, targetId: Number(reportId),
+              reason: reportReason, details: reportDetails,
+            })
+            setReportId(''); setReportDetails('')
+            toast(r.message, 'success')
+            await load()
+          })}>
+          Submit report
+        </button>
+        <h3 className="pt-2 text-sm font-extrabold">My reports</h3>
+        {myReports.length === 0 ? <p className="text-sm text-slate-500">You have not reported anything.</p> : (
+          <ul className="space-y-2">
+            {myReports.map((r) => (
+              <li key={r.id} className="rounded-2xl bg-slate-50 px-4 py-3 text-sm dark:bg-slate-800">
+                <span className="font-bold">{pretty(r.targetType)} #{r.targetId}</span>
+                <span className="ml-2 rounded-full bg-slate-200 px-2 py-0.5 text-xs font-bold dark:bg-slate-700">{pretty(r.status)}</span>
+                <span className="block text-slate-500">{pretty(r.reason)} · {r.createdAt}</span>
+                {r.adminNote && <span className="block text-slate-500">Team note: {r.adminNote}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+
+      {/* 13-14. Admin moderation queue */}
+      {user?.isAdmin && (
+        <Section title={`Moderation queue (${adminOpen} open)`} hint="Admins only. Actions notify the reporter; warn/remove/ban also notify the reported user where applicable.">
+          <Field label="Note for the next action (optional)">
+            <input className={input} value={adminNote} maxLength={1000}
+              onChange={(e) => setAdminNote(e.target.value)} />
+          </Field>
+          {adminReports.length === 0 ? <EmptyState title="No open reports. 🎉" /> : (
+            <ul className="space-y-3">
+              {adminReports.map((r) => (
+                <li key={r.id} className="rounded-2xl border border-slate-200 p-4 text-sm dark:border-slate-700">
+                  <p className="font-bold">
+                    #{r.id} · {pretty(r.targetType)} #{r.targetId}
+                    {r.targetUser && <span className="text-slate-500"> by @{r.targetUser}</span>}
+                  </p>
+                  <p className="text-slate-500">
+                    {pretty(r.reason)} · reported by @{r.reporter ?? '?'} · {r.createdAt}
+                  </p>
+                  {r.details && <p className="mt-1">{r.details}</p>}
+                  {r.snapshot && (
+                    <blockquote className="mt-2 whitespace-pre-wrap break-words rounded-xl bg-slate-50 px-3 py-2 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                      {r.snapshot}
+                    </blockquote>
+                  )}
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {(['dismiss', 'warn', 'remove_content', 'ban_user'] as const).map((action) => (
+                      <button key={action} type="button" disabled={busy}
+                        className={action === 'ban_user' || action === 'remove_content' ? btnDanger : btnGhost}
+                        onClick={() => {
+                          if ((action === 'ban_user' || action === 'remove_content') &&
+                            !window.confirm(`Really ${pretty(action)} for report #${r.id}?`)) return
+                          void run(async () => {
+                            await post(`/api/admin/reports/${r.id}/action`, { action, note: adminNote })
+                            setAdminNote('')
+                            await load()
+                          }, `Report #${r.id}: ${pretty(action)} done.`)
+                        }}>
+                        {pretty(action)}
+                      </button>
+                    ))}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
+      )}
+
+      {/* 19. Username guard check */}
+      <Section title="Check a username" hint="Reserved and lookalike usernames (like adm1n) are not allowed, to prevent impersonation.">
+        <div className="flex flex-wrap gap-2">
+          <input className={`${input} min-w-48 flex-1`} placeholder="username" value={usernameCheck}
+            aria-label="Username to check" onChange={(e) => setUsernameCheck(e.target.value)} />
+          <button type="button" className={btnGhost} disabled={busy || !usernameCheck.trim()}
+            onClick={() => void run(async () => {
+              const r = await api<{ available: boolean; reason: string }>(
+                `/api/security/username-check?username=${encodeURIComponent(usernameCheck.trim())}`)
+              setUsernameResult(r.available ? '✓ Available' : `✗ ${r.reason}`)
+            })}>
+            Check
+          </button>
+        </div>
+        {usernameResult && <p className="text-sm font-semibold" role="status">{usernameResult}</p>}
+      </Section>
+
+      {/* 7. Export */}
+      <Section title="Download your data" hint="A JSON file with your profile, posts, messages, marketplace activity, wallet entries, reports, and security events. Secrets are never included.">
+        <button type="button" className={btn} disabled={busy} onClick={() => void downloadExport()}>
+          Download my data (JSON)
+        </button>
+      </Section>
+
+      {/* 18. Panic freeze + 6. deactivate */}
+      <Section title="Emergency &amp; account closure"
+        hint="Panic freeze locks your wallet and signs out every device immediately. Deactivation hides your account until you reactivate with your password.">
+        <Field label="Confirm your password">
+          <input type="password" className={input} value={dangerPw} autoComplete="current-password"
+            onChange={(e) => setDangerPw(e.target.value)} />
+        </Field>
+        {status.walletFrozen && (
+          <>
+            <Field label="2FA or recovery code (if 2FA is on)">
+              <input className={input} value={freezeCode} autoComplete="one-time-code"
+                onChange={(e) => setFreezeCode(e.target.value)} />
+            </Field>
+            <button type="button" className={btn} disabled={busy || !dangerPw}
+              onClick={() => void run(async () => {
+                await post('/api/security/panic-freeze/release', { password: dangerPw, code: freezeCode })
+                setDangerPw(''); setFreezeCode('')
+                await load()
+              }, 'Freeze released — your wallet is usable again.')}>
+              Release wallet freeze
+            </button>
+          </>
+        )}
+        <div className="flex flex-wrap gap-2">
+          {!status.walletFrozen && (
+            <button type="button" className={btnDanger} disabled={busy || !dangerPw}
+              onClick={() => {
+                if (!window.confirm('Freeze your wallet and sign out everywhere right now?')) return
+                void run(async () => {
+                  const r = await post<{ message: string }>('/api/security/panic-freeze', { password: dangerPw })
+                  toast(r.message, 'info')
+                  window.setTimeout(() => window.location.reload(), 1200)
+                })
+              }}>
+              🚨 Panic freeze
+            </button>
+          )}
+          <button type="button" className={btnGhost} disabled={busy || !dangerPw}
+            onClick={() => {
+              if (!window.confirm('Deactivate your account? You can reactivate later with your email/username and password.')) return
+              void run(async () => {
+                const r = await post<{ message: string }>('/api/security/deactivate', { password: dangerPw })
+                toast(r.message, 'info')
+                window.setTimeout(() => window.location.reload(), 1200)
+              })
+            }}>
+            Deactivate account
+          </button>
+        </div>
+      </Section>
+    </div>
+  )
+}

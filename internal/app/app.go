@@ -411,6 +411,11 @@ CREATE TABLE IF NOT EXISTS shouts(
 	if err := s.migrateGrowth(); err != nil {
 		return err
 	}
+	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migratePlatform} {
+		if err := m(); err != nil {
+			return err
+		}
+	}
 	return s.migrateIndexes()
 }
 
@@ -518,6 +523,11 @@ func (s *Server) Handler() http.Handler {
 	s.registerFreelanceRoutes(mux)
 	s.registerMarketRoutes(mux)
 	s.registerGrowthRoutes(mux)
+	s.registerSecurity2Routes(mux)
+	s.registerDiscoveryRoutes(mux)
+	s.registerWork2Routes(mux)
+	s.registerSocial2Routes(mux)
+	s.registerPlatformRoutes(mux)
 	mux.HandleFunc("GET /uploads/", s.serveUpload)
 	mux.Handle("/", s.static())
 	return s.securityHeaders(s.apiGuard(mux))
@@ -552,6 +562,17 @@ func (s *Server) requireAuth(next handlerFunc) http.HandlerFunc {
 			fail(w, 403, "this account is banned")
 			return
 		}
+		if s.accountDeactivated(user.ID) {
+			fail(w, 403, "this account is deactivated — sign in to reactivate it")
+			return
+		}
+		if on, msg := s.maintenanceMode(); on && !user.IsAdmin && r.Method != http.MethodGet {
+			if msg == "" {
+				msg = "KudiCircle is briefly down for maintenance — please try again soon"
+			}
+			fail(w, 503, msg)
+			return
+		}
 		_, _ = s.db.Exec(`UPDATE users SET last_seen=datetime('now') WHERE id=?`, user.ID)
 		next(w, r, user)
 	}
@@ -570,6 +591,9 @@ func scanUser(sc interface{ Scan(...any) error }) (User, error) {
 
 func (s *Server) notify(userID, actorID int64, kind, text string, refID int64) {
 	if userID == actorID || userID == 0 {
+		return
+	}
+	if !s.shouldNotify(userID, kind, "inapp", time.Now()) {
 		return
 	}
 	tx, err := s.db.Begin()

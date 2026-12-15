@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 /* KudiCircle design system.
    NOTE: no @custom-variant for dark: — Tailwind's default `dark:` follows
@@ -39,8 +40,7 @@
   --kc-skeleton-shine: #f8fafc;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
+:root.dark {
     color-scheme: dark;
     --kc-bg: #020617;            /* slate-950 */
     --kc-surface: #0f172a;       /* slate-900 */
@@ -52,7 +52,6 @@
     --kc-focus: #fbbf24;         /* amber-400 on dark */
     --kc-skeleton: #1e293b;
     --kc-skeleton-shine: #334155;
-  }
 }
 
 html {
@@ -155,3 +154,9 @@ img, video { max-width: 100%; }
     animation-iteration-count: 1 !important;
   }
 }
+
+html.kc-text-lg{font-size:112.5%}
+html.kc-text-xl{font-size:125%}
+html.kc-reduce-motion{scroll-behavior:auto}
+html.kc-reduce-motion *,html.kc-reduce-motion *::before,html.kc-reduce-motion *::after{animation-duration:.01ms!important;transition-duration:.01ms!important;animation-iteration-count:1!important}
+html.kc-data-saver .decorative{display:none}

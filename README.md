@@ -161,6 +161,30 @@ Contra, 99designs, FlexJobs, and Truelancer — original implementation:
   per referrer, and self/invalid codes are ignored without blocking
   signup.
 
+## 100-feature upgrade (Dec 2026)
+
+Competitor research (Upwork/Fiverr/Freelancer/PeoplePerHour/Contra/Toptal/
+Facebook/LinkedIn/X/Terawork/Jobberman/OPay/PalmPay/Chipper) and the full
+checklist live in `docs/feature-research-100.md`. Implemented, grouped:
+account security (TOTP 2FA + recovery codes enforced at login, security
+events, step-up password/email change, deactivation, data export, privacy,
+block/mute, reporting + moderation queue, panic freeze, checkup score);
+profiles/discovery (completeness, availability, languages/timezone,
+response/repeat stats, endorsements, recommendations, pins, views/PYMK,
+trending skills/categories, faceted search, collections, share card);
+jobs/contracts/messaging (screening questions, templates, comparison,
+edit/withdraw, close/duplicate, timeline, revisions, tips via ledger,
+notes, delivery versions, message reactions/edit/typing/receipts/pins/
+search, quick replies, interviews); social/wallet (hashtags, bookmarks,
+pinned/quote/drafts/scheduled posts, group rules/roles, event reminders,
+comment reactions/edit, wallet search/CSV/statement, escrow explainer,
+fee calculator, savings goals + payment requests + invoices in test mode,
+trust score, scam detector); platform/design (notification prefs/quiet
+hours/grouping/digest, admin users/audit/announcements/maintenance/flags,
+feedback, help/rules/transparency, light/dark/system theme, text size,
+reduced motion, data saver, keyboard shortcuts, offline drafts).
+Hubs are under Discover / Work / Social / Security / Settings in the app.
+
 ## Run
 
 ```bash

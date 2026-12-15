@@ -3,6 +3,9 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
 import { initInstallPromptCapture } from './install'
+import { applyTheme } from './theme'
+
+applyTheme()
 
 // Capture the PWA install prompt as early as possible; Landing shows the
 // install banner when one is available (see install.ts).
