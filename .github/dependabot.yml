@@ -1,0 +1,42 @@
+# Dependabot: weekly update PRs for Go modules, the web app's npm
+# packages, and the GitHub Actions used in .github/workflows/.
+# Security fixes are proposed as soon as GitHub publishes an advisory,
+# regardless of this schedule. CI (.github/workflows/security.yml)
+# must pass before merging any of these.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: deps(go)
+
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: deps(web)
+    groups:
+      # Bundle low-risk bumps into one PR; majors stay individual so
+      # breaking changes (Vite/React/TypeScript) get reviewed alone.
+      minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: deps(ci)
