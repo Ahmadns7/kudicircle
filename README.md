@@ -1,5 +1,7 @@
 # KudiCircle
 
+**Live: https://kudicircle.qd.je** (fallback: https://kudicircle.duckdns.org)
+
 A modern social-network core built from scratch by Ahmad Nasir Sadiq of
 MercuReal Tech Solutions. Original code and UI — Go API + React frontend,
 SQLite storage, single binary deployment.
@@ -56,7 +58,7 @@ SQLite storage, single binary deployment.
   any post and ban/unban users (banned users cannot sign in)
 - Landing page for logged-out visitors, installable PWA (manifest,
   service worker, offline page), and SEO meta / `robots.txt` /
-  `sitemap.xml` (placeholder domain — see "SEO" below)
+  `sitemap.xml` (see "SEO" below)
 - Demo content seeding (`SEED_DEMO=true` or `-seed`; see "Demo seed"
   below) plus the older single demo admin (`DEMO_MODE=true`)
 
@@ -399,7 +401,7 @@ failures.
 
 `deploy/uptime-alert.sh` runs every 5 minutes via
 `kudicircle-uptime.timer`: local `http://localhost:8080/healthz`,
-public `https://kudicircle.duckdns.org/healthz`, disk usage (<85%),
+public `https://kudicircle.qd.je/healthz`, disk usage (<85%),
 and the `mercureal-chat` + `caddy` units. It emails the admin using
 `~/mercureal-chat/smtp.env` only when the set of failing checks
 changes (one DOWN, one RECOVERED — no spam), logs every run to
@@ -427,27 +429,15 @@ an untested backup is a hope, not a backup.
 
 ## SEO
 
-The frontend ships SEO meta tags, `robots.txt` and `sitemap.xml`, but
-absolute URLs (canonical link, Open Graph / Twitter `og:url` and image,
-the `Sitemap:` line in `robots.txt`, and every `<loc>` in
-`sitemap.xml`) use the placeholder domain **`kudicircle.example`**
-until the real domain exists. Before launch, replace it everywhere in
-source (not in `web/dist`, which is build output), rebuild and
-redeploy:
-
-```bash
-grep -RIn 'kudicircle\.example' web/ internal/ \
-  --exclude-dir=node_modules --exclude-dir=dist
-# replace each hit with the real https origin, then:
-cd web && npm run build && cd ..
-```
-
-Also set `PUBLIC_BASE_URL=https://your-real-domain` on the server so
-auth email links match. Afterwards verify `https://your-real-domain/robots.txt`
-and `/sitemap.xml` serve the real URLs, that the landing page's
-canonical/OG tags point at the real domain, and only then submit the
-sitemap to search engines. Authenticated app routes are not public
-pages and do not belong in the sitemap.
+The canonical public origin is **https://kudicircle.qd.je**. Absolute
+URLs (canonical link, Open Graph / Twitter `og:url` and image, the
+`Sitemap:` line in `robots.txt`, and every `<loc>` in `sitemap.xml`)
+point there, and the server sets
+`PUBLIC_BASE_URL=https://kudicircle.qd.je` so auth email, share and
+invoice-verify links match. https://kudicircle.duckdns.org is kept
+working only as a fallback address. Verify `/robots.txt` and
+`/sitemap.xml` on the canonical domain after deploys. Authenticated
+app routes are not public pages and do not belong in the sitemap.
 
 ## Contact
 

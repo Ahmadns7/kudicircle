@@ -10,7 +10,7 @@ User=ubuntu
 Group=ubuntu
 WorkingDirectory=/home/ubuntu/mercureal-chat
 Environment=LOCAL_URL=http://localhost:8080/healthz
-Environment=PUBLIC_URL=https://kudicircle.duckdns.org/healthz
+Environment=PUBLIC_URL=https://kudicircle.qd.je/healthz
 Environment="SERVICES=mercureal-chat caddy"
 Environment=DISK_THRESHOLD_PCT=85
 Environment=ADMIN_EMAIL=sadiqahmadnasir7@gmail.com

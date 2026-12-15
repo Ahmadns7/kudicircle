@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- TODO: replace the placeholder domain https://kudicircle.qd.je
-     with the real KudiCircle domain once it is live.
-     KudiCircle is a single-page app: / is the only public route
+<!-- KudiCircle is a single-page app: / is the only public route
      (the landing page); everything else requires sign-in. -->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>

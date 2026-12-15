@@ -341,12 +341,12 @@ func TestExtractLinkHosts(t *testing.T) {
 	}{
 		{"see https://www.Example.com/path and bit.ly/x", []string{"example.com", "bit.ly"}},
 		{"built with node.js and main.go", nil},
-		{"own link https://kudicircle.duckdns.org/posts/1 here", nil},
+		{"own link https://kudicircle.qd.je/posts/1 here", nil},
 		{"obfuscated example [.] com and hxxp://foo.example.org", []string{"example.com", "foo.example.org"}},
 		{"no links at all", nil},
 	}
 	for _, tc := range cases {
-		got := extractLinkHosts(tc.text, "kudicircle.duckdns.org")
+		got := extractLinkHosts(tc.text, "kudicircle.qd.je")
 		if fmt.Sprint(got) != fmt.Sprint(tc.want) {
 			t.Errorf("extractLinkHosts(%q) = %v, want %v", tc.text, got, tc.want)
 		}

@@ -3,7 +3,7 @@
 #
 # Every run checks:
 #   1. local app health    GET $LOCAL_URL   (default http://localhost:8080/healthz)
-#   2. public health       GET $PUBLIC_URL  (default https://kudicircle.duckdns.org/healthz)
+#   2. public health       GET $PUBLIC_URL  (default https://kudicircle.qd.je/healthz)
 #   3. disk usage          $DISK_PATH must be below $DISK_THRESHOLD_PCT % used
 #   4. systemd services    each unit in $SERVICES must be active
 #                          (default "mercureal-chat caddy"; empty skips)
@@ -39,7 +39,7 @@ umask 077
 
 APP_DIR="${APP_DIR:-$HOME/mercureal-chat}"
 LOCAL_URL="${LOCAL_URL:-http://localhost:8080/healthz}"
-PUBLIC_URL="${PUBLIC_URL:-https://kudicircle.duckdns.org/healthz}"
+PUBLIC_URL="${PUBLIC_URL:-https://kudicircle.qd.je/healthz}"
 SERVICES="${SERVICES-mercureal-chat caddy}"
 DISK_PATH="${DISK_PATH:-/}"
 DISK_THRESHOLD_PCT="${DISK_THRESHOLD_PCT:-85}"
@@ -297,7 +297,7 @@ Previous state: ${PREV:-<none>}
 Checks:
 $(detail_block)
 
-Public site: https://kudicircle.duckdns.org/
+Public site: https://kudicircle.qd.je/
 This email is sent once per state change; you will get one RECOVERED
 email when all checks pass again. Log: $LOG_FILE"
 else
@@ -309,7 +309,7 @@ Previous failing state: $PREV
 Checks:
 $(detail_block)
 
-Public site: https://kudicircle.duckdns.org/
+Public site: https://kudicircle.qd.je/
 Log: $LOG_FILE"
 fi
 

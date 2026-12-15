@@ -31,14 +31,14 @@ func TestSMTPConfigFromEnv(t *testing.T) {
 
 func TestBuildAuthMessage(t *testing.T) {
 	msg, err := buildAuthMessage("KudiCircle <me@gmail.com>", "user@example.com",
-		"Reset your KudiCircle password", "https://kudicircle.duckdns.org/?reset=abc")
+		"Reset your KudiCircle password", "https://kudicircle.qd.je/?reset=abc")
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := string(msg)
 	for _, want := range []string{"From: \"KudiCircle\" <me@gmail.com>", "To: <user@example.com>",
 		"Subject: Reset your KudiCircle password", "MIME-Version: 1.0",
-		"https://kudicircle.duckdns.org/?reset=abc"} {
+		"https://kudicircle.qd.je/?reset=abc"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("message missing %q\n%s", want, s)
 		}

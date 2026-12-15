@@ -647,7 +647,7 @@ func extractLinkHosts(text, ownHost string) []string {
 		host := strings.ToLower(u.Hostname())
 		host = strings.TrimPrefix(host, "www.")
 		if host == "" || host == strings.ToLower(ownHost) ||
-			host == "kudicircle.duckdns.org" || host == "localhost" {
+			host == "kudicircle.qd.je" || host == "kudicircle.duckdns.org" || host == "localhost" {
 			continue
 		}
 		if !seen[host] {

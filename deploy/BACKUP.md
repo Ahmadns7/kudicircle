@@ -238,7 +238,7 @@ tar -xzf ~/mercureal-chat/backups/private_uploads-20261215T002336Z.tar.gz \
 
 sudo systemctl start mercureal-chat
 ~/mercureal-chat/deploy/healthcheck.sh        # /healthz + /readyz OK
-curl -s https://kudicircle.duckdns.org/healthz
+curl -s https://kudicircle.qd.je/healthz
 ```
 
 Legacy uncompressed `circle-<timestamp>.db` backups restore the same
@@ -262,7 +262,7 @@ rm /tmp/check.db
 `kudicircle-uptime.timer`. Each run checks:
 
 - `GET http://localhost:8080/healthz` (app itself)
-- `GET https://kudicircle.duckdns.org/healthz` (public path: DNS,
+- `GET https://kudicircle.qd.je/healthz` (public path: DNS,
   Caddy, TLS)
 - disk usage of `/` below 85%
 - `mercureal-chat` and `caddy` systemd units active
@@ -294,7 +294,7 @@ every 5 minutes regardless. Overrides: `LOCAL_URL`, `PUBLIC_URL`,
 Note: this alerting runs on the VM itself, so it cannot report a total
 VM/network loss (the public check catches app/proxy/DNS failures, but
 if the VM is down the checker is down too). For that, add an external
-uptime monitor pinging `https://kudicircle.duckdns.org/healthz`.
+uptime monitor pinging `https://kudicircle.qd.je/healthz`.
 
 ## Install / update the timers on the VM
 
