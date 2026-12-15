@@ -261,10 +261,23 @@ func (s *Server) rateLimitAuth(key string, limit int, window time.Duration) bool
 }
 
 // botSignals checks the honeypot field and minimum form-fill time.
-// Returns "" when the submission looks human.
-func botSignals(honeypot string, formStartedAt int64) string {
-	if strings.TrimSpace(honeypot) != "" {
-		return "could not process this request, please try again"
+// Returns "" when the submission looks human. A honeypot value that merely
+// repeats one of the identity fields (name, username, email, identifier) is
+// treated as browser/password-manager autofill, not a bot: Android autofill
+// was filling the hidden field for real users (15 Dec 2026) even after it
+// was renamed to a non-semantic name.
+func botSignals(honeypot string, formStartedAt int64, identity ...string) string {
+	if hp := strings.TrimSpace(honeypot); hp != "" {
+		autofilled := false
+		for _, v := range identity {
+			if v = strings.TrimSpace(v); v != "" && strings.EqualFold(hp, v) {
+				autofilled = true
+				break
+			}
+		}
+		if !autofilled {
+			return "could not process this request, please try again"
+		}
 	}
 	if formStartedAt > 0 {
 		elapsed := time.Now().UnixMilli() - formStartedAt
@@ -657,7 +670,7 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 		fail(w, 429, "too many signups from this connection, please try later")
 		return
 	}
-	if msg := botSignals(in.Honeypot, in.FormStartedAt); msg != "" {
+	if msg := botSignals(in.Honeypot, in.FormStartedAt, in.Name, in.Username, in.Email); msg != "" {
 		fail(w, 400, msg)
 		return
 	}
@@ -778,7 +791,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "enter your email or username and password")
 		return
 	}
-	if msg := botSignals(in.Honeypot, 0); msg != "" {
+	if msg := botSignals(in.Honeypot, 0, identifier, in.Email); msg != "" {
 		fail(w, 400, msg)
 		return
 	}
@@ -868,7 +881,7 @@ func (s *Server) forgotPassword(w http.ResponseWriter, r *http.Request) {
 		fail(w, 429, "too many reset requests, please try later")
 		return
 	}
-	if msg := botSignals(in.Honeypot, in.FormStartedAt); msg != "" {
+	if msg := botSignals(in.Honeypot, in.FormStartedAt, in.Identifier, in.Email); msg != "" {
 		fail(w, 400, msg)
 		return
 	}

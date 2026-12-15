@@ -246,6 +246,7 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
         <form onSubmit={submit} className="mt-6 space-y-3" noValidate={false}>
           {/* honeypot: hidden from humans, bots fill it */}
           <input aria-hidden="true" tabIndex={-1} autoComplete="off" value={honeypot}
+            readOnly onFocus={(e) => { e.currentTarget.readOnly = false }}
             onChange={(e) => setHoneypot(e.target.value)} name="kc_field_9f3"
             data-lpignore="true" data-1p-ignore="true" data-form-type="other"
             className="absolute -left-[9999px] h-0 w-0 opacity-0" />

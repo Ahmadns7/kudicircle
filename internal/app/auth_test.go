@@ -209,6 +209,12 @@ func TestCaptchaFailExpiredReuseAndHoneypot(t *testing.T) {
 	if status != 400 {
 		t.Fatalf("honeypot: %d", status)
 	}
+	// honeypot repeating an identity field = browser autofill, not a bot
+	p = merge(map[string]any{"email": "autofill@example.com", "name": "Auto Fill", "password": "password123"}, captchaPayload(t, ts))
+	p["website"] = "Auto Fill"
+	if status, _ := c.do("POST", "/api/auth/signup", p, ""); status != 201 {
+		t.Fatalf("autofilled honeypot signup: %d", status)
+	}
 	// too-fast form fill
 	p = merge(map[string]any{"email": "fast@example.com", "name": "Fast", "password": "password123"}, captchaPayload(t, ts))
 	p["formStartedAt"] = time.Now().UnixMilli()
