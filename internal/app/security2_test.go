@@ -50,7 +50,7 @@ func TestSecTOTPAndRecoveryCodes(t *testing.T) {
 		t.Fatalf("setup with wrong password = %d, want 401", status)
 	}
 	status, body := user.do("POST", "/api/security/totp/setup",
-		map[string]any{"password": "password123"}, "")
+		map[string]any{"password": "mango-tractor-42"}, "")
 	if status != 200 || body["secret"] == "" || body["otpauthUrl"] == "" {
 		t.Fatalf("setup: %d %v", status, body)
 	}
@@ -98,7 +98,7 @@ func TestSecTOTPAndRecoveryCodes(t *testing.T) {
 	}
 	// Regenerate invalidates old codes.
 	status, body = user.do("POST", "/api/security/recovery-codes/regenerate",
-		map[string]any{"password": "password123"}, "")
+		map[string]any{"password": "mango-tractor-42"}, "")
 	if status != 200 {
 		t.Fatalf("regenerate: %d %v", status, body)
 	}
@@ -111,7 +111,7 @@ func TestSecTOTPAndRecoveryCodes(t *testing.T) {
 		t.Fatalf("disable wrong password = %d, want 401", status)
 	}
 	if status, body := user.do("POST", "/api/security/totp/disable",
-		map[string]any{"password": "password123"}, ""); status != 200 || body["totpEnabled"] != false {
+		map[string]any{"password": "mango-tractor-42"}, ""); status != 200 || body["totpEnabled"] != false {
 		t.Fatalf("disable: %d %v", status, body)
 	}
 	if s.totpEnabled(user.userID) || s.recoveryCodesRemaining(user.userID) != 0 {
@@ -318,7 +318,7 @@ func TestSecExportPasswordPrivacyAndChecks(t *testing.T) {
 	// Password change: step-up, common blocklist, other-session revoke.
 	second := &testClient{t: t, server: mainTS}
 	if status, _ := second.do("POST", "/api/auth/login", map[string]any{
-		"identifier": "exporter@test.chat", "password": "password123"}, ""); status != 200 {
+		"identifier": "exporter@test.chat", "password": "mango-tractor-42"}, ""); status != 200 {
 		t.Fatalf("second login = %d", status)
 	}
 	if status, _ := user.do("POST", "/api/security/change-password", map[string]any{
@@ -326,11 +326,11 @@ func TestSecExportPasswordPrivacyAndChecks(t *testing.T) {
 		t.Fatalf("change pw wrong current = %d, want 401", status)
 	}
 	if status, _ := user.do("POST", "/api/security/change-password", map[string]any{
-		"currentPassword": "password123", "newPassword": "Password123!"}, ""); status != 400 {
+		"currentPassword": "mango-tractor-42", "newPassword": "Password123!"}, ""); status != 400 {
 		t.Fatalf("change pw to common = %d, want 400", status)
 	}
 	if status, body := user.do("POST", "/api/security/change-password", map[string]any{
-		"currentPassword": "password123", "newPassword": "Str0ng!Pass99",
+		"currentPassword": "mango-tractor-42", "newPassword": "Str0ng!Pass99",
 		"confirmPassword": "Str0ng!Pass99"}, ""); status != 200 {
 		t.Fatalf("change pw: %d %v", status, body)
 	}
@@ -415,7 +415,7 @@ func TestSecEmailChangeDeactivatePanicAndCheckup(t *testing.T) {
 		t.Fatalf("email change wrong pw = %d, want 401", status)
 	}
 	if status, body := user.do("POST", "/api/security/change-email", map[string]any{
-		"password": "password123", "newEmail": "New@Test.chat"}, ""); status != 200 {
+		"password": "mango-tractor-42", "newEmail": "New@Test.chat"}, ""); status != 200 {
 		t.Fatalf("email change request: %d %v", status, body)
 	}
 	const confirmToken = "test-confirm-token-0123456789"
@@ -446,7 +446,7 @@ VALUES(?,?,?,datetime('now','+1 hour'))`,
 		t.Fatalf("panic wrong pw = %d, want 401", status)
 	}
 	if status, body := user.do("POST", "/api/security/panic-freeze",
-		map[string]any{"password": "password123"}, ""); status != 200 || body["walletFrozen"] != true {
+		map[string]any{"password": "mango-tractor-42"}, ""); status != 200 || body["walletFrozen"] != true {
 		t.Fatalf("panic freeze: %d %v", status, body)
 	}
 	if !s.walletFrozen(user.userID) {
@@ -457,18 +457,18 @@ VALUES(?,?,?,datetime('now','+1 hour'))`,
 	}
 	relogin := &testClient{t: t, server: mainTS}
 	if status, _ := relogin.do("POST", "/api/auth/login", map[string]any{
-		"identifier": "new@test.chat", "password": "password123"}, ""); status != 200 {
+		"identifier": "new@test.chat", "password": "mango-tractor-42"}, ""); status != 200 {
 		t.Fatalf("relogin after freeze = %d", status)
 	}
 	relogin.server = secTS
 	if status, body := relogin.do("POST", "/api/security/panic-freeze/release",
-		map[string]any{"password": "password123"}, ""); status != 200 || body["walletFrozen"] != false {
+		map[string]any{"password": "mango-tractor-42"}, ""); status != 200 || body["walletFrozen"] != false {
 		t.Fatalf("release freeze: %d %v", status, body)
 	}
 
 	// Deactivate blocks the session; reactivate with credentials.
 	if status, _ := relogin.do("POST", "/api/security/deactivate",
-		map[string]any{"password": "password123"}, ""); status != 200 {
+		map[string]any{"password": "mango-tractor-42"}, ""); status != 200 {
 		t.Fatalf("deactivate = %d, want 200", status)
 	}
 	if !s.accountDeactivated(user.userID) {
@@ -483,7 +483,7 @@ VALUES(?,?,?,datetime('now','+1 hour'))`,
 		t.Fatalf("reactivate wrong pw = %d, want 401", status)
 	}
 	if status, _ := anon2.do("POST", "/api/security/reactivate", map[string]any{
-		"identifier": "new@test.chat", "password": "password123"}, ""); status != 200 {
+		"identifier": "new@test.chat", "password": "mango-tractor-42"}, ""); status != 200 {
 		t.Fatalf("reactivate = %d, want 200", status)
 	}
 	if s.accountDeactivated(user.userID) {
@@ -493,7 +493,7 @@ VALUES(?,?,?,datetime('now','+1 hour'))`,
 	// Security events recorded the journey.
 	back := &testClient{t: t, server: mainTS}
 	if status, _ := back.do("POST", "/api/auth/login", map[string]any{
-		"identifier": "new@test.chat", "password": "password123"}, ""); status != 200 {
+		"identifier": "new@test.chat", "password": "mango-tractor-42"}, ""); status != 200 {
 		t.Fatalf("login after reactivate = %d", status)
 	}
 	back.server = secTS

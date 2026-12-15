@@ -1,25 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Me } from './Freelance'
-import { toast } from './ui'
+import { api, btn, card, chip, input, toast } from './ui'
 
 // Marketplace upgrades UI: milestones, packages, hourly diary, contests,
 // invites/shortlists, saved-search alerts, skill tests/badges/levels,
 // analytics, custom offers. Original MercuReal UI, test-mode money.
 
-const card = 'rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900'
-const input = 'w-full rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800'
-const btn = 'inline-flex min-h-11 items-center justify-center rounded-full bg-amber-500 px-5 py-2 text-sm font-bold text-white transition enabled:hover:bg-amber-600 disabled:opacity-40'
-const chip = 'inline-flex min-h-11 items-center justify-center rounded-full bg-slate-100 px-4 py-1.5 text-sm font-semibold dark:bg-slate-800'
 const small = 'w-36 rounded-2xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800'
 
-async function api<T>(path: string, init?: RequestInit, idemKey?: string): Promise<T> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-  if (idemKey) headers['Idempotency-Key'] = idemKey
-  const res = await fetch(path, { headers, ...init })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error((data as { error?: string }).error ?? 'Something went wrong')
-  return data as T
-}
 const idem = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`)
 export const nairaFmt = (kobo: number) =>
   '₦' + (kobo / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })

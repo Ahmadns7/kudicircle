@@ -1053,18 +1053,21 @@ func (s *Server) s2GroupRole(groupID, userID int64) string {
 	if ownerID == userID {
 		return "owner"
 	}
-	var role string
-	if err := s.db.QueryRow(`SELECT role FROM s2_group_roles WHERE group_id=? AND user_id=?`,
-		groupID, userID).Scan(&role); err == nil {
-		return role
-	}
+	// Membership first: a stale role row (e.g. left behind before
+	// leaveGroup started deleting roles) must not grant admin/moderator
+	// powers to someone who is no longer in the group.
 	var member int
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM group_members WHERE group_id=? AND user_id=?`,
 		groupID, userID).Scan(&member)
-	if member > 0 {
-		return "member"
+	if member == 0 {
+		return ""
 	}
-	return ""
+	var role string
+	if err := s.db.QueryRow(`SELECT role FROM s2_group_roles WHERE group_id=? AND user_id=?`,
+		groupID, userID).Scan(&role); err == nil && role != "" {
+		return role
+	}
+	return "member"
 }
 
 func (s *Server) s2GroupInfo(w http.ResponseWriter, r *http.Request, user *User) {

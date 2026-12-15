@@ -282,11 +282,17 @@ func (s *Server) rateLimitMoney(userID int64, route string) bool {
 	return true
 }
 
-// moneyGuard applies origin + rate-limit checks. Returns false after writing
-// the error response.
+// moneyGuard applies origin + panic-freeze + rate-limit checks. Returns
+// false after writing the error response. Every money route funnels
+// through here, so a panic-frozen wallet (security2.go) cannot move
+// money on any of them until the owner releases the freeze.
 func (s *Server) moneyGuard(w http.ResponseWriter, r *http.Request, user *User, route string) bool {
 	if !checkOrigin(r) {
 		fail(w, 403, "cross-origin request blocked")
+		return false
+	}
+	if s.walletFrozen(user.ID) {
+		fail(w, 403, "your wallet is panic-frozen — release the freeze in Security settings before moving money")
 		return false
 	}
 	if !s.rateLimitMoney(user.ID, route) {
@@ -636,6 +642,11 @@ func (s *Server) adminReviewCashout(w http.ResponseWriter, r *http.Request, user
 			if err := tx.QueryRow(`SELECT user_id,amount_kobo,fee_kobo FROM cashout_requests WHERE id=?`,
 				id).Scan(&ownerID, &amount, &fee); err != nil {
 				return nil, 404, "cash-out not found"
+			}
+			if ownerID == user.ID {
+				// Separation of duties: an admin's own cash-out must be
+				// reviewed by a different admin.
+				return nil, 403, "you cannot review your own cash-out — another admin must do it"
 			}
 			newStatus := "approved"
 			if !in.Approve {

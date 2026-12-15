@@ -71,6 +71,13 @@ body {
 }
 
 #root { min-width: 0; }
+
+/* No grey tap flash / double-tap-zoom delay on any button (the shared
+   btn/chip classes in ui.tsx carry the same utilities). */
+button {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
 img, video { max-width: 100%; }
 
 ::selection { background: var(--color-brand-100); color: var(--kc-text-strong); }

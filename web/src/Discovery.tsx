@@ -1,26 +1,16 @@
 import { useCallback, useEffect, useState } from 'react'
-import { EmptyState, ViewSkeleton, toast } from './ui'
+import { EmptyState, ViewSkeleton, api, btn, card, chip, input, toast } from './ui'
 
 // Batch B (features 21-40): profiles & discovery hub.
 // Completeness, availability/languages/timezone, response + repeat-client
 // stats, endorsements, recommendations, portfolio pins, profile views /
 // who-viewed-me, people you may know, trending skills, category tree,
 // faceted search + recent searches + autocomplete, compare, saved
-// collections, and a shareable profile card. Style/api helpers duplicated
-// locally (same pattern as Freelance/Growth/Market) to avoid cycles.
+// collections, and a shareable profile card. Shared api/style helpers
+// come from ui.tsx.
 
-const card = 'rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900'
-const input = 'w-full rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800'
-const btn = 'inline-flex min-h-11 items-center justify-center rounded-full bg-amber-500 px-5 py-2 text-sm font-bold text-white transition enabled:hover:bg-amber-600 disabled:opacity-40'
-const chip = 'inline-flex min-h-11 items-center justify-center rounded-full bg-slate-100 px-4 py-1.5 text-sm font-semibold dark:bg-slate-800'
 const smallChip = 'inline-flex items-center rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold dark:bg-slate-800'
 
-async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...init })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error((data as { error?: string }).error ?? 'Something went wrong')
-  return data as T
-}
 const err = (e: unknown) => toast(e instanceof Error ? e.message : 'Something went wrong', 'error')
 const naira = (kobo: number) =>
   '₦' + (kobo / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })

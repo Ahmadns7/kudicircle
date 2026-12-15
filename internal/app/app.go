@@ -634,11 +634,14 @@ func (s *Server) updateMe(w http.ResponseWriter, r *http.Request, user *User) {
 		fail(w, 400, "username must be 3-30 lowercase letters, numbers, or underscores")
 		return
 	}
-	var taken int
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM users WHERE username=? AND id<>?`, username, user.ID).Scan(&taken)
-	if taken > 0 {
-		fail(w, 409, "that username is taken")
-		return
+	if username != user.Username {
+		// Rename: same reserved/brand/taken/similar guard as signup.
+		// Keeping the current name skips it, so a legacy name can never
+		// block an unrelated profile edit.
+		if problem := s.usernameGuardProblem(username, user.ID); problem != "" {
+			fail(w, 409, problem)
+			return
+		}
 	}
 	_, err := s.db.Exec(`UPDATE users SET name=?,bio=?,location=?,status=?,username=? WHERE id=?`,
 		strings.TrimSpace(in.Name), strings.TrimSpace(in.Bio), strings.TrimSpace(in.Location), strings.TrimSpace(in.Status), username, user.ID)
@@ -744,7 +747,10 @@ func scanPost(rows interface{ Scan(...any) error }) (Post, error) {
 
 func (s *Server) fetchPosts(user *User, where string, args ...any) ([]Post, error) {
 	full := append([]any{user.ID, user.ID}, args...)
-	rows, err := s.db.Query(postSelect+where+` ORDER BY p.id DESC LIMIT 100`, full...)
+	// Moderation-hidden posts never leave through a post read, whatever
+	// WHERE fragment the caller built (feed, profile, group, search,
+	// saved, memories, pinned, shared original, ...).
+	rows, err := s.db.Query(postSelect+where+` AND p.moderation_hidden=0 ORDER BY p.id DESC LIMIT 100`, full...)
 	if err != nil {
 		return nil, err
 	}
@@ -770,8 +776,12 @@ func (s *Server) queryPosts(w http.ResponseWriter, user *User, where string, arg
 
 func (s *Server) listPosts(w http.ResponseWriter, r *http.Request, user *User) {
 	since, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
-	args := append(visibleArgs(user.ID), since)
-	s.queryPosts(w, user, `WHERE p.group_id=0 AND `+visibleClause+` AND p.id>?`, args...)
+	args := append(visibleArgs(user.ID), user.ID, since)
+	// Muted authors are filtered out of the feed (their posts remain
+	// reachable from their profile; mute is a feed preference).
+	s.queryPosts(w, user, `WHERE p.group_id=0 AND `+visibleClause+`
+		AND NOT EXISTS(SELECT 1 FROM user_mutes m WHERE m.muter_id=? AND m.muted_id=p.author_id)
+		AND p.id>?`, args...)
 }
 
 func (s *Server) userPosts(w http.ResponseWriter, r *http.Request, user *User) {
@@ -959,8 +969,13 @@ func (s *Server) createComment(w http.ResponseWriter, r *http.Request, user *Use
 		fail(w, 400, "comment must be 1-1000 characters")
 		return
 	}
-	if _, _, ok := s.canViewPost(user, id); !ok {
+	postAuthor, _, ok := s.canViewPost(user, id)
+	if !ok {
 		fail(w, 404, "post not found")
+		return
+	}
+	if s.eitherBlocked(user.ID, postAuthor) {
+		fail(w, 403, "you cannot comment on this post")
 		return
 	}
 	parentID := int64(0)
@@ -970,6 +985,10 @@ func (s *Server) createComment(w http.ResponseWriter, r *http.Request, user *Use
 		if err := s.db.QueryRow(`SELECT author_id,parent_id FROM comments WHERE id=? AND post_id=?`, in.ParentID, id).
 			Scan(&parentAuthor, &grandparent); err != nil {
 			fail(w, 400, "parent comment not found on this post")
+			return
+		}
+		if s.eitherBlocked(user.ID, parentAuthor) {
+			fail(w, 403, "you cannot reply to this comment")
 			return
 		}
 		parentID = in.ParentID
@@ -1060,6 +1079,10 @@ func (s *Server) poke(w http.ResponseWriter, r *http.Request, user *User) {
 		fail(w, 404, "user not found")
 		return
 	}
+	if s.eitherBlocked(user.ID, id) {
+		fail(w, 403, "you cannot poke this user")
+		return
+	}
 	s.notify(id, user.ID, "poke", user.Name+" poked you", user.ID)
 	writeJSON(w, 201, map[string]bool{"ok": true})
 }
@@ -1104,6 +1127,10 @@ func (s *Server) requestFriend(w http.ResponseWriter, r *http.Request, user *Use
 		fail(w, 400, "you cannot friend yourself")
 		return
 	}
+	if s.eitherBlocked(user.ID, id) {
+		fail(w, 403, "you cannot send this user a friend request")
+		return
+	}
 	if s.friendStatus(user.ID, id) != "none" {
 		writeJSON(w, 200, map[string]bool{"ok": true})
 		return
@@ -1136,7 +1163,8 @@ func (s *Server) acceptFriend(w http.ResponseWriter, r *http.Request, user *User
 func (s *Server) listMessages(w http.ResponseWriter, r *http.Request, user *User) {
 	other, _ := strconv.ParseInt(r.PathValue("userId"), 10, 64)
 	rows, err := s.db.Query(`SELECT id,from_id,to_id,body,created_at FROM messages
-WHERE (from_id=? AND to_id=?) OR (from_id=? AND to_id=?) ORDER BY id LIMIT 200`, user.ID, other, other, user.ID)
+WHERE ((from_id=? AND to_id=?) OR (from_id=? AND to_id=?)) AND moderation_hidden=0
+ORDER BY id LIMIT 200`, user.ID, other, other, user.ID)
 	if err != nil {
 		fail(w, 500, "could not load messages")
 		return
@@ -1157,6 +1185,10 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request, user *User)
 	var in struct{ Body string }
 	if err := readJSON(r, &in); err != nil || strings.TrimSpace(in.Body) == "" || len(in.Body) > 2000 {
 		fail(w, 400, "message must be 1-2000 characters")
+		return
+	}
+	if s.eitherBlocked(user.ID, other) {
+		fail(w, 403, "you cannot message this user")
 		return
 	}
 	if _, err := s.db.Exec(`INSERT INTO messages(from_id,to_id,body) VALUES(?,?,?)`, user.ID, other, strings.TrimSpace(in.Body)); err != nil {
@@ -1243,6 +1275,9 @@ func (s *Server) joinGroup(w http.ResponseWriter, r *http.Request, user *User) {
 func (s *Server) leaveGroup(w http.ResponseWriter, r *http.Request, user *User) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	_, _ = s.db.Exec(`DELETE FROM group_members WHERE group_id=? AND user_id=?`, id, user.ID)
+	// A granted admin/moderator role does not survive leaving: rejoining
+	// later must start as a plain member, not restore old privileges.
+	_, _ = s.db.Exec(`DELETE FROM s2_group_roles WHERE group_id=? AND user_id=?`, id, user.ID)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
@@ -1352,6 +1387,15 @@ func (s *Server) adminBan(w http.ResponseWriter, r *http.Request, user *User) {
 	banned := 0
 	if in.Banned {
 		banned = 1
+	}
+	var targetAdmin int
+	if err := s.db.QueryRow(`SELECT is_admin FROM users WHERE id=?`, id).Scan(&targetAdmin); err != nil {
+		fail(w, 404, "user not found")
+		return
+	}
+	if banned == 1 && targetAdmin == 1 {
+		fail(w, 403, "admins cannot be banned")
+		return
 	}
 	res, err := s.db.Exec(`UPDATE users SET is_banned=? WHERE id=?`, banned, id)
 	if err != nil {

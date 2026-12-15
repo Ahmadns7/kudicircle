@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { clearInstallPrompt, getInstallPrompt, subscribeInstallPrompt } from './install'
+import { btnBase, card } from './ui'
 
 // Public landing page for logged-out visitors.
 // Data: GET /api/public/landing (built in parallel with this page). If it
@@ -78,9 +79,8 @@ const PREVIEW_SERVICES: LandingService[] = [
 const naira = (kobo: number) =>
   '₦' + (kobo / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-const card = 'rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900'
-const btnPrimary = 'inline-flex min-h-11 items-center justify-center rounded-full bg-amber-500 px-6 py-2.5 text-sm font-bold text-white transition hover:bg-amber-600'
-const btnGhost = 'inline-flex min-h-11 items-center justify-center rounded-full border border-slate-300 px-6 py-2.5 text-sm font-bold text-slate-800 transition hover:bg-slate-100 dark:border-slate-700 dark:text-white dark:hover:bg-slate-800'
+const btnPrimary = `${btnBase} bg-amber-500 px-6 py-2.5 font-bold text-white hover:bg-amber-600 active:bg-amber-700`
+const btnGhost = `${btnBase} border border-slate-300 px-6 py-2.5 font-bold text-slate-800 hover:bg-slate-100 active:bg-slate-200 dark:border-slate-700 dark:text-white dark:hover:bg-slate-800 dark:active:bg-slate-700`
 
 function Logo({ size = 'h-9 w-9' }: { size?: string }) {
   return (
@@ -265,6 +265,10 @@ function InstallBanner() {
   })
   if (!promptEvent || dismissed) return null
   return (
+    <>
+    {/* Bottom padding in flow: the fixed banner below would otherwise
+        cover the footer when scrolled to the end of the page. */}
+    <div aria-hidden="true" className="h-36 sm:h-32" />
     <div role="region" aria-label="Install KudiCircle"
       className="fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-md items-center gap-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-xl sm:inset-x-auto sm:right-6 sm:mx-0 dark:border-slate-700 dark:bg-slate-900">
       <Logo size="h-11 w-11 shrink-0" />
@@ -289,6 +293,7 @@ function InstallBanner() {
         <span aria-hidden="true">×</span>
       </button>
     </div>
+    </>
   )
 }
 

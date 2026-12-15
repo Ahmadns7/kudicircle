@@ -157,20 +157,25 @@ func (s *Server) notifyMentions(actor *User, body string, refID int64) {
 
 // --- audience visibility ---
 
-// visibleClause is a WHERE fragment (with two ? args: viewer, viewer) that
-// enforces post audience: public for all, friends for accepted friends,
-// only-me for the author alone.
-const visibleClause = `(p.author_id=? OR p.audience='public' OR (p.audience='friends' AND EXISTS(
+// visibleClause is a WHERE fragment (with three ? args: viewer, viewer,
+// viewer) that enforces post audience: public for all, friends for
+// accepted friends, only-me for the author alone. Moderation-hidden
+// posts are excluded for everyone, author included.
+const visibleClause = `(p.moderation_hidden=0 AND (p.author_id=? OR p.audience='public' OR (p.audience='friends' AND EXISTS(
   SELECT 1 FROM friendships f WHERE f.status='accepted' AND
-  ((f.requester_id=? AND f.addressee_id=p.author_id) OR (f.requester_id=p.author_id AND f.addressee_id=?)))))`
+  ((f.requester_id=? AND f.addressee_id=p.author_id) OR (f.requester_id=p.author_id AND f.addressee_id=?))))))`
 
 func visibleArgs(viewerID int64) []any { return []any{viewerID, viewerID, viewerID} }
 
 // canViewPost reports whether viewer may see the post, plus its author/audience.
 func (s *Server) canViewPost(viewer *User, postID int64) (authorID int64, audience string, ok bool) {
-	err := s.db.QueryRow(`SELECT author_id,audience FROM posts WHERE id=?`, postID).Scan(&authorID, &audience)
+	var hidden int
+	err := s.db.QueryRow(`SELECT author_id,audience,moderation_hidden FROM posts WHERE id=?`, postID).Scan(&authorID, &audience, &hidden)
 	if err != nil {
 		return 0, "", false
+	}
+	if hidden == 1 && !viewer.IsAdmin {
+		return authorID, audience, false
 	}
 	if authorID == viewer.ID || audience == "public" {
 		return authorID, audience, true
@@ -445,20 +450,22 @@ func (s *Server) editPost(w http.ResponseWriter, r *http.Request, user *User) {
 		return
 	}
 	in.Body, in.Title = strings.TrimSpace(in.Body), strings.TrimSpace(in.Title)
-	if in.Audience == "" {
-		in.Audience = "public"
-	}
-	if !validAudience(in.Audience) || len(in.Body) > 10000 || len(in.Title) > 200 {
+	if (in.Audience != "" && !validAudience(in.Audience)) || len(in.Body) > 10000 || len(in.Title) > 200 {
 		fail(w, 400, "invalid audience or fields too long")
 		return
 	}
 	var author int64
-	var imageURL string
+	var imageURL, currentAudience string
 	var sharedID int64
-	if err := s.db.QueryRow(`SELECT author_id,image_url,shared_post_id FROM posts WHERE id=?`, id).
-		Scan(&author, &imageURL, &sharedID); err != nil || author != user.ID {
+	if err := s.db.QueryRow(`SELECT author_id,image_url,shared_post_id,audience FROM posts WHERE id=?`, id).
+		Scan(&author, &imageURL, &sharedID, &currentAudience); err != nil || author != user.ID {
 		fail(w, 404, "post not found")
 		return
+	}
+	if in.Audience == "" {
+		// Omitted audience keeps the post's existing one — editing a
+		// friends/only-me post must not silently make it public.
+		in.Audience = currentAudience
 	}
 	if in.Body == "" && imageURL == "" && sharedID == 0 {
 		fail(w, 400, "post body cannot be empty")
@@ -512,6 +519,12 @@ func (s *Server) toggleFollow(w http.ResponseWriter, r *http.Request, user *User
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM users WHERE id=? AND is_banned=0`, id).Scan(&exists)
 	if exists == 0 {
 		fail(w, 404, "user not found")
+		return
+	}
+	var already int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM follows WHERE follower_id=? AND followee_id=?`, user.ID, id).Scan(&already)
+	if already == 0 && s.eitherBlocked(user.ID, id) {
+		fail(w, 403, "you cannot follow this user")
 		return
 	}
 	res, _ := s.db.Exec(`DELETE FROM follows WHERE follower_id=? AND followee_id=?`, user.ID, id)

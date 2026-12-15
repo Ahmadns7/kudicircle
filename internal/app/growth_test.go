@@ -38,7 +38,7 @@ func signupWithReferral(t *testing.T, ts *httptest.Server, email, name string, e
 	t.Helper()
 	c := &testClient{t: t, server: ts}
 	payload := merge(map[string]any{
-		"email": email, "name": name, "password": "password123",
+		"email": email, "name": name, "password": "mango-tractor-42",
 	}, captchaPayload(t, ts))
 	for k, v := range extra {
 		payload[k] = v

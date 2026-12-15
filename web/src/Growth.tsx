@@ -1,22 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
-import { EmptyState, toast } from './ui'
+import { EmptyState, api, btn, card, chip, input, toast } from './ui'
 
 // Growth + admin UI: admin analytics dashboard, web-push settings and
 // referrals. Lazy-loaded from App/Freelance so none of this lands in the
-// main bundle. Style constants + api/naira helpers are duplicated locally
-// (same pattern as App/Freelance/Market) to avoid circular imports.
-
-const card = 'rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900'
-const input = 'w-full rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800'
-const btn = 'inline-flex min-h-11 items-center justify-center rounded-full bg-amber-500 px-5 py-2 text-sm font-bold text-white transition enabled:hover:bg-amber-600 disabled:opacity-40'
-const chip = 'inline-flex min-h-11 items-center justify-center rounded-full bg-slate-100 px-4 py-1.5 text-sm font-semibold dark:bg-slate-800'
-
-async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...init })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error((data as { error?: string }).error ?? 'Something went wrong')
-  return data as T
-}
+// main bundle. Shared api/style helpers come from ui.tsx.
 
 const naira = (kobo: number) =>
   '₦' + (kobo / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -367,8 +354,9 @@ export function PushSettingsCard() {
       const reg = await serviceWorkerReady(8000)
       const sub = await reg.pushManager.getSubscription()
       if (sub) {
-        const body = JSON.stringify(subscriptionBody(sub))
-        await api('/api/push/subscriptions', { method: 'DELETE', body })
+        // Server identifies the subscription by endpoint alone; the
+        // p256dh/auth keys are only needed when subscribing.
+        await api('/api/push/subscriptions', { method: 'DELETE', body: JSON.stringify({ endpoint: sub.endpoint }) })
         await sub.unsubscribe()
       }
       toast('Push notifications disabled on this device', 'success')

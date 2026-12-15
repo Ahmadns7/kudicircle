@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { EmptyState, toast } from './ui'
+import { EmptyState, api, btn, card, chip, input, toast } from './ui'
 
 // Batch E (features 81–100): notifications center, admin platform
 // tools, help/rules/transparency, theme + accessibility settings,
 // data-saver, keyboard shortcuts, offline draft queue.
-// Lazy-load from App like Growth/Freelance; style constants + api
-// helper duplicated locally (same pattern as App/Growth/Market).
+// Lazy-load from App like Growth/Freelance; shared api/style helpers
+// come from ui.tsx.
 //
 // Coordinator integration (App.tsx / index.css / main.tsx):
 //   import PlatformHub, { applyTheme, AnnouncementBanner,
@@ -22,18 +22,8 @@ import { EmptyState, toast } from './ui'
 //     used here: html.dark / html.light, html.kc-text-lg|xl,
 //     html.kc-reduce-motion, html.kc-data-saver.
 
-const card = 'rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900'
-const input = 'w-full rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800'
-const btn = 'inline-flex min-h-11 items-center justify-center rounded-full bg-amber-500 px-5 py-2 text-sm font-bold text-white transition enabled:hover:bg-amber-600 disabled:opacity-40'
-const chip = 'inline-flex min-h-11 items-center justify-center rounded-full bg-slate-100 px-4 py-1.5 text-sm font-semibold dark:bg-slate-800'
 const heading = 'text-lg font-extrabold text-slate-900 dark:text-white'
 
-async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...init })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error((data as { error?: string }).error ?? 'Something went wrong')
-  return data as T
-}
 const errText = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong')
 
 // --- 95/96/97: theme, text size, reduced motion, data saver ---

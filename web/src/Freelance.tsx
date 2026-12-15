@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
-import { Skeleton, ViewSkeleton, toast } from './ui'
+import { ErrorBoundary, Skeleton, ViewSkeleton, api, btn, card, chip, input, toast } from './ui'
 
 // All Market UI is a separate chunk, loaded when Freelance first opens
 // (a static import of any Market export would defeat the split).
@@ -19,20 +19,6 @@ const PushSettingsCard = lazy(() => import('./Growth').then((m) => ({ default: m
 // All money is integer kobo from the API; displayed as ₦ with 2 decimals.
 
 export type Me = { id: number; name: string; username: string; avatarUrl: string; isAdmin: boolean }
-
-const card = 'rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900'
-const input = 'w-full rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800'
-const btn = 'inline-flex min-h-11 items-center justify-center rounded-full bg-amber-500 px-5 py-2 text-sm font-bold text-white transition enabled:hover:bg-amber-600 disabled:opacity-40'
-const chip = 'inline-flex min-h-11 items-center justify-center rounded-full bg-slate-100 px-4 py-1.5 text-sm font-semibold dark:bg-slate-800'
-
-async function api<T>(path: string, init?: RequestInit, idem?: string): Promise<T> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-  if (idem) headers['Idempotency-Key'] = idem
-  const res = await fetch(path, { headers, ...init })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error((data as { error?: string }).error ?? 'Something went wrong')
-  return data as T
-}
 
 const idem = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`)
 export const naira = (kobo: number) =>
@@ -213,8 +199,8 @@ export function WalletView({ me }: { me: Me }) {
         </div>
       </div>
       <div className="mt-4 space-y-4">
-        <Suspense fallback={<Skeleton className="h-40 rounded-3xl" />}><ReferralCard /></Suspense>
-        <Suspense fallback={<Skeleton className="h-40 rounded-3xl" />}><PushSettingsCard /></Suspense>
+        <ErrorBoundary><Suspense fallback={<Skeleton className="h-40 rounded-3xl" />}><ReferralCard /></Suspense></ErrorBoundary>
+        <ErrorBoundary><Suspense fallback={<Skeleton className="h-40 rounded-3xl" />}><PushSettingsCard /></Suspense></ErrorBoundary>
       </div>
       {me.isAdmin && <AdminMoney />}
     </div>
@@ -354,10 +340,10 @@ export function FreelanceView({ me, goProfile, openChat }: {
       {tab === 'freelancers' && <FreelancersTab goProfile={goProfile} me={me} />}
       {tab === 'services' && <ServicesTab me={me} goProfile={goProfile} />}
       {tab === 'jobs' && <JobsTab me={me} goProfile={goProfile} openChat={openChat} />}
-      {tab === 'contests' && <Suspense fallback={<ViewSkeleton label="Loading contests…" />}><ContestsTab me={me} /></Suspense>}
-      {tab === 'offers' && <Suspense fallback={<ViewSkeleton label="Loading offers…" />}><OffersTab me={me} /></Suspense>}
+      {tab === 'contests' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading contests…" />}><ContestsTab me={me} /></Suspense></ErrorBoundary>}
+      {tab === 'offers' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading offers…" />}><OffersTab me={me} /></Suspense></ErrorBoundary>}
       {tab === 'contracts' && <ContractsTab me={me} openChat={openChat} />}
-      {tab === 'more' && <Suspense fallback={<ViewSkeleton label="Loading alerts and analytics…" />}><MarketMoreTab me={me} /></Suspense>}
+      {tab === 'more' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading alerts and analytics…" />}><MarketMoreTab me={me} /></Suspense></ErrorBoundary>}
       {tab === 'mine' && <MyFreelanceTab me={me} />}
     </div>
   )
@@ -377,7 +363,7 @@ function FreelancerCard({ f, goProfile, me }: { f: Freelancer; goProfile: (id: n
           <p className="truncate text-sm text-slate-500">{f.headline}</p>
           <p className="text-xs text-slate-500">@{f.username} · {f.availability}{f.online ? ' · online' : ''} · {f.completedCount} completed</p>
           <Stars avg={f.ratingAvg} count={f.ratingCount} />
-          <Suspense fallback={null}><BadgesLine userId={f.userId} /></Suspense>
+          <ErrorBoundary fallback={null}><Suspense fallback={null}><BadgesLine userId={f.userId} /></Suspense></ErrorBoundary>
         </div>
       </div>
       {f.about && <p className="mt-3 break-words text-sm">{f.about}</p>}
@@ -400,10 +386,12 @@ function FreelancerCard({ f, goProfile, me }: { f: Freelancer; goProfile: (id: n
       )}
       {me && me.id !== f.userId && (
         <div className="mt-3 flex flex-wrap gap-2">
-          <Suspense fallback={<Skeleton className="h-11 w-28 rounded-full" />}>
-            <FavoriteButton freelancerId={f.userId} />
-            <SendOfferButton freelancerId={f.userId} freelancerName={f.name} />
-          </Suspense>
+          <ErrorBoundary fallback={null}>
+            <Suspense fallback={<Skeleton className="h-11 w-28 rounded-full" />}>
+              <FavoriteButton freelancerId={f.userId} />
+              <SendOfferButton freelancerId={f.userId} freelancerName={f.name} />
+            </Suspense>
+          </ErrorBoundary>
         </div>
       )}
       {f.reviews && f.reviews.length > 0 && (
@@ -492,7 +480,7 @@ function ServicesTab({ me, goProfile }: { me: Me; goProfile: (id: number) => voi
                 }}>Hire</button>
               )}
             </div>
-            <Suspense fallback={null}><ServiceExtrasView serviceId={sv.id} isOwner={sv.freelancerId === me.id} canHire={sv.freelancerId !== me.id} basePrice={sv.priceKobo} /></Suspense>
+            <ErrorBoundary fallback={null}><Suspense fallback={null}><ServiceExtrasView serviceId={sv.id} isOwner={sv.freelancerId === me.id} canHire={sv.freelancerId !== me.id} basePrice={sv.priceKobo} /></Suspense></ErrorBoundary>
           </article>
         ))}
       </div>
@@ -875,7 +863,7 @@ function ContractDetail({ me, contract: c, refresh, openChat }: {
           </button>
         </div>
       )}
-      <Suspense fallback={null}><ContractMarketTools me={me} contract={c} refresh={refresh} /></Suspense>
+      <ErrorBoundary fallback={null}><Suspense fallback={null}><ContractMarketTools me={me} contract={c} refresh={refresh} /></Suspense></ErrorBoundary>
       {c.reviews?.map((r) => (
         <p key={r.id} className="mt-2 text-sm">
           <span className="font-semibold text-amber-600">{'★'.repeat(r.stars)}</span> {r.body}

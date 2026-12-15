@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { act, api, btn, input, type ApiError } from './ui'
 
 export type AuthUser = {
   id: number; email?: string; emailVerified?: boolean; name: string; username: string
@@ -6,21 +7,6 @@ export type AuthUser = {
   isAdmin: boolean; friendStatus?: string; followers: number; following: number; isFollowing: boolean
 }
 
-type ApiError = Error & { captchaRequired?: boolean; twoFactorRequired?: boolean }
-
-async function authApi<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...init })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) {
-    const err = new Error((data as { error?: string }).error ?? 'Something went wrong') as ApiError
-    err.captchaRequired = (data as { captchaRequired?: boolean }).captchaRequired
-    err.twoFactorRequired = (data as { twoFactorRequired?: boolean }).twoFactorRequired
-    throw err
-  }
-  return data as T
-}
-
-const input = 'w-full rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800'
 const label = 'block text-left text-sm font-semibold text-slate-600 dark:text-slate-300'
 
 function passwordScore(pw: string): { score: number; text: string } {
@@ -39,7 +25,7 @@ function Captcha({ value, onChange, onToken, reloadKey }: {
   const [image, setImage] = useState('')
   const load = useCallback(async () => {
     try {
-      const c = await authApi<{ token: string; image: string }>('/api/auth/captcha')
+      const c = await api<{ token: string; image: string }>('/api/auth/captcha')
       onToken(c.token)
       setImage(c.image)
       onChange('')
@@ -125,6 +111,7 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
   const [captchaReload, setCaptchaReload] = useState(0)
   const [needCaptcha, setNeedCaptcha] = useState(false)
   const [need2fa, setNeed2fa] = useState(false)
+  const [deactivated, setDeactivated] = useState(false)
   const [twoFactorCode, setTwoFactorCode] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -134,13 +121,13 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
   const formStartedAt = useRef(Date.now())
 
   const switchMode = (m: Mode) => {
-    setMode(m); setError(''); setNotice(''); formStartedAt.current = Date.now()
+    setMode(m); setError(''); setNotice(''); setDeactivated(false); formStartedAt.current = Date.now()
     setCaptchaReload((n) => n + 1)
   }
 
   useEffect(() => {
     if (!verifyToken) return
-    authApi('/api/auth/verify-email', { method: 'POST', body: JSON.stringify({ token: verifyToken }) })
+    api('/api/auth/verify-email', { method: 'POST', body: JSON.stringify({ token: verifyToken }) })
       .then(() => setNotice('Email verified — you can sign in now.'))
       .catch((e) => setError(e instanceof Error ? e.message : 'Verification failed'))
     window.history.replaceState({}, '', window.location.pathname)
@@ -150,7 +137,7 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
     if (mode !== 'signup' || !username.trim()) { setUsernameState(''); return }
     const t = setTimeout(async () => {
       try {
-        const r = await authApi<{ available: boolean; reason?: string }>(
+        const r = await api<{ available: boolean; reason?: string }>(
           `/api/auth/username-available?username=${encodeURIComponent(username.trim())}`)
         setUsernameState(r.available ? '✓ Username available' : `✗ ${r.reason ?? 'That username is taken'}`)
       } catch { setUsernameState('') }
@@ -165,13 +152,55 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
     formStartedAt: formStartedAt.current,
   })
 
+  function handleAuthError(err: unknown) {
+    const e2 = err as ApiError
+    setNotice('')
+    setError(e2.message || 'Something went wrong')
+    if (e2.deactivated) setDeactivated(true)
+    if (e2.twoFactorRequired) setNeed2fa(true)
+    if (e2.captchaRequired) {
+      setNeedCaptcha(true)
+      setCaptchaReload((n) => n + 1)
+    }
+  }
+
+  async function attemptLogin() {
+    const user = await api<AuthUser>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        identifier: identifier.trim(), password, rememberMe: remember,
+        captchaToken, captchaAnswer: captcha.trim(), website: honeypot, twoFactorCode: twoFactorCode.trim(),
+      }),
+    })
+    onAuthed(user)
+  }
+
+  // Deactivated account: reactivate with the credentials already typed,
+  // then sign straight in (2FA/captcha, if required, surface as usual).
+  async function reactivate() {
+    setError(''); setNotice(''); setBusy(true)
+    try {
+      await api('/api/security/reactivate', {
+        method: 'POST',
+        body: JSON.stringify({ identifier: identifier.trim(), password }),
+      })
+      setDeactivated(false)
+      setNotice('Account reactivated — signing you in…')
+      await attemptLogin()
+    } catch (err) {
+      handleAuthError(err)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     setError(''); setNotice(''); setBusy(true)
     try {
       if (mode === 'signup') {
         if (password !== confirm) throw new Error('Passwords do not match')
-        const user = await authApi<AuthUser>('/api/auth/signup', {
+        const user = await api<AuthUser>('/api/auth/signup', {
           method: 'POST',
           body: JSON.stringify({
             name: name.trim(), username: username.trim(), email: email.trim(),
@@ -183,16 +212,9 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
         setReferralCode('')
         onAuthed(user)
       } else if (mode === 'login') {
-        const user = await authApi<AuthUser>('/api/auth/login', {
-          method: 'POST',
-          body: JSON.stringify({
-            identifier: identifier.trim(), password, rememberMe: remember,
-            captchaToken, captchaAnswer: captcha.trim(), website: honeypot, twoFactorCode: twoFactorCode.trim(),
-          }),
-        })
-        onAuthed(user)
+        await attemptLogin()
       } else if (mode === 'forgot') {
-        const r = await authApi<{ message: string }>('/api/auth/forgot-password', {
+        const r = await api<{ message: string }>('/api/auth/forgot-password', {
           method: 'POST',
           body: JSON.stringify({ identifier: identifier.trim(), ...botFields() }),
         })
@@ -200,7 +222,7 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
         setCaptchaReload((n) => n + 1)
       } else {
         if (password !== confirm) throw new Error('Passwords do not match')
-        const r = await authApi<{ message: string }>('/api/auth/reset-password', {
+        const r = await api<{ message: string }>('/api/auth/reset-password', {
           method: 'POST',
           body: JSON.stringify({ token: resetToken, password, confirmPassword: confirm }),
         })
@@ -209,13 +231,7 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
         setMode('login')
       }
     } catch (err) {
-      const e2 = err as ApiError
-      setError(e2.message || 'Something went wrong')
-      if (e2.twoFactorRequired) setNeed2fa(true)
-      if (e2.captchaRequired) {
-        setNeedCaptcha(true)
-        setCaptchaReload((n) => n + 1)
-      }
+      handleAuthError(err)
     } finally {
       setBusy(false)
     }
@@ -237,6 +253,17 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
         </p>
         {error && <p role="alert" className="mt-4 rounded-2xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-600 dark:bg-red-950">{error}</p>}
         {notice && <p role="status" className="mt-4 rounded-2xl bg-green-50 px-4 py-3 text-sm font-semibold text-green-700 dark:bg-green-950 dark:text-green-300">{notice}</p>}
+        {deactivated && mode === 'login' && (
+          <div role="alert" className="mt-4 rounded-2xl bg-amber-50 px-4 py-3 text-left text-sm dark:bg-amber-950">
+            <p className="font-semibold text-amber-800 dark:text-amber-200">
+              This account is deactivated. Reactivate it with the email/username and password above, then sign in.
+            </p>
+            <button type="button" disabled={busy || !identifier.trim() || !password} onClick={reactivate}
+              className={`${btn} mt-3 w-full`}>
+              {busy ? 'Please wait…' : 'Reactivate my account'}
+            </button>
+          </div>
+        )}
         {mode === 'signup' && referralCode && (
           <p role="status" className="mt-4 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">
             🎁 Referral code applied: {referralCode} — you and your inviter can each earn ₦500 after your first completed contract.
@@ -275,7 +302,7 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
             <div>
               <label className={label} htmlFor="identifier">Email or username</label>
               <input id="identifier" autoComplete="username" required value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)} placeholder="you@example.com or ahmad_dev" className={`${input} mt-1`} />
+                onChange={(e) => { setIdentifier(e.target.value); setDeactivated(false) }} placeholder="you@example.com or ahmad_dev" className={`${input} mt-1`} />
             </div>
           )}
           {mode !== 'forgot' && (
@@ -313,7 +340,7 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
             </label>
           )}
           <button type="submit" disabled={busy}
-            className="w-full rounded-full bg-amber-500 py-3.5 font-bold text-white transition enabled:hover:bg-amber-600 disabled:opacity-50">
+            className="w-full touch-manipulation rounded-full bg-amber-500 py-3.5 font-bold text-white transition [-webkit-tap-highlight-color:transparent] [touch-action:manipulation] enabled:hover:bg-amber-600 active:scale-[0.98] active:bg-amber-700 disabled:opacity-50">
             {busy ? 'Please wait…' : mode === 'signup' ? 'Create account' : mode === 'login' ? 'Sign in' : mode === 'forgot' ? 'Create reset link' : 'Set new password'}
           </button>
         </form>
@@ -342,7 +369,7 @@ export function SessionsCard() {
   const [sessions, setSessions] = useState<Session[]>([])
   const [message, setMessage] = useState('')
   const load = useCallback(async () => {
-    try { setSessions(await authApi<Session[]>('/api/auth/sessions')) } catch { setSessions([]) }
+    try { setSessions(await api<Session[]>('/api/auth/sessions')) } catch { setSessions([]) }
   }, [])
   useEffect(() => { load() }, [load])
   return (
@@ -360,7 +387,7 @@ export function SessionsCard() {
             </span>
             {!s.current && (
               <button className="rounded-full bg-red-100 px-3 py-1 text-xs font-bold text-red-600 dark:bg-red-950"
-                onClick={async () => { await authApi(`/api/auth/sessions/${s.id}`, { method: 'DELETE' }); setMessage('Device signed out.'); await load() }}>
+                onClick={() => void act(async () => { await api(`/api/auth/sessions/${s.id}`, { method: 'DELETE' }); setMessage('Device signed out.'); await load() }, 'Could not sign out that device')}>
                 Sign out
               </button>
             )}
@@ -370,7 +397,7 @@ export function SessionsCard() {
       </ul>
       {sessions.length > 1 && (
         <button className="mt-3 rounded-full border border-slate-300 px-4 py-1.5 text-sm font-semibold dark:border-slate-700"
-          onClick={async () => { await authApi('/api/auth/logout-all?keepCurrent=1', { method: 'POST' }); setMessage('All other devices signed out.'); await load() }}>
+          onClick={() => void act(async () => { await api('/api/auth/logout-all?keepCurrent=1', { method: 'POST' }); setMessage('All other devices signed out.'); await load() }, 'Could not sign out other devices')}>
           Sign out all other devices
         </button>
       )}

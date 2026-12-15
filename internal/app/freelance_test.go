@@ -41,7 +41,7 @@ func signup(t *testing.T, ts *httptest.Server, email, name string) *testClient {
 	t.Helper()
 	c := &testClient{t: t, server: ts}
 	status, body := c.do("POST", "/api/auth/signup", merge(map[string]any{
-		"email": email, "name": name, "password": "password123",
+		"email": email, "name": name, "password": "mango-tractor-42",
 	}, captchaPayload(t, ts)), "")
 	if status != 201 {
 		t.Fatalf("signup %s: %d %v", email, status, body)
@@ -639,7 +639,7 @@ func TestExistingFeaturesStillWork(t *testing.T) {
 	if notifs["unread"].(float64) < 1 {
 		t.Fatalf("notifications missing: %v", notifs)
 	}
-	if status, _ := a.do("POST", "/api/auth/login", map[string]any{"email": "a@test.chat", "password": "password123"}, ""); status != 200 {
+	if status, _ := a.do("POST", "/api/auth/login", map[string]any{"email": "a@test.chat", "password": "mango-tractor-42"}, ""); status != 200 {
 		t.Fatalf("login: %d", status)
 	}
 }

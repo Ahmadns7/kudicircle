@@ -476,7 +476,7 @@ type discResponseStats struct {
 func (s *Server) discComputeResponseStats(userID int64) discResponseStats {
 	st := discResponseStats{UserID: userID, Label: "Not enough data yet"}
 	rows, err := s.db.Query(`SELECT from_id,to_id,created_at FROM messages
-		WHERE from_id=? OR to_id=? ORDER BY id DESC LIMIT 10000`, userID, userID)
+		WHERE (from_id=? OR to_id=?) AND moderation_hidden=0 ORDER BY id DESC LIMIT 10000`, userID, userID)
 	if err != nil {
 		return st
 	}

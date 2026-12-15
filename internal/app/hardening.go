@@ -63,6 +63,13 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			// API responses carry per-user (authenticated) data and
+			// must never be stored by shared/browser caches. Handlers
+			// with a deliberate public policy (the landing payload)
+			// override this with their own Cache-Control.
+			h.Set("Cache-Control", "private, no-store")
+		}
 		if requestIsHTTPS(r) {
 			// No includeSubDomains/preload: this may be served from a
 			// tunnel/shared hostname whose subdomains we do not control.
@@ -148,7 +155,6 @@ var staticContentTypes = map[string]string{
 	".css":         "text/css; charset=utf-8",
 	".json":        "application/json",
 	".webmanifest": "application/manifest+json",
-	".map":         "application/json",
 	".svg":         "image/svg+xml",
 	".txt":         "text/plain; charset=utf-8",
 	".xml":         "application/xml",
@@ -166,7 +172,7 @@ var staticContentTypes = map[string]string{
 // images/fonts (png/jpg/gif/webp/woff2) are deliberately excluded.
 var compressibleExts = map[string]bool{
 	".html": true, ".js": true, ".mjs": true, ".css": true,
-	".json": true, ".map": true, ".svg": true, ".txt": true, ".xml": true,
+	".json": true, ".svg": true, ".txt": true, ".xml": true,
 }
 
 const (
@@ -214,6 +220,13 @@ func (s *Server) static() http.Handler {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
 			fail(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		// Source maps are never served: they would hand out the
+		// original frontend source. Refuse even if a build left one
+		// in the web directory.
+		if strings.HasSuffix(strings.ToLower(r.URL.Path), ".map") {
+			fail(w, http.StatusNotFound, "not found")
 			return
 		}
 		// Clean("/../x") == "/x", so rel can never contain ".." segments;

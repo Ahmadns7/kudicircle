@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { EmptyState, toast } from './ui'
+import { EmptyState, api, btn, btnDanger, btnGhost, card, input, toast } from './ui'
 
 // Batch A (features 1-20): Security Center — 2FA + recovery codes,
 // security activity, password/email change, deactivation, data export,
@@ -7,23 +7,7 @@ import { EmptyState, toast } from './ui'
 // username checks, session device labels, login alerts, panic freeze,
 // and the security checkup score. Self-contained; coordinator mounts it.
 
-const card = 'rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900'
-const input = 'w-full rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800'
-const btn = 'inline-flex min-h-11 items-center justify-center rounded-full bg-amber-500 px-5 py-2 text-sm font-bold text-white transition enabled:hover:bg-amber-600 disabled:opacity-40'
-const btnGhost = 'inline-flex min-h-11 items-center justify-center rounded-full bg-slate-100 px-4 py-2 text-sm font-semibold transition enabled:hover:bg-slate-200 disabled:opacity-40 dark:bg-slate-800 dark:enabled:hover:bg-slate-700'
-const btnDanger = 'inline-flex min-h-11 items-center justify-center rounded-full bg-red-600 px-5 py-2 text-sm font-bold text-white transition enabled:hover:bg-red-700 disabled:opacity-40'
 const labelCls = 'block text-sm font-semibold text-slate-700 dark:text-slate-200'
-
-async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json' },
-    ...init,
-  })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error((data as { error?: string }).error ?? 'Something went wrong')
-  return data as T
-}
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong')
 const pretty = (s: string) => s.replaceAll('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase())

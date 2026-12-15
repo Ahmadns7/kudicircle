@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
-import { EmptyState, ToastProvider, ViewSkeleton, toast } from './ui'
+import { EmptyState, ErrorBoundary, ToastProvider, UNAUTHORIZED_EVENT, ViewSkeleton, act, api, btn, card, chip, input, toast } from './ui'
 
 // Code-split: Freelance (+ Market, which it imports), Wallet and Auth are
 // separate chunks, fetched only when those views are first opened.
@@ -35,26 +35,22 @@ type Notif = { id: number; kind: string; text: string; actorId: number; actor: s
 type Shout = { id: number; authorId: number; author: string; body: string; createdAt: string }
 type View = { kind: 'home' } | { kind: 'groups' } | { kind: 'group'; group: Group } | { kind: 'profile'; userId: number } | { kind: 'saved' } | { kind: 'search'; q: string } | { kind: 'events' } | { kind: 'marketplace' } | { kind: 'freelance' } | { kind: 'wallet' } | { kind: 'admin' } | { kind: 'more'; tab: string }
 
-async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...init })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error((data as { error?: string }).error ?? 'Something went wrong')
-  return data as T
-}
-
 async function upload(file: File): Promise<string> {
   const form = new FormData()
   form.append('image', file)
-  const res = await fetch('/api/upload', { method: 'POST', body: form })
+  let res: Response
+  try {
+    res = await fetch('/api/upload', { method: 'POST', body: form, signal: AbortSignal.timeout(30000) })
+  } catch {
+    throw new Error('Upload timed out — check your connection and try again')
+  }
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error((data as { error?: string }).error ?? 'Upload failed')
+  if (!res.ok) {
+    if (res.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
+    throw new Error((data as { error?: string }).error ?? 'Upload failed')
+  }
   return (data as { url: string }).url
 }
-
-const card = 'rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900'
-const input = 'w-full rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800'
-const btn = 'inline-flex min-h-11 items-center justify-center rounded-full bg-amber-500 px-5 py-2 text-sm font-bold text-white transition enabled:hover:bg-amber-600 disabled:opacity-40'
-const chip = 'inline-flex min-h-11 items-center justify-center rounded-full bg-slate-100 px-4 py-1.5 text-sm font-semibold dark:bg-slate-800'
 
 function Avatar({ user, size = 'h-10 w-10' }: { user: { name: string; avatarUrl?: string; online?: boolean }; size?: string }) {
   return (
@@ -113,12 +109,20 @@ function AppInner() {
     return p.has('ref') && !p.has('reset') && !p.has('verify')
   })
 
+  // Side loads (people/groups/shouts/notifications) settle independently:
+  // one failing must not discard the others or sign the user out.
   const refreshSide = useCallback(async () => {
-    const [users, grps, sh, nt] = await Promise.all([
+    const [users, grps, sh, nt] = await Promise.allSettled([
       api<User[]>('/api/users'), api<Group[]>('/api/groups'),
       api<Shout[]>('/api/shouts'), api<{ notifications: Notif[]; unread: number }>('/api/notifications'),
     ])
-    setPeople(users); setGroups(grps); setShouts(sh); setNotifs(nt.notifications); setUnread(nt.unread)
+    if (users.status === 'fulfilled') setPeople(users.value)
+    if (grps.status === 'fulfilled') setGroups(grps.value)
+    if (sh.status === 'fulfilled') setShouts(sh.value)
+    if (nt.status === 'fulfilled') { setNotifs(nt.value.notifications); setUnread(nt.value.unread) }
+    const failed = [users, grps, sh, nt].some(
+      (r) => r.status === 'rejected' && (r.reason as { status?: number })?.status !== 401)
+    if (failed) toast('Some content could not load — check your connection and try again', 'error')
   }, [])
 
   const loadPosts = useCallback(async (v: View, showSkeleton = false) => {
@@ -137,15 +141,60 @@ function AppInner() {
   const go = useCallback(async (v: View) => {
     setView(v)
     window.scrollTo({ top: 0 })
-    await loadPosts(v, true).catch(() => setPosts([]))
+    const ok = await act(() => loadPosts(v, true), 'Could not load posts')
+    if (!ok) setPosts([])
   }, [loadPosts])
 
+  const meRef = useRef<User | null>(null)
+  useEffect(() => { meRef.current = me }, [me])
+
+  // Any 401 while signed in (expired/revoked session) signs out + toasts.
+  // Guarded by meRef so the boot check / failed logins stay quiet, and
+  // cleared immediately so parallel 401s toast only once.
+  useEffect(() => {
+    const onUnauthorized = () => {
+      if (!meRef.current) return
+      meRef.current = null
+      setMe(null)
+      setShowNotifs(false)
+      toast('Your session expired — please sign in again', 'error')
+    }
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
+  }, [])
+
+  // Boot: only a 401 from /api/me itself clears the session. Loading
+  // ends as soon as /api/me settles; feed + side loads run after and
+  // fail independently without signing the user out.
   useEffect(() => {
     api<User>('/api/me')
-      .then(async (user) => { setMe(user); await Promise.all([loadPosts({ kind: 'home' }), refreshSide()]) })
-      .catch(() => setMe(null))
+      .then((user) => {
+        setMe(user)
+        void act(() => loadPosts({ kind: 'home' }), 'Could not load your feed')
+        void refreshSide()
+      })
+      .catch((e: unknown) => {
+        if ((e as { status?: number })?.status === 401) setMe(null)
+        else toast('Could not check your session — check your connection and reload', 'error')
+      })
       .finally(() => setLoading(false))
   }, [loadPosts, refreshSide])
+
+  // Notifications dropdown: close on outside tap/click or Escape.
+  const notifsRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!showNotifs) return
+    const onPointerDown = (e: PointerEvent) => {
+      if (notifsRef.current && !notifsRef.current.contains(e.target as Node)) setShowNotifs(false)
+    }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setShowNotifs(false) }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [showNotifs])
 
   // Live-ish feed: poll every 30s for newer posts while on the home feed.
   useEffect(() => {
@@ -160,16 +209,19 @@ function AppInner() {
     return () => clearInterval(timer)
   }, [me, view.kind, posts])
 
-  async function onAuthed(user: User) {
+  function onAuthed(user: User) {
     setAuthMode(null)
     setAuthEntry(false)
     setMe(user)
-    await Promise.all([loadPosts({ kind: 'home' }), refreshSide()])
+    void act(() => loadPosts({ kind: 'home' }), 'Could not load your feed')
+    void refreshSide()
   }
 
   async function openChat(person: User) {
     setChatWith(person)
-    setMessages(await api<Message[]>(`/api/messages/${person.id}`))
+    await act(async () => {
+      setMessages(await api<Message[]>(`/api/messages/${person.id}`))
+    }, 'Could not load messages')
   }
 
   if (loading) return (
@@ -192,15 +244,19 @@ function AppInner() {
             ← KudiCircle home
           </button>
         )}
-        <Suspense fallback={<div className="min-h-dvh bg-slate-50 px-5 py-8 dark:bg-slate-950"><div className="mx-auto max-w-md"><ViewSkeleton label="Loading sign-in…" /></div></div>}>
-          <AuthScreen onAuthed={onAuthed} initialMode={authMode ?? (refEntry ? 'signup' : 'login')} />
-        </Suspense>
+        <ErrorBoundary>
+          <Suspense fallback={<div className="min-h-dvh bg-slate-50 px-5 py-8 dark:bg-slate-950"><div className="mx-auto max-w-md"><ViewSkeleton label="Loading sign-in…" /></div></div>}>
+            <AuthScreen onAuthed={onAuthed} initialMode={authMode ?? (refEntry ? 'signup' : 'login')} />
+          </Suspense>
+        </ErrorBoundary>
       </div>
     )
     return (
-      <Suspense fallback={<div className="min-h-dvh bg-slate-50 px-5 py-8 dark:bg-slate-950"><div className="mx-auto max-w-6xl"><ViewSkeleton label="Loading KudiCircle…" /></div></div>}>
-        <Landing onSignup={() => setAuthMode('signup')} onLogin={() => setAuthMode('login')} />
-      </Suspense>
+      <ErrorBoundary>
+        <Suspense fallback={<div className="min-h-dvh bg-slate-50 px-5 py-8 dark:bg-slate-950"><div className="mx-auto max-w-6xl"><ViewSkeleton label="Loading KudiCircle…" /></div></div>}>
+          <Landing onSignup={() => setAuthMode('signup')} onLogin={() => setAuthMode('login')} />
+        </Suspense>
+      </ErrorBoundary>
     )
   }
 
@@ -233,8 +289,12 @@ function AppInner() {
           <form role="search" className="flex min-w-0 flex-1 gap-2 md:ml-auto md:flex-none" onSubmit={(e) => { e.preventDefault(); if (searchQ.trim()) go({ kind: 'search', q: searchQ.trim() }) }}>
             <input aria-label="Search" value={searchQ} onChange={(e) => setSearchQ(e.target.value)} placeholder="Search people & posts…" className="min-h-11 w-full min-w-0 rounded-full border border-slate-300 px-4 py-1.5 text-sm outline-none focus:border-amber-500 md:w-44 dark:border-slate-700 dark:bg-slate-800" />
           </form>
-          <div className="relative">
-            <button aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'} aria-expanded={showNotifs} onClick={async () => { setShowNotifs(!showNotifs); if (!showNotifs) { await api('/api/notifications/read', { method: 'POST' }); setUnread(0) } }} className="touch-target relative rounded-full border border-slate-300 px-3 py-1.5 dark:border-slate-700">
+          <div className="relative" ref={notifsRef}>
+            <button aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'} aria-expanded={showNotifs} onClick={() => {
+              const opening = !showNotifs
+              setShowNotifs(opening)
+              if (opening) void act(async () => { await api('/api/notifications/read', { method: 'POST' }); setUnread(0) }, 'Could not mark notifications as read')
+            }} className="touch-target relative rounded-full border border-slate-300 px-3 py-1.5 dark:border-slate-700">
               <span aria-hidden="true">🔔</span>{unread > 0 && <span className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-red-500 text-[11px] font-bold text-white">{unread}</span>}
             </button>
             {showNotifs && (
@@ -253,11 +313,17 @@ function AppInner() {
             )}
           </div>
           <span className="hidden items-center gap-2 text-sm font-semibold sm:flex"><Avatar user={me} size="h-8 w-8" />{me.name}{me.isAdmin && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-950">admin</span>}</span>
-          <button onClick={async () => { await api('/api/auth/logout', { method: 'POST' }); setAuthMode(null); setMe(null) }} className="min-h-11 rounded-full border border-slate-300 px-4 py-1.5 text-sm font-semibold dark:border-slate-700">Sign out</button>
+          <button onClick={async () => {
+            await act(() => api('/api/auth/logout', { method: 'POST' }), 'Could not sign out on the server')
+            meRef.current = null
+            setAuthMode(null); setMe(null)
+          }} className="min-h-11 rounded-full border border-slate-300 px-4 py-1.5 text-sm font-semibold dark:border-slate-700">Sign out</button>
         </div>
       </header>
 
-      <Suspense fallback={null}><AnnouncementBanner /><MaintenanceNotice /><OnlineIndicator /><KeyboardShortcutsHelp /></Suspense>
+      <ErrorBoundary fallback={null}>
+        <Suspense fallback={null}><AnnouncementBanner /><MaintenanceNotice /><OnlineIndicator /><KeyboardShortcutsHelp /></Suspense>
+      </ErrorBoundary>
       {me.emailVerified === false && (
         <div className="mx-auto mt-4 flex max-w-6xl flex-wrap items-center gap-3 px-5">
           <p className="flex-1 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">
@@ -271,15 +337,15 @@ function AppInner() {
           {view.kind === 'home' && <StoryTray me={me} goProfile={(id) => go({ kind: 'profile', userId: id })} />}
           {view.kind === 'home' && <MemoriesCard me={me} reload={async () => { await loadPosts(view); await refreshSide() }} goProfile={(id) => go({ kind: 'profile', userId: id })} />}
           {view.kind === 'home' && newCount > 0 && (
-            <button onClick={async () => { setNewCount(0); await loadPosts({ kind: 'home' }) }} className="mb-4 w-full rounded-full bg-amber-500 py-2.5 text-sm font-bold text-white shadow">
+            <button onClick={() => { setNewCount(0); void act(() => loadPosts({ kind: 'home' }), 'Could not refresh your feed') }} className="mb-4 w-full rounded-full bg-amber-500 py-2.5 text-sm font-bold text-white shadow">
               ↑ {newCount} new post{newCount === 1 ? '' : 's'} — tap to refresh
             </button>
           )}
           {view.kind === 'events' && <EventsView me={me} />}
           {view.kind === 'marketplace' && <MarketplaceView me={me} openChat={openChat} goProfile={(id) => go({ kind: 'profile', userId: id })} />}
-          {view.kind === 'freelance' && <Suspense fallback={<ViewSkeleton label="Loading freelance…" />}><FreelanceView me={me} goProfile={(id) => go({ kind: 'profile', userId: id })} openChat={(u) => openChat(u as User)} /></Suspense>}
-          {view.kind === 'wallet' && <Suspense fallback={<ViewSkeleton label="Loading wallet…" />}><WalletView me={me} /></Suspense>}
-          {view.kind === 'admin' && me.isAdmin && <Suspense fallback={<ViewSkeleton label="Loading admin dashboard…" />}><AdminDashboard /></Suspense>}
+          {view.kind === 'freelance' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading freelance…" />}><FreelanceView me={me} goProfile={(id) => go({ kind: 'profile', userId: id })} openChat={(u) => openChat(u as User)} /></Suspense></ErrorBoundary>}
+          {view.kind === 'wallet' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading wallet…" />}><WalletView me={me} /></Suspense></ErrorBoundary>}
+          {view.kind === 'admin' && me.isAdmin && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading admin dashboard…" />}><AdminDashboard /></Suspense></ErrorBoundary>}
           {view.kind === 'more' && (<>
             <nav aria-label="More sections" className="mb-4 flex flex-wrap gap-2">
               {([['discover','Discover'],['work','Work'],['social','Social'],['security','Security'],['settings','Settings']] as [string,string][]).map(([tab,label]) => (
@@ -287,13 +353,15 @@ function AppInner() {
                   className={`min-h-11 rounded-full px-4 py-2 text-sm font-bold ${view.tab === tab ? 'bg-amber-500 text-white' : 'bg-slate-100 dark:bg-slate-800'}`}>{label}</button>
               ))}
             </nav>
-            <Suspense fallback={<ViewSkeleton label="Loading…" />}>
-              {view.tab === 'discover' && <DiscoveryHub user={me} />}
-              {view.tab === 'work' && <WorkHub user={me} />}
-              {view.tab === 'social' && <SocialHub user={me} />}
-              {view.tab === 'security' && <SecurityCenter user={me} />}
-              {view.tab === 'settings' && <PlatformHub user={me} />}
-            </Suspense></>
+            <ErrorBoundary>
+              <Suspense fallback={<ViewSkeleton label="Loading…" />}>
+                {view.tab === 'discover' && <DiscoveryHub user={me} />}
+                {view.tab === 'work' && <WorkHub user={me} />}
+                {view.tab === 'social' && <SocialHub user={me} />}
+                {view.tab === 'security' && <SecurityCenter user={me} />}
+                {view.tab === 'settings' && <PlatformHub user={me} />}
+              </Suspense>
+            </ErrorBoundary></>
           )}
           {view.kind === 'groups' && <GroupsView groups={groups} refresh={refreshSide} open={(g) => go({ kind: 'group', group: g })} />}
           {view.kind === 'group' && (
@@ -301,7 +369,7 @@ function AppInner() {
               <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white">{view.group.name}</h1>
               <p className="mt-1 break-words text-sm">{view.group.description}</p>
               <p className="mt-2 text-xs text-slate-500">{view.group.members} members · created by {view.group.owner}</p>
-              <button onClick={async () => { await api(`/api/groups/${view.group.id}/${view.group.joined ? 'leave' : 'join'}`, { method: 'POST' }); await refreshSide(); go({ kind: 'groups' }) }} className={`${btn} mt-3`}>
+              <button onClick={() => void act(async () => { await api(`/api/groups/${view.group.id}/${view.group.joined ? 'leave' : 'join'}`, { method: 'POST' }); await refreshSide(); await go({ kind: 'groups' }) }, view.group.joined ? 'Could not leave group' : 'Could not join group')} className={`${btn} mt-3`}>
                 {view.group.joined ? 'Leave group' : 'Join group'}
               </button>
             </div>
@@ -451,14 +519,18 @@ function PostList({ me, posts, reload, goProfile }: { me: User; posts: Post[]; r
   async function toggleComments(postId: number) {
     if (openComments === postId) { setOpenComments(null); return }
     setOpenComments(postId); setReplyTo(null)
-    setComments(await api<Comment[]>(`/api/posts/${postId}/comments`))
+    await act(async () => {
+      setComments(await api<Comment[]>(`/api/posts/${postId}/comments`))
+    }, 'Could not load comments')
   }
   async function sendComment(postId: number) {
     if (!commentDraft.trim()) return
-    await api(`/api/posts/${postId}/comments`, { method: 'POST', body: JSON.stringify({ body: commentDraft, parentId: replyTo?.id ?? 0 }) })
-    setCommentDraft(''); setReplyTo(null)
-    setComments(await api<Comment[]>(`/api/posts/${postId}/comments`))
-    await reload()
+    await act(async () => {
+      await api(`/api/posts/${postId}/comments`, { method: 'POST', body: JSON.stringify({ body: commentDraft, parentId: replyTo?.id ?? 0 }) })
+      setCommentDraft(''); setReplyTo(null)
+      setComments(await api<Comment[]>(`/api/posts/${postId}/comments`))
+      await reload()
+    }, 'Could not post comment')
   }
   if (posts.length === 0) return <EmptyState title="Nothing here yet." hint="Posts will appear here once there is something to show." />
 
@@ -483,7 +555,7 @@ function PostList({ me, posts, reload, goProfile }: { me: User; posts: Post[]; r
             <span className="ml-auto flex gap-3">
               {p.authorId === me.id && <button onClick={() => setEditFor(editFor?.id === p.id ? null : p)} className="text-xs font-semibold text-slate-500">Edit</button>}
               {(p.authorId === me.id || me.isAdmin) && (
-                <button onClick={async () => { await api(`/api/posts/${p.id}`, { method: 'DELETE' }); await reload() }} className="text-xs font-semibold text-red-500">Delete</button>
+                <button onClick={() => void act(async () => { await api(`/api/posts/${p.id}`, { method: 'DELETE' }); await reload() }, 'Could not delete post')} className="text-xs font-semibold text-red-500">Delete</button>
               )}
             </span>
           </div>
@@ -513,14 +585,14 @@ function PostList({ me, posts, reload, goProfile }: { me: User; posts: Post[]; r
               <span className="absolute -top-11 left-0 z-10 flex gap-1 rounded-full border border-slate-200 bg-white px-2 py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
                 {REACTIONS.map(([kind, emoji]) => (
                   <button key={kind} title={kind} aria-label={`React ${kind}`}
-                    onClick={async () => { await api(`/api/posts/${p.id}/react`, { method: 'POST', body: JSON.stringify({ kind }) }); setPickerFor(null); await reload() }}
+                    onClick={() => void act(async () => { await api(`/api/posts/${p.id}/react`, { method: 'POST', body: JSON.stringify({ kind }) }); setPickerFor(null); await reload() }, 'Could not react')}
                     className={`rounded-full px-1.5 text-xl transition hover:scale-125 ${p.myReaction === kind ? 'bg-amber-100 dark:bg-amber-950' : ''}`}>{emoji}</button>
                 ))}
               </span>
             )}
             <button onClick={() => toggleComments(p.id)} className={chip}>Comments ({p.comments})</button>
             <button onClick={() => { setShareFor(shareFor === p.id ? null : p.id); setShareDraft('') }} className={chip}>↗ Share{p.shares ? ` (${p.shares})` : ''}</button>
-            <button onClick={async () => { await api(`/api/posts/${p.id}/save`, { method: 'POST' }); await reload() }} className={`rounded-full px-4 py-1.5 text-sm font-semibold ${p.saved ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'bg-slate-100 dark:bg-slate-800'}`}>{p.saved ? 'Saved' : 'Save'}</button>
+            <button onClick={() => void act(async () => { await api(`/api/posts/${p.id}/save`, { method: 'POST' }); await reload() }, 'Could not save post')} className={`rounded-full px-4 py-1.5 text-sm font-semibold ${p.saved ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'bg-slate-100 dark:bg-slate-800'}`}>{p.saved ? 'Saved' : 'Save'}</button>
           </div>
 
           {shareFor === p.id && (
@@ -595,7 +667,7 @@ function PollView({ post, reload }: { post: Post; reload: () => Promise<void> })
   return (
     <div className="mt-4 space-y-2">
       {poll.options.map((o) => (
-        <button key={o.id} onClick={async () => { await api(`/api/posts/${post.id}/poll/vote`, { method: 'POST', body: JSON.stringify({ optionId: o.id }) }); await reload() }}
+        <button key={o.id} onClick={() => void act(async () => { await api(`/api/posts/${post.id}/poll/vote`, { method: 'POST', body: JSON.stringify({ optionId: o.id }) }); await reload() }, 'Could not vote')}
           className={`relative block w-full overflow-hidden rounded-2xl border px-4 py-2.5 text-left text-sm font-semibold ${poll.myVote === o.id ? 'border-amber-500' : 'border-slate-200 dark:border-slate-700'}`}>
           <span className="absolute inset-y-0 left-0 bg-amber-100 dark:bg-amber-950" style={{ width: `${o.percent}%` }} />
           <span className="relative flex justify-between"><span>{poll.myVote === o.id ? '✓ ' : ''}{o.label}</span><span>{o.percent.toFixed(0)}% · {o.votes}</span></span>
@@ -641,7 +713,7 @@ function GroupsView({ groups, refresh, open }: { groups: Group[]; refresh: () =>
         <h2 className="font-extrabold text-slate-900 dark:text-white">Create a group</h2>
         <input aria-label="Group name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Group name" className={`${input} mt-3`} />
         <input aria-label="Group description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What is it about?" className={`${input} mt-2`} />
-        <button disabled={!name.trim()} onClick={async () => { await api('/api/groups', { method: 'POST', body: JSON.stringify({ name, description }) }); setName(''); setDescription(''); await refresh() }} className={`${btn} mt-3`}>Create group</button>
+        <button disabled={!name.trim()} onClick={() => void act(async () => { await api('/api/groups', { method: 'POST', body: JSON.stringify({ name, description }) }); setName(''); setDescription(''); await refresh() }, 'Could not create group')} className={`${btn} mt-3`}>Create group</button>
       </div>
       <div className="space-y-4">
         {groups.length === 0 && <EmptyState title="No groups yet." hint="Start the first one above." />}
@@ -652,7 +724,7 @@ function GroupsView({ groups, refresh, open }: { groups: Group[]; refresh: () =>
             <p className="mt-2 text-xs text-slate-500">{g.members} members · by {g.owner}</p>
             <div className="mt-3 flex gap-2">
               <button onClick={() => open(g)} className={chip}>Open</button>
-              <button onClick={async () => { await api(`/api/groups/${g.id}/${g.joined ? 'leave' : 'join'}`, { method: 'POST' }); await refresh() }} className={btn}>{g.joined ? 'Leave' : 'Join'}</button>
+              <button onClick={() => void act(async () => { await api(`/api/groups/${g.id}/${g.joined ? 'leave' : 'join'}`, { method: 'POST' }); await refresh() }, g.joined ? 'Could not leave group' : 'Could not join group')} className={btn}>{g.joined ? 'Leave' : 'Join'}</button>
             </div>
           </article>
         ))}
@@ -670,6 +742,7 @@ function ProfileView({ me, userId, setMe, openChat, refreshSide, goProfile, goFr
       .then(setFreelancer).catch(() => setFreelancer(null))
   }, [userId])
   const [profile, setProfile] = useState<User | null>(null)
+  const [profileError, setProfileError] = useState(false)
   const [wall, setWall] = useState<Comment[]>([])
   const [wallDraft, setWallDraft] = useState('')
   const [editing, setEditing] = useState(false)
@@ -680,7 +753,11 @@ function ProfileView({ me, userId, setMe, openChat, refreshSide, goProfile, goFr
     setProfile(u); setWall(w)
     setForm({ name: u.name, bio: u.bio, location: u.location, status: u.status, username: u.username })
   }, [userId])
-  useEffect(() => { load().catch(() => setProfile(null)) }, [load])
+  useEffect(() => {
+    setProfileError(false)
+    load().catch(() => { setProfile(null); setProfileError(true) })
+  }, [load])
+  if (profileError) return <p role="alert" className={`${card} mb-6`}>Could not load this profile — check your connection and try again.</p>
   if (!profile) return <p className={`${card} mb-6`}>Loading profile…</p>
   const isMe = profile.id === me.id
   return (
@@ -699,19 +776,32 @@ function ProfileView({ me, userId, setMe, openChat, refreshSide, goProfile, goFr
         {isMe && <>
           <button onClick={() => setEditing(!editing)} className={chip}>Edit profile</button>
           <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/gif,image/webp" className="hidden"
-            onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; const formData = new FormData(); formData.append('image', f); const res = await fetch('/api/me/avatar', { method: 'POST', body: formData }); if (res.ok) { setMe(await res.json()); await load(); await refreshSide() } }} />
+            onChange={(e) => {
+              const f = e.target.files?.[0]
+              if (!f) return
+              void act(async () => {
+                const formData = new FormData(); formData.append('image', f)
+                const res = await fetch('/api/me/avatar', { method: 'POST', body: formData, signal: AbortSignal.timeout(30000) })
+                const data = await res.json().catch(() => ({}))
+                if (!res.ok) {
+                  if (res.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
+                  throw new Error((data as { error?: string }).error ?? 'Avatar upload failed')
+                }
+                setMe(data as User); await load(); await refreshSide()
+              }, 'Could not upload avatar')
+            }} />
           <button onClick={() => fileRef.current?.click()} className={chip}>📷 Avatar</button>
         </>}
         {!isMe && <>
-          {profile.friendStatus === 'none' && <button onClick={async () => { await api(`/api/friends/${profile.id}`, { method: 'POST' }); await load() }} className={btn}>Add friend</button>}
+          {profile.friendStatus === 'none' && <button onClick={() => void act(async () => { await api(`/api/friends/${profile.id}`, { method: 'POST' }); await load() }, 'Could not send friend request')} className={btn}>Add friend</button>}
           {profile.friendStatus === 'pending_out' && <span className={chip}>Request sent</span>}
-          {profile.friendStatus === 'pending_in' && <button onClick={async () => { await api(`/api/friends/${profile.id}/accept`, { method: 'POST' }); await load() }} className={btn}>Accept friend request</button>}
+          {profile.friendStatus === 'pending_in' && <button onClick={() => void act(async () => { await api(`/api/friends/${profile.id}/accept`, { method: 'POST' }); await load() }, 'Could not accept friend request')} className={btn}>Accept friend request</button>}
           {profile.friendStatus === 'accepted' && <span className={chip}>Friends ✓</span>}
-          <button onClick={async () => { await api(`/api/users/${profile.id}/follow`, { method: 'POST' }); await load(); await refreshSide() }}
+          <button onClick={() => void act(async () => { await api(`/api/users/${profile.id}/follow`, { method: 'POST' }); await load(); await refreshSide() }, profile.isFollowing ? 'Could not unfollow' : 'Could not follow')}
             className={profile.isFollowing ? chip : btn}>{profile.isFollowing ? 'Following ✓' : 'Follow'}</button>
           <button onClick={() => openChat(profile)} className={chip}>Message</button>
-          <button onClick={async () => { await api(`/api/users/${profile.id}/poke`, { method: 'POST' }); toast(`You poked ${profile.name}`, 'success') }} className={chip}>👉 Poke</button>
-          {me.isAdmin && <button onClick={async () => { if (confirm(`Ban ${profile.name}?`)) { await api(`/api/admin/users/${profile.id}/ban`, { method: 'POST', body: JSON.stringify({ banned: true }) }); await refreshSide(); toast('User banned', 'success') } }} className="rounded-full bg-red-100 px-4 py-1.5 text-sm font-semibold text-red-600 dark:bg-red-950">Ban user</button>}
+          <button onClick={() => void act(async () => { await api(`/api/users/${profile.id}/poke`, { method: 'POST' }); toast(`You poked ${profile.name}`, 'success') }, 'Could not poke')} className={chip}>👉 Poke</button>
+          {me.isAdmin && <button onClick={() => { if (confirm(`Ban ${profile.name}?`)) void act(async () => { await api(`/api/admin/users/${profile.id}/ban`, { method: 'POST', body: JSON.stringify({ banned: true }) }); await refreshSide(); toast('User banned', 'success') }, 'Could not ban user') }} className="rounded-full bg-red-100 px-4 py-1.5 text-sm font-semibold text-red-600 dark:bg-red-950">Ban user</button>}
         </>}
       </div>
       {editing && isMe && (
@@ -741,11 +831,11 @@ function ProfileView({ me, userId, setMe, openChat, refreshSide, goProfile, goFr
       )}
       {isMe && (
         <div className="mt-5 space-y-4">
-          <Suspense fallback={<ViewSkeleton label="Loading referrals…" />}><ReferralCard /></Suspense>
-          <Suspense fallback={<ViewSkeleton label="Loading notification settings…" />}><PushSettingsCard /></Suspense>
+          <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading referrals…" />}><ReferralCard /></Suspense></ErrorBoundary>
+          <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading notification settings…" />}><PushSettingsCard /></Suspense></ErrorBoundary>
         </div>
       )}
-      {isMe && <Suspense fallback={<ViewSkeleton label="Loading signed-in devices…" />}><SessionsCard /></Suspense>}
+      {isMe && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading signed-in devices…" />}><SessionsCard /></Suspense></ErrorBoundary>}
       <div className="mt-6 border-t border-slate-200 pt-4 dark:border-slate-800">
         <h2 className="font-extrabold text-slate-900 dark:text-white">Wall</h2>
         <div className="mt-3 space-y-2">
@@ -759,7 +849,7 @@ function ProfileView({ me, userId, setMe, openChat, refreshSide, goProfile, goFr
         </div>
         <div className="mt-3 flex gap-2">
           <input aria-label={`Write on ${isMe ? 'your' : profile.name + "'s"} wall`} value={wallDraft} onChange={(e) => setWallDraft(e.target.value)} placeholder={`Write on ${isMe ? 'your' : profile.name + "'s"} wall…`} className="min-w-0 flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
-          <button onClick={async () => { if (!wallDraft.trim()) return; await api(`/api/users/${profile.id}/wall`, { method: 'POST', body: JSON.stringify({ body: wallDraft }) }); setWallDraft(''); await load() }} className="rounded-full bg-slate-900 px-4 py-2 text-sm font-bold text-white dark:bg-white dark:text-slate-900">Sign wall</button>
+          <button onClick={() => { if (!wallDraft.trim()) return; void act(async () => { await api(`/api/users/${profile.id}/wall`, { method: 'POST', body: JSON.stringify({ body: wallDraft }) }); setWallDraft(''); await load() }, 'Could not sign wall') }} className="rounded-full bg-slate-900 px-4 py-2 text-sm font-bold text-white dark:bg-white dark:text-slate-900">Sign wall</button>
         </div>
       </div>
       <h2 className="mb-4 mt-6 font-extrabold text-slate-900 dark:text-white">Posts by {profile.name}</h2>
@@ -796,6 +886,13 @@ function SearchView({ q, goProfile }: { q: string; posts: Post[]; goProfile: (id
 
 function Shoutbox({ shouts, refresh, goProfile }: { shouts: Shout[]; refresh: () => Promise<void>; goProfile: (id: number) => void }) {
   const [draft, setDraft] = useState('')
+  async function send() {
+    if (!draft.trim()) return
+    await act(async () => {
+      await api('/api/shouts', { method: 'POST', body: JSON.stringify({ body: draft }) })
+      setDraft(''); await refresh()
+    }, 'Could not shout')
+  }
   return (
     <section className={card}>
       <h2 className="font-extrabold text-slate-900 dark:text-white">Shoutbox</h2>
@@ -806,8 +903,8 @@ function Shoutbox({ shouts, refresh, goProfile }: { shouts: Shout[]; refresh: ()
         ))}
       </div>
       <div className="mt-3 flex gap-2">
-        <input value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={async (e) => { if (e.key === 'Enter' && draft.trim()) { await api('/api/shouts', { method: 'POST', body: JSON.stringify({ body: draft }) }); setDraft(''); await refresh() } }} aria-label="Shout something" placeholder="Shout something…" className="min-w-0 flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
-        <button onClick={async () => { if (!draft.trim()) return; await api('/api/shouts', { method: 'POST', body: JSON.stringify({ body: draft }) }); setDraft(''); await refresh() }} className="rounded-full bg-amber-500 px-4 py-2 text-sm font-bold text-white">Shout</button>
+        <input value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void send() }} aria-label="Shout something" placeholder="Shout something…" className="min-w-0 flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
+        <button onClick={() => void send()} className="rounded-full bg-amber-500 px-4 py-2 text-sm font-bold text-white">Shout</button>
       </div>
     </section>
   )
@@ -817,9 +914,11 @@ function ChatPanel({ me, person, messages, reload }: { me: User; person: User; m
   const [draft, setDraft] = useState('')
   async function send() {
     if (!draft.trim()) return
-    await api(`/api/messages/${person.id}`, { method: 'POST', body: JSON.stringify({ body: draft }) })
-    setDraft('')
-    await reload()
+    await act(async () => {
+      await api(`/api/messages/${person.id}`, { method: 'POST', body: JSON.stringify({ body: draft }) })
+      setDraft('')
+      await reload()
+    }, 'Could not send message')
   }
   return (
     <section className={card} aria-live="polite">
@@ -855,7 +954,7 @@ function StoryTray({ me, goProfile }: { me: User; goProfile: (id: number) => voi
   async function open(st: Story) {
     setViewing(st)
     await api(`/api/stories/${st.id}/view`, { method: 'POST' }).catch(() => {})
-    await load()
+    await load().catch(() => {})
   }
   return (
     <div className={`${card} mb-6`}>
@@ -882,10 +981,10 @@ function StoryTray({ me, goProfile }: { me: User; goProfile: (id: number) => voi
             <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/gif,image/webp" className="hidden"
               onChange={async (e) => { const f = e.target.files?.[0]; if (f) { try { setImageUrl(await upload(f)) } catch (err) { toast(err instanceof Error ? err.message : 'Upload failed', 'error') } } }} />
             <button onClick={() => fileRef.current?.click()} className={chip}>📷 Photo</button>
-            <button disabled={!draft.trim() && !imageUrl} onClick={async () => {
+            <button disabled={!draft.trim() && !imageUrl} onClick={() => void act(async () => {
               await api('/api/stories', { method: 'POST', body: JSON.stringify({ body: draft, imageUrl }) })
               setDraft(''); setImageUrl(''); setAdding(false); await load()
-            }} className={btn}>Post story (24h)</button>
+            }, 'Could not post story')} className={btn}>Post story (24h)</button>
           </div>
         </div>
       )}
@@ -903,7 +1002,7 @@ function StoryTray({ me, goProfile }: { me: User; goProfile: (id: number) => voi
             {viewing.imageUrl && <img src={viewing.imageUrl} alt={`Story photo by ${viewing.author}`} decoding="async" className="mt-4 aspect-[4/5] max-h-[60vh] w-full rounded-2xl object-cover" />}
             {viewing.body && <p className="mt-4 whitespace-pre-wrap break-words text-lg font-semibold"><RichText text={viewing.body} /></p>}
             {viewing.authorId === me.id && (
-              <button onClick={async () => { await api(`/api/stories/${viewing.id}`, { method: 'DELETE' }); setViewing(null); await load() }}
+              <button onClick={() => void act(async () => { await api(`/api/stories/${viewing.id}`, { method: 'DELETE' }); setViewing(null); await load() }, 'Could not delete story')}
                 className="mt-4 text-sm font-semibold text-red-400">Delete story</button>
             )}
           </div>
@@ -947,8 +1046,12 @@ function EventsView({ me }: { me: User }) {
           <input aria-label="Starts at" type="datetime-local" value={form.startsAt} onChange={(e) => setForm({ ...form, startsAt: e.target.value })} className="rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
         </div>
         <button disabled={!form.title.trim() || !form.startsAt} onClick={async () => {
-          try { await api('/api/events', { method: 'POST', body: JSON.stringify(form) }); setForm({ title: '', description: '', location: '', startsAt: '' }); await load() }
-          catch (e) { toast(e instanceof Error ? e.message : 'Could not create event', 'error') }
+          const startsAt = new Date(form.startsAt)
+          if (Number.isNaN(startsAt.getTime())) { toast('Pick a valid date and time', 'error'); return }
+          try {
+            await api('/api/events', { method: 'POST', body: JSON.stringify({ ...form, startsAt: startsAt.toISOString() }) })
+            setForm({ title: '', description: '', location: '', startsAt: '' }); await load()
+          } catch (e) { toast(e instanceof Error ? e.message : 'Could not create event', 'error') }
         }} className={`${btn} mt-3`}>Create event</button>
       </div>
       <div className="space-y-4">
@@ -961,11 +1064,11 @@ function EventsView({ me }: { me: User }) {
             <p className="mt-1 text-xs text-slate-500">{e.going} going · {e.interested} interested</p>
             <div className="mt-3 flex flex-wrap gap-2">
               {(['going', 'interested'] as const).map((status) => (
-                <button key={status} onClick={async () => { await api(`/api/events/${e.id}/rsvp`, { method: 'POST', body: JSON.stringify({ status: e.myRsvp === status ? 'none' : status }) }); await load() }}
+                <button key={status} onClick={() => void act(async () => { await api(`/api/events/${e.id}/rsvp`, { method: 'POST', body: JSON.stringify({ status: e.myRsvp === status ? 'none' : status }) }); await load() }, 'Could not update RSVP')}
                   className={e.myRsvp === status ? btn : chip}>{status === 'going' ? '✓ Going' : '☆ Interested'}</button>
               ))}
               {(e.creatorId === me.id || me.isAdmin) && (
-                <button onClick={async () => { await api(`/api/events/${e.id}`, { method: 'DELETE' }); await load() }} className="text-xs font-semibold text-red-500">Delete</button>
+                <button onClick={() => void act(async () => { await api(`/api/events/${e.id}`, { method: 'DELETE' }); await load() }, 'Could not delete event')} className="text-xs font-semibold text-red-500">Delete</button>
               )}
             </div>
           </article>
@@ -995,7 +1098,7 @@ function MarketplaceView({ me, openChat, goProfile }: { me: User; openChat: (u: 
         <input aria-label="Listing title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="What are you selling?" className={`${input} mt-3`} />
         <input aria-label="Listing description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Description" className={`${input} mt-2`} />
         <div className="mt-2 flex flex-wrap gap-2">
-          <input aria-label="Price in naira" type="number" min="0" value={form.priceNaira} onChange={(e) => setForm({ ...form, priceNaira: e.target.value })} placeholder="Price (₦)" className="w-36 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
+          <input aria-label="Price in naira" type="number" min="0" step="1" inputMode="numeric" value={form.priceNaira} onChange={(e) => setForm({ ...form, priceNaira: e.target.value.replace(/[^0-9]/g, '') })} placeholder="Price (₦, whole naira)" className="w-44 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
           <select aria-label="Category" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className="rounded-2xl border border-slate-300 px-4 py-2.5 capitalize dark:border-slate-700 dark:bg-slate-800">
             {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
@@ -1005,8 +1108,10 @@ function MarketplaceView({ me, openChat, goProfile }: { me: User; openChat: (u: 
         </div>
         {form.imageUrl && <img src={form.imageUrl} alt="Listing photo preview" loading="lazy" decoding="async" className="mt-3 aspect-[16/10] max-h-48 w-full rounded-2xl object-cover" />}
         <button disabled={!form.title.trim() || form.priceNaira === ''} onClick={async () => {
+          const priceNaira = Number(form.priceNaira)
+          if (!Number.isInteger(priceNaira) || priceNaira < 0) { toast('Price must be a whole number of naira (0 or more)', 'error'); return }
           try {
-            await api('/api/listings', { method: 'POST', body: JSON.stringify({ ...form, priceNaira: Number(form.priceNaira) }) })
+            await api('/api/listings', { method: 'POST', body: JSON.stringify({ ...form, priceNaira }) })
             setForm({ title: '', description: '', priceNaira: '', category: 'general', imageUrl: '' }); toast('Listing published', 'success'); await load()
           } catch (e) { toast(e instanceof Error ? e.message : 'Could not create listing', 'error') }
         }} className={`${btn} mt-3`}>Publish listing</button>
@@ -1035,8 +1140,8 @@ function MarketplaceView({ me, openChat, goProfile }: { me: User; openChat: (u: 
                 <button onClick={() => openChat({ id: l.sellerId, name: l.seller, username: l.username, avatarUrl: l.sellerAvatar } as User)} className={`${btn} ml-auto`}>Message seller</button>
               )}
               {l.sellerId === me.id && <>
-                <button onClick={async () => { await api(`/api/listings/${l.id}`, { method: 'PATCH', body: JSON.stringify({ sold: !l.sold }) }); await load() }} className={`${chip} ml-auto`}>{l.sold ? 'Mark available' : 'Mark sold'}</button>
-                <button onClick={async () => { await api(`/api/listings/${l.id}`, { method: 'DELETE' }); await load() }} className="text-xs font-semibold text-red-500">Delete</button>
+                <button onClick={() => void act(async () => { await api(`/api/listings/${l.id}`, { method: 'PATCH', body: JSON.stringify({ sold: !l.sold }) }); await load() }, l.sold ? 'Could not mark available' : 'Could not mark sold')} className={`${chip} ml-auto`}>{l.sold ? 'Mark available' : 'Mark sold'}</button>
+                <button onClick={() => void act(async () => { await api(`/api/listings/${l.id}`, { method: 'DELETE' }); await load() }, 'Could not delete listing')} className="text-xs font-semibold text-red-500">Delete</button>
               </>}
             </div>
           </article>
@@ -1045,5 +1150,4 @@ function MarketplaceView({ me, openChat, goProfile }: { me: User; openChat: (u: 
     </div>
   )
 }
-
 

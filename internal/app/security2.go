@@ -27,7 +27,7 @@ package app
 //     posts.moderation_hidden=1 and messages.moderation_hidden=1 must be
 //     excluded from non-admin reads (admin remove-content sets them).
 //   - WALLET: money routes should reject when s.walletFrozen(userID).
-//   - SIGNUP/RESET: reject s.isCommonPassword(pw) and usernames where
+//   - SIGNUP/RESET: reject isCommonPassword(pw) (via passwordProblem) and usernames where
 //     s.usernameGuardProblem(name, 0) != "". NOTE: the bundled list
 //     contains "password123", which existing tests use as a fixture
 //     password — update fixtures if wiring the blocklist into signup.
@@ -694,7 +694,7 @@ func (s *Server) secChangePassword(w http.ResponseWriter, r *http.Request, user 
 		fail(w, 400, msg)
 		return
 	}
-	if s.isCommonPassword(in.NewPassword) {
+	if isCommonPassword(in.NewPassword) {
 		fail(w, 400, "that password is too common — choose something less guessable")
 		return
 	}
@@ -1502,7 +1502,7 @@ var commonPasswords = map[string]bool{
 	"hottie": true, "loveme": true, "zaq1zaq1": true, "baseball1": true,
 }
 
-func (s *Server) isCommonPassword(pw string) bool {
+func isCommonPassword(pw string) bool {
 	lower := strings.ToLower(strings.TrimSpace(pw))
 	if lower == "" {
 		return false
@@ -1552,7 +1552,7 @@ func (s *Server) secPasswordCheck(w http.ResponseWriter, r *http.Request) {
 		fail(w, 429, "too many checks, please wait a few minutes")
 		return
 	}
-	common := s.isCommonPassword(in.Password)
+	common := isCommonPassword(in.Password)
 	problem := passwordProblem(in.Password, "", "")
 	writeJSON(w, 200, map[string]any{
 		"common":  common,

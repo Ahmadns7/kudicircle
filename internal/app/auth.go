@@ -181,6 +181,9 @@ func passwordProblem(pw, email, username string) string {
 	if !letter || !digit {
 		return "password must contain at least one letter and one number"
 	}
+	if isCommonPassword(pw) {
+		return "that password is too common — choose something less guessable"
+	}
 	lower := strings.ToLower(pw)
 	if username != "" && lower == username {
 		return "password must not be your username"
@@ -344,8 +347,90 @@ func (s *Server) newCaptcha() (token, svg string, err error) {
 	return token, captchaSVG(question), nil
 }
 
-// captchaSVG renders the question with per-character rotation/offset and
-// noise shapes. Pure string building — no image libraries needed.
+// captchaGlyphs is a tiny stroke font: each glyph is a set of polylines
+// ("x,y x,y ...") separated by ";", drawn in a 4-wide cell (lowercase
+// letters sit at y=2..6, ascenders/digits at y=0..6, descenders to y=8).
+// The CAPTCHA is rendered only as these line segments — there is no
+// <text> element or other machine-readable copy of the question in the
+// SVG for a scraper to lift verbatim.
+var captchaGlyphs = map[rune]string{
+	'0': "1,0 3,0 4,1 4,5 3,6 1,6 0,5 0,1 1,0",
+	'1': "1,1 2.5,0 2.5,6;0.5,6 3.5,6",
+	'2': "0,1 1,0 3,0 4,1 4,2 0,6 4,6",
+	'3': "0,1 1,0 3,0 4,1 3,3 1,3;3,3 4,4 4,5 3,6 1,6 0,5",
+	'4': "3,6 3,0 0,4 4,4",
+	'5': "4,0 0,0 0,3 3,3 4,4 4,5 3,6 0,6",
+	'6': "4,1 2,0 0,2 0,5 1,6 3,6 4,5 4,4 3,3 0,3",
+	'7': "0,0 4,0 2,6",
+	'8': "0,1 1,0 3,0 4,1 4,2 0,4 0,5 1,6 3,6 4,5 4,4 0,2 0,1",
+	'9': "0,5 2,6 4,4 4,1 3,0 1,0 0,1 0,2 1,3 4,3",
+	'e': "0,4 4,4 4,3 3,2 1,2 0,3 0,5 1,6 3,6 4,5",
+	'f': "4,1 3,0 2,0 2,6;0,3 4,3",
+	'g': "4,3 3,2 1,2 0,3 0,5 1,6 3,6 4,5;4,2 4,7 3,8 1,8 0,7",
+	'h': "0,0 0,6;0,3 1,2 3,2 4,3 4,6",
+	'i': "2,0.3 2,1.3;2,2.5 2,6;1,6 3,6",
+	'l': "2,0 2,6 3.5,6",
+	'm': "0,6 0,2 2,2 2,6;2,2 4,2 4,6",
+	'n': "0,6 0,2 2,2 4,3 4,6",
+	'o': "1,2 3,2 4,3 4,5 3,6 1,6 0,5 0,3 1,2",
+	'p': "0,2 0,8;0,2 3,2 4,3 4,5 3,6 0,6",
+	'r': "0,6 0,2;0,3.5 2,2 4,2 4,3.5",
+	's': "4,3 3,2 1,2 0,3 1,4 3,4 4,5 3,6 1,6 0,5",
+	't': "2,0 2,5 3,6 4,6;0,2 4,2",
+	'u': "0,2 0,5 1,6 3,6 4,5 4,2",
+	'v': "0,2 2,6 4,2",
+	'w': "0,2 1,6 2,3 3,6 4,2",
+	'x': "0,2 2,4 4,6;4,2 2,4 0,6",
+	'z': "0,2 4,2 0,6 4,6",
+	'+': "2,1 2,5;0,3 4,3",
+	'−': "0,3 4,3",
+	'×': "0,1 2,3 4,5;4,1 2,3 0,5",
+	'=': "0,2 4,2;0,4 4,4",
+	'?': "0,1 1,0 3,0 4,1 4,2 2,3 2,4;2,5.4 2,6",
+	' ': "",
+}
+
+// captchaGlyphStrokes parses one glyph definition into polylines of
+// (x,y) points in cell units.
+func captchaGlyphStrokes(c rune) [][][2]float64 {
+	def, ok := captchaGlyphs[c]
+	if !ok || def == "" {
+		return nil
+	}
+	var strokes [][][2]float64
+	for _, stroke := range strings.Split(def, ";") {
+		var pts [][2]float64
+		for _, pair := range strings.Fields(stroke) {
+			xs, ys, found := strings.Cut(pair, ",")
+			if !found {
+				continue
+			}
+			x, errX := strconv.ParseFloat(xs, 64)
+			y, errY := strconv.ParseFloat(ys, 64)
+			if errX == nil && errY == nil {
+				pts = append(pts, [2]float64{x, y})
+			}
+		}
+		if len(pts) > 0 {
+			strokes = append(strokes, pts)
+		}
+	}
+	return strokes
+}
+
+// captchaGlyphScale is the cell-unit-to-pixel scale for a question of
+// n characters (glyph cell is 4 units wide; leave a gap between cells).
+func captchaGlyphScale(n int) float64 {
+	scale := (208 / float64(max(n, 1))) / 4.8
+	if scale > 4.2 {
+		scale = 4.2
+	}
+	return scale
+}
+
+// captchaSVG renders the question as jittered, rotated line-drawn glyphs
+// (see captchaGlyphs) over noise shapes. Pure string building — no image
+// libraries needed, and no <text> for a bot to read back.
 func captchaSVG(question string) string {
 	var b strings.Builder
 	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="220" height="64" viewBox="0 0 220 64">`)
@@ -358,29 +443,43 @@ func captchaSVG(question string) string {
 		fmt.Fprintf(&b, `<circle cx="%d" cy="%d" r="%d" fill="#fed7aa" opacity="0.8"/>`, randInt(220), randInt(64), 1+randInt(3))
 	}
 	runes := []rune(question)
-	step := 200 / max(len(runes), 1)
-	if step > 17 {
-		step = 17
+	step := 208 / float64(max(len(runes), 1))
+	scale := captchaGlyphScale(len(runes))
+	strokeWidth := scale * 0.55
+	if strokeWidth < 1.2 {
+		strokeWidth = 1.2
 	}
-	font := 24
-	if len(runes) > 13 {
-		font = 17
-	}
-	x := 110 - step*len(runes)/2
+	colors := []string{"#9a3412", "#7c2d12", "#b45309", "#92400e"}
+	x := (220 - step*float64(len(runes))) / 2
 	for _, c := range runes {
-		rot := randInt(31) - 15
-		y := 40 + randInt(9) - 4
-		fmt.Fprintf(&b, `<text x="%d" y="%d" font-family="monospace" font-size="%d" font-weight="bold" fill="#9a3412" transform="rotate(%d %d %d)">%s</text>`,
-			x, y, font, rot, x, y, xmlEscape(string(c)))
+		rot := randInt(25) - 12
+		gx := x + (step-4*scale)/2
+		gy := 32 - 3.5*scale + float64(randInt(5)-2)
+		fmt.Fprintf(&b, `<g transform="translate(%.1f %.1f) rotate(%d %.1f %.1f)" fill="none" stroke="%s" stroke-width="%.2f" stroke-linecap="round" stroke-linejoin="round">`,
+			gx, gy, rot, 2*scale, 3*scale, colors[randInt(len(colors))], strokeWidth)
+		for _, stroke := range captchaGlyphStrokes(c) {
+			b.WriteString(`<polyline points="`)
+			for i, pt := range stroke {
+				if i > 0 {
+					b.WriteByte(' ')
+				}
+				// Small per-point jitter so glyphs are not exact
+				// copies of a fixed template.
+				jx := float64(randInt(25)-12) / 100
+				jy := float64(randInt(25)-12) / 100
+				fmt.Fprintf(&b, "%.2f,%.2f", (pt[0]+jx)*scale, (pt[1]+jy)*scale)
+			}
+			b.WriteString(`"/>`)
+		}
+		b.WriteString(`</g>`)
 		x += step
+	}
+	for i := 0; i < 3; i++ {
+		fmt.Fprintf(&b, `<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="#fdba74" stroke-width="1" opacity="0.35"/>`,
+			randInt(220), randInt(64), randInt(220), randInt(64))
 	}
 	b.WriteString(`</svg>`)
 	return b.String()
-}
-
-func xmlEscape(s string) string {
-	r := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;")
-	return r.Replace(s)
 }
 
 // verifyCaptcha consumes the challenge (single-use, even on failure) and
@@ -641,13 +740,11 @@ func (s *Server) usernameAvailable(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"available": false, "reason": "3-30 lowercase letters, numbers, or underscores"})
 		return
 	}
-	if reservedUsernames[username] {
-		writeJSON(w, 200, map[string]any{"available": false, "reason": "that username is reserved"})
+	if problem := s.usernameGuardProblem(username, 0); problem != "" {
+		writeJSON(w, 200, map[string]any{"available": false, "reason": problem})
 		return
 	}
-	var n int
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM users WHERE lower(username)=?`, username).Scan(&n)
-	writeJSON(w, 200, map[string]any{"available": n == 0})
+	writeJSON(w, 200, map[string]any{"available": true})
 }
 
 func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
@@ -694,18 +791,12 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if username != "" {
-		if !usernameRe.MatchString(username) {
-			fail(w, 400, "username must be 3-30 lowercase letters, numbers, or underscores")
-			return
-		}
-		if reservedUsernames[username] {
-			fail(w, 409, "that username is reserved")
-			return
-		}
-		var taken int
-		_ = s.db.QueryRow(`SELECT COUNT(*) FROM users WHERE lower(username)=?`, username).Scan(&taken)
-		if taken > 0 {
-			fail(w, 409, "that username is taken")
+		// Reserved/brand-impersonating/taken/confusingly-similar names
+		// are all rejected by the guard (security2.go). Auto-generated
+		// usernames (empty input) skip it: they are derived from the
+		// email prefix and uniquified below.
+		if problem := s.usernameGuardProblem(username, 0); problem != "" {
+			fail(w, 409, problem)
 			return
 		}
 	}
@@ -718,23 +809,25 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "could not create account")
 		return
 	}
-	var count int
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&count)
-	isAdmin := 0
-	if count == 0 {
-		isAdmin = 1 // first account administers the instance
-	}
 	if username == "" {
 		username = s.uniqueUsername(sanitizeUsername(strings.SplitN(in.Email, "@", 2)[0]), 0)
 	}
+	// First account administers the instance. The admin flag is decided
+	// inside the single INSERT statement, so two concurrent first
+	// signups cannot both observe an empty users table and both become
+	// admin (SQLite serialises the write; the subquery is evaluated as
+	// part of that same statement).
 	res, err := s.db.Exec(`INSERT INTO users(email,name,password_hash,is_admin,username,last_seen,email_verified)
-VALUES(?,?,?,?,?,datetime('now'),0)`, in.Email, in.Name, string(hash), isAdmin, username)
+SELECT ?,?,?,(SELECT CASE WHEN COUNT(*)=0 THEN 1 ELSE 0 END FROM users),?,datetime('now'),0`,
+		in.Email, in.Name, string(hash), username)
 	if err != nil {
 		// Generic: do not confirm whether the email is registered.
 		fail(w, 409, "could not create account with those details — try signing in, or use a different email or username")
 		return
 	}
 	id, _ := res.LastInsertId()
+	var isAdmin int
+	_ = s.db.QueryRow(`SELECT is_admin FROM users WHERE id=?`, id).Scan(&isAdmin)
 	// Referrals (growth.go): an invalid code is ignored, never blocks
 	// signup. Apply before assigning this user's own code so a code can
 	// never resolve to the new account itself.
@@ -816,7 +909,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	err := s.db.QueryRow(`SELECT `+userCols+`,u.password_hash FROM users u
 WHERE lower(trim(u.email))=? OR lower(u.username)=? LIMIT 1`, identifier, identifier).
 		Scan(&u.ID, &u.Email, &u.Name, &u.Bio, &u.Location, &u.Status, &u.AvatarURL,
-			&admin, &banned, &u.Username, &online, &verified, &hash)
+			&admin, &banned, &u.Username, &verified, &online, &hash)
 	if err != nil {
 		// Equalise timing so response speed does not reveal registered emails.
 		_ = bcrypt.CompareHashAndPassword([]byte(dummyBcryptHash), []byte(in.Password))
@@ -838,7 +931,17 @@ WHERE lower(trim(u.email))=? OR lower(u.username)=? LIMIT 1`, identifier, identi
 		return
 	}
 	if s.totpEnabled(u.ID) && !s.verifySecondFactor(u.ID, in.TwoFactorCode) {
-		writeJSON(w, 401, map[string]any{"error": "enter the 6-digit code from your authenticator app (or a recovery code)", "twoFactorRequired": true})
+		// A supplied-but-wrong code counts toward the same captcha /
+		// lockout throttling as a wrong password, so the 6-digit code
+		// space cannot be brute-forced. An empty code is the normal
+		// first leg (password accepted, code not yet entered) and is
+		// not a failure.
+		if strings.TrimSpace(in.TwoFactorCode) != "" {
+			s.recordLoginAttempt(identifier, ip, false)
+			s.recordSecurityEventReq(r, u.ID, "login_2fa_failed", "second-factor check failed")
+		}
+		writeJSON(w, 401, map[string]any{"error": "enter the 6-digit code from your authenticator app (or a recovery code)", "twoFactorRequired": true,
+			"captchaRequired": s.failedLogins(identifier, ip) >= captchaAfter})
 		return
 	}
 	s.recordLoginAttempt(identifier, ip, true)

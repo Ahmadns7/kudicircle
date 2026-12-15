@@ -1,23 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { EmptyState, toast } from './ui'
+import { EmptyState, api, btn, card, chip, input, smallBtn, toast } from './ui'
 
 // Batch C (41-60): jobs/contracts/messaging hub. Lazy-load from App like
 // Growth/Market:  const WorkHub = lazy(() => import('./Work'))
-// Style constants + api/naira helpers duplicated locally (same pattern as
-// App/Freelance/Market/Growth) to avoid circular imports.
+// Shared api/style helpers come from ui.tsx.
 
-const card = 'rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900'
-const input = 'w-full rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800'
-const btn = 'inline-flex min-h-11 items-center justify-center rounded-full bg-amber-500 px-5 py-2 text-sm font-bold text-white transition enabled:hover:bg-amber-600 disabled:opacity-40'
-const chip = 'inline-flex min-h-11 items-center justify-center rounded-full bg-slate-100 px-4 py-1.5 text-sm font-semibold dark:bg-slate-800'
-const smallBtn = 'inline-flex min-h-9 items-center justify-center rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold dark:bg-slate-800'
-
-async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...init })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error((data as { error?: string }).error ?? 'Something went wrong')
-  return data as T
-}
 const post = <T,>(path: string, body?: unknown, idem?: string) =>
   api<T>(path, {
     method: 'POST',

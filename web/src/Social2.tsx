@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { EmptyState, toast } from './ui'
+import { EmptyState, api, btn, card, chip, input, smallBtn, toast } from './ui'
 
 // Batch D (features 61-80): social, wallet UX and trust.
 //   61 hashtags/trending   62 bookmark collections  63 pinned post
@@ -13,18 +13,6 @@ import { EmptyState, toast } from './ui'
 // payment requests are a labelled simulation — neither moves wallet
 // money (real payment goes through contract escrow).
 
-const card = 'rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900'
-const input = 'w-full rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800'
-const btn = 'inline-flex min-h-11 items-center justify-center rounded-full bg-amber-500 px-5 py-2 text-sm font-bold text-white transition enabled:hover:bg-amber-600 disabled:opacity-40'
-const chip = 'inline-flex min-h-11 items-center justify-center rounded-full bg-slate-100 px-4 py-1.5 text-sm font-semibold dark:bg-slate-800'
-const smallBtn = 'inline-flex min-h-9 items-center justify-center rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold dark:bg-slate-800'
-
-async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...init })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error((data as { error?: string }).error ?? 'Something went wrong')
-  return data as T
-}
 const post = <T,>(path: string, body: unknown = {}) =>
   api<T>(path, { method: 'POST', body: JSON.stringify(body) })
 const naira = (kobo: number) =>

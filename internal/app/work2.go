@@ -1417,7 +1417,8 @@ func (s *Server) w2Conversation(w http.ResponseWriter, r *http.Request, user *Us
 		fail(w, 404, "user not found")
 		return
 	}
-	rows, err := s.db.Query(w2MessageSelect+`WHERE (m.from_id=? AND m.to_id=?) OR (m.from_id=? AND m.to_id=?)
+	rows, err := s.db.Query(w2MessageSelect+`WHERE ((m.from_id=? AND m.to_id=?) OR (m.from_id=? AND m.to_id=?))
+		AND m.moderation_hidden=0
 		ORDER BY m.id DESC LIMIT 200`, user.ID, user.ID, peer, peer, user.ID)
 	if err != nil {
 		fail(w, 500, "could not load messages")
@@ -1679,7 +1680,7 @@ func (s *Server) w2Pinned(w http.ResponseWriter, r *http.Request, user *User) {
 	}
 	rows, err := s.db.Query(w2MessageSelect+`JOIN work2_pinned_messages pm ON pm.message_id=m.id
 		WHERE ((m.from_id=? AND m.to_id=?) OR (m.from_id=? AND m.to_id=?))
-		AND COALESCE(m.deleted_at,'')='' ORDER BY pm.created_at,m.id LIMIT 50`,
+		AND COALESCE(m.deleted_at,'')='' AND m.moderation_hidden=0 ORDER BY pm.created_at,m.id LIMIT 50`,
 		user.ID, user.ID, peer, peer, user.ID)
 	if err != nil {
 		fail(w, 500, "could not load pinned messages")
@@ -1702,7 +1703,7 @@ func (s *Server) w2SearchMessages(w http.ResponseWriter, r *http.Request, user *
 		PeerName string `json:"peerName"`
 	}
 	rows, err := s.db.Query(w2MessageSelect+`WHERE (m.from_id=? OR m.to_id=?)
-		AND COALESCE(m.deleted_at,'')='' AND m.body LIKE ? ESCAPE '\'
+		AND COALESCE(m.deleted_at,'')='' AND m.moderation_hidden=0 AND m.body LIKE ? ESCAPE '\'
 		ORDER BY m.id DESC LIMIT 50`, user.ID, user.ID, user.ID, like)
 	if err != nil {
 		fail(w, 500, "search failed")

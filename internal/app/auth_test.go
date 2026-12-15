@@ -16,8 +16,11 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// solveCaptcha fetches a challenge and answers it by reading the SVG text
-// (the same thing a human reads in the image).
+// solveCaptcha fetches a challenge and answers it by decoding the
+// line-drawn glyphs (template-matching each glyph's polyline vertices
+// against the stroke font, the way a human reads the shapes). It also
+// guards the regression that matters: the SVG must contain no <text>
+// or other machine-readable copy of the question.
 func solveCaptcha(t *testing.T, ts *httptest.Server) (string, string) {
 	t.Helper()
 	res, err := http.Get(ts.URL + "/api/auth/captcha")
@@ -37,10 +40,68 @@ func solveCaptcha(t *testing.T, ts *httptest.Server) (string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parts := regexp.MustCompile(`>([^<]+)</text>`).FindAllStringSubmatch(string(svgBytes), -1)
+	svg := string(svgBytes)
+	if strings.Contains(svg, "<text") {
+		t.Fatalf("captcha SVG contains machine-readable <text>: %s", svg)
+	}
+	groups := regexp.MustCompile(`(?s)<g [^>]*>(.*?)</g>`).FindAllStringSubmatch(svg, -1)
+	if len(groups) == 0 {
+		t.Fatalf("captcha SVG has no glyph groups: %s", svg)
+	}
+	scale := captchaGlyphScale(len(groups))
+	pointRe := regexp.MustCompile(`points="([^"]*)"`)
 	var q strings.Builder
-	for _, p := range parts {
-		q.WriteString(p[1])
+	for _, g := range groups {
+		var pts [][2]float64
+		for _, m := range pointRe.FindAllStringSubmatch(g[1], -1) {
+			for _, pair := range strings.Fields(m[1]) {
+				xs, ys, _ := strings.Cut(pair, ",")
+				x, errX := strconv.ParseFloat(xs, 64)
+				y, errY := strconv.ParseFloat(ys, 64)
+				if errX == nil && errY == nil {
+					pts = append(pts, [2]float64{x / scale, y / scale})
+				}
+			}
+		}
+		if len(pts) == 0 {
+			q.WriteByte(' ')
+			continue
+		}
+		best, bestScore := rune(0), 1e18
+		for c := range captchaGlyphs {
+			var tmpl [][2]float64
+			for _, stroke := range captchaGlyphStrokes(c) {
+				tmpl = append(tmpl, stroke...)
+			}
+			if len(tmpl) == 0 {
+				continue
+			}
+			// Symmetric chamfer distance between vertex sets.
+			score := 0.0
+			for _, a := range pts {
+				d := 1e18
+				for _, b := range tmpl {
+					if v := (a[0]-b[0])*(a[0]-b[0]) + (a[1]-b[1])*(a[1]-b[1]); v < d {
+						d = v
+					}
+				}
+				score += d
+			}
+			for _, b := range tmpl {
+				d := 1e18
+				for _, a := range pts {
+					if v := (a[0]-b[0])*(a[0]-b[0]) + (a[1]-b[1])*(a[1]-b[1]); v < d {
+						d = v
+					}
+				}
+				score += d
+			}
+			score /= float64(len(pts) + len(tmpl))
+			if score < bestScore {
+				best, bestScore = c, score
+			}
+		}
+		q.WriteRune(best)
 	}
 	question := q.String() // e.g. "7 + 5 = ?" or "seven plus five = ?"
 	fields := strings.Fields(strings.TrimSuffix(question, "= ?"))
@@ -97,7 +158,7 @@ func TestSignupLoginUsernameAndCaseVariants(t *testing.T) {
 	c := &testClient{t: t, server: ts}
 	status, body := c.do("POST", "/api/auth/signup", merge(map[string]any{
 		"email": "  Alice@Example.COM ", "name": " Alice ", "username": "Alice_Dev",
-		"password": "password123", "confirmPassword": "password123",
+		"password": "mango-tractor-42", "confirmPassword": "mango-tractor-42",
 	}, captchaPayload(t, ts)), "")
 	if status != 201 {
 		t.Fatalf("signup: %d %v", status, body)
@@ -109,7 +170,7 @@ func TestSignupLoginUsernameAndCaseVariants(t *testing.T) {
 	for _, id := range []string{"alice_dev", "ALICE@example.com", "@Alice_Dev", " alice@example.com "} {
 		c2 := &testClient{t: t, server: ts}
 		status, body := c2.do("POST", "/api/auth/login", map[string]any{
-			"identifier": id, "password": "password123",
+			"identifier": id, "password": "mango-tractor-42",
 		}, "")
 		if status != 200 {
 			t.Fatalf("login %q: %d %v", id, status, body)
@@ -130,12 +191,12 @@ func TestSignupLoginUsernameAndCaseVariants(t *testing.T) {
 	}
 	// duplicate username / reserved / weak password / mismatch rejected
 	for name, payload := range map[string]map[string]any{
-		"taken username": {"email": "b@example.com", "name": "B", "username": "alice_dev", "password": "password123"},
-		"reserved":       {"email": "b@example.com", "name": "B", "username": "admin", "password": "password123"},
+		"taken username": {"email": "b@example.com", "name": "B", "username": "alice_dev", "password": "mango-tractor-42"},
+		"reserved":       {"email": "b@example.com", "name": "B", "username": "admin", "password": "mango-tractor-42"},
 		"weak":           {"email": "b@example.com", "name": "B", "username": "bob_dev", "password": "short1"},
 		"no digit":       {"email": "b@example.com", "name": "B", "username": "bob_dev", "password": "onlyletters"},
-		"mismatch":       {"email": "b@example.com", "name": "B", "username": "bob_dev", "password": "password123", "confirmPassword": "password124"},
-		"bad email":      {"email": "not-an-email", "name": "B", "username": "bob_dev", "password": "password123"},
+		"mismatch":       {"email": "b@example.com", "name": "B", "username": "bob_dev", "password": "mango-tractor-42", "confirmPassword": "mango-tractor-43"},
+		"bad email":      {"email": "not-an-email", "name": "B", "username": "bob_dev", "password": "mango-tractor-42"},
 	} {
 		c4 := &testClient{t: t, server: ts}
 		status, body := c4.do("POST", "/api/auth/signup", merge(payload, captchaPayload(t, ts)), "")
@@ -148,7 +209,7 @@ func TestSignupLoginUsernameAndCaseVariants(t *testing.T) {
 func TestLegacyMixedCaseEmailCanLogin(t *testing.T) {
 	s, ts := newTestServer(t)
 	// Simulate a pre-normalization account row.
-	hashBytes, _ := bcrypt.GenerateFromPassword([]byte("password123"), bcrypt.DefaultCost)
+	hashBytes, _ := bcrypt.GenerateFromPassword([]byte("mango-tractor-42"), bcrypt.DefaultCost)
 	hash := string(hashBytes)
 	if _, err := s.db.Exec(`INSERT INTO users(email,name,password_hash,username) VALUES(?,?,?,?)`,
 		"MixedCase@Example.com", "Legacy", hash, "legacy_user"); err != nil {
@@ -158,7 +219,7 @@ func TestLegacyMixedCaseEmailCanLogin(t *testing.T) {
 	s.normalizeStoredEmails()
 	c := &testClient{t: t, server: ts}
 	status, body := c.do("POST", "/api/auth/login", map[string]any{
-		"identifier": "mixedcase@example.com", "password": "password123",
+		"identifier": "mixedcase@example.com", "password": "mango-tractor-42",
 	}, "")
 	if status != 200 {
 		t.Fatalf("legacy login: %d %v", status, body)
@@ -171,7 +232,7 @@ func TestCaptchaFailExpiredReuseAndHoneypot(t *testing.T) {
 	token, _ := solveCaptcha(t, ts)
 	c := &testClient{t: t, server: ts}
 	status, _ := c.do("POST", "/api/auth/signup", map[string]any{
-		"email": "x@example.com", "name": "X", "password": "password123",
+		"email": "x@example.com", "name": "X", "password": "mango-tractor-42",
 		"captchaToken": token, "captchaAnswer": "9999",
 		"formStartedAt": time.Now().Add(-3 * time.Second).UnixMilli(),
 	}, "")
@@ -181,7 +242,7 @@ func TestCaptchaFailExpiredReuseAndHoneypot(t *testing.T) {
 	// reuse of a correctly solved token fails the second time
 	token, answer := solveCaptcha(t, ts)
 	payload := map[string]any{
-		"email": "y@example.com", "name": "Y", "password": "password123",
+		"email": "y@example.com", "name": "Y", "password": "mango-tractor-42",
 		"captchaToken": token, "captchaAnswer": answer,
 		"formStartedAt": time.Now().Add(-3 * time.Second).UnixMilli(),
 	}
@@ -200,23 +261,23 @@ func TestCaptchaFailExpiredReuseAndHoneypot(t *testing.T) {
 	}
 	// honeypot filled
 	status, _ = c.do("POST", "/api/auth/signup", merge(map[string]any{
-		"email": "bot@example.com", "name": "Bot", "password": "password123", "website": "http://spam.example",
+		"email": "bot@example.com", "name": "Bot", "password": "mango-tractor-42", "website": "http://spam.example",
 	}, captchaPayload(t, ts)), "")
 	// captchaPayload sets website="" after merge order: rebuild explicitly
-	p := merge(map[string]any{"email": "bot@example.com", "name": "Bot", "password": "password123"}, captchaPayload(t, ts))
+	p := merge(map[string]any{"email": "bot@example.com", "name": "Bot", "password": "mango-tractor-42"}, captchaPayload(t, ts))
 	p["website"] = "http://spam.example"
 	status, _ = c.do("POST", "/api/auth/signup", p, "")
 	if status != 400 {
 		t.Fatalf("honeypot: %d", status)
 	}
 	// honeypot repeating an identity field = browser autofill, not a bot
-	p = merge(map[string]any{"email": "autofill@example.com", "name": "Auto Fill", "password": "password123"}, captchaPayload(t, ts))
+	p = merge(map[string]any{"email": "autofill@example.com", "name": "Auto Fill", "password": "mango-tractor-42"}, captchaPayload(t, ts))
 	p["website"] = "Auto Fill"
 	if status, _ := c.do("POST", "/api/auth/signup", p, ""); status != 201 {
 		t.Fatalf("autofilled honeypot signup: %d", status)
 	}
 	// too-fast form fill
-	p = merge(map[string]any{"email": "fast@example.com", "name": "Fast", "password": "password123"}, captchaPayload(t, ts))
+	p = merge(map[string]any{"email": "fast@example.com", "name": "Fast", "password": "mango-tractor-42"}, captchaPayload(t, ts))
 	p["formStartedAt"] = time.Now().UnixMilli()
 	if status, _ := c.do("POST", "/api/auth/signup", p, ""); status != 400 {
 		t.Fatalf("too-fast form: %d", status)
@@ -237,14 +298,14 @@ func TestLoginCaptchaAfterFailuresAndLockout(t *testing.T) {
 		}
 	}
 	status, body := c.do("POST", "/api/auth/login", map[string]any{
-		"identifier": "lock@example.com", "password": "password123",
+		"identifier": "lock@example.com", "password": "mango-tractor-42",
 	}, "")
 	if status != 400 || body["captchaRequired"] != true {
 		t.Fatalf("captcha gate: %d %v", status, body)
 	}
 	// with captcha, correct password works and clears failures
 	status, _ = c.do("POST", "/api/auth/login", merge(map[string]any{
-		"identifier": "lock@example.com", "password": "password123",
+		"identifier": "lock@example.com", "password": "mango-tractor-42",
 	}, captchaPayload(t, ts)), "")
 	if status != 200 {
 		t.Fatalf("login with captcha: %d", status)
@@ -255,7 +316,7 @@ func TestLoginCaptchaAfterFailuresAndLockout(t *testing.T) {
 		_, _ = s.db.Exec(`INSERT INTO login_attempts(identifier,ip,success) VALUES('lock@example.com','203.0.113.9',0)`)
 	}
 	status, _ = c.do("POST", "/api/auth/login", merge(map[string]any{
-		"identifier": "lock@example.com", "password": "password123",
+		"identifier": "lock@example.com", "password": "mango-tractor-42",
 	}, captchaPayload(t, ts)), "")
 	if status != 429 {
 		t.Fatalf("lockout: %d", status)
@@ -266,7 +327,7 @@ func TestRememberMeAndSessions(t *testing.T) {
 	_, ts := newTestServer(t)
 	signup(t, ts, "sess@example.com", "Sess")
 	login := func(remember bool) (*http.Response, string) {
-		raw := fmt.Sprintf(`{"identifier":"sess@example.com","password":"password123","rememberMe":%v}`, remember)
+		raw := fmt.Sprintf(`{"identifier":"sess@example.com","password":"mango-tractor-42","rememberMe":%v}`, remember)
 		res, err := http.Post(ts.URL+"/api/auth/login", "application/json", strings.NewReader(raw))
 		if err != nil {
 			t.Fatal(err)
@@ -293,7 +354,7 @@ func TestRememberMeAndSessions(t *testing.T) {
 	// list + revoke sessions, logout-all keep current
 	c := &testClient{t: t, server: ts}
 	status, _ := c.do("POST", "/api/auth/login", map[string]any{
-		"identifier": "sess@example.com", "password": "password123",
+		"identifier": "sess@example.com", "password": "mango-tractor-42",
 	}, "")
 	if status != 200 {
 		t.Fatalf("login: %d", status)
@@ -357,7 +418,7 @@ func TestPasswordResetAndVerifyFlow(t *testing.T) {
 		t.Fatal("reset token not hashed at rest")
 	}
 	status, _ := c.do("POST", "/api/auth/reset-password", map[string]any{
-		"token": token, "password": "newpassword456", "confirmPassword": "newpassword456",
+		"token": token, "password": "velvet-harbor-789", "confirmPassword": "velvet-harbor-789",
 	}, "")
 	if status != 200 {
 		t.Fatalf("reset: %d", status)
@@ -375,12 +436,12 @@ func TestPasswordResetAndVerifyFlow(t *testing.T) {
 	}
 	c2 := &testClient{t: t, server: ts}
 	if st, _ := c2.do("POST", "/api/auth/login", map[string]any{
-		"identifier": "reset@example.com", "password": "password123",
+		"identifier": "reset@example.com", "password": "mango-tractor-42",
 	}, ""); st != 401 {
 		t.Fatalf("old password: %d", st)
 	}
 	if st, _ := c2.do("POST", "/api/auth/login", map[string]any{
-		"identifier": "reset@example.com", "password": "newpassword456",
+		"identifier": "reset@example.com", "password": "velvet-harbor-789",
 	}, ""); st != 200 {
 		t.Fatalf("new password: %d", st)
 	}
@@ -403,7 +464,7 @@ func TestSecureCookieBehindTunnel(t *testing.T) {
 	_, ts := newTestServer(t)
 	signup(t, ts, "tunnel@example.com", "Tunnel")
 	req, _ := http.NewRequest("POST", ts.URL+"/api/auth/login",
-		strings.NewReader(`{"identifier":"tunnel@example.com","password":"password123"}`))
+		strings.NewReader(`{"identifier":"tunnel@example.com","password":"mango-tractor-42"}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Forwarded-Proto", "https")
 	res, err := http.DefaultClient.Do(req)
