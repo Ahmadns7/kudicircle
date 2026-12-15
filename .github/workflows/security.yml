@@ -1,0 +1,89 @@
+# KudiCircle CI + supply-chain scanning.
+#
+# Runs on every push / PR, plus a weekly scheduled run so newly disclosed
+# vulnerabilities in unchanged dependencies still surface. No secrets are
+# needed (or allowed) here: the workflow only reads the repo, and the
+# gitleaks job fails the build if a credential is ever committed.
+name: security
+
+on:
+  push:
+  pull_request:
+  schedule:
+    # Mondays 06:17 UTC — weekly dependency/secret re-scan.
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  go:
+    name: Go vet + test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      # go-sqlite3 is a cgo package; ubuntu-latest ships gcc.
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        run: go test -count=1 ./...
+
+  govulncheck:
+    name: govulncheck (Go vulnerabilities)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      # Only reports vulnerabilities in code paths actually reachable
+      # from this module, so a red run here means "act on it".
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  web:
+    name: Web audit + build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install (lockfile-exact)
+        run: npm ci
+      - name: npm audit (high + critical fail the build)
+        run: npm audit --audit-level=high
+      - name: Typecheck + production build
+        run: npm run build
+
+  secrets:
+    name: Secret scanning (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history: a secret committed and later removed is still
+          # leaked and must be rotated, so scan every commit.
+          fetch-depth: 0
+      # NOTE: gitleaks-action is free for personal accounts; if this repo
+      # moves under a GitHub organization it needs a (free) license key
+      # in the GITLEAKS_LICENSE secret, or swap this step for
+      # trufflesecurity/trufflehog with --only-verified.
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
