@@ -129,7 +129,7 @@ CREATE TABLE IF NOT EXISTS reports(
   resolved_at TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-  CHECK(target_type IN ('user','post','message','service','job')),
+  CHECK(target_type IN ('user','post','comment','wall_comment','message','service','job','listing')),
   CHECK(status IN ('open','actioned','dismissed'))
 );
 CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status,id DESC);
@@ -674,6 +674,9 @@ func (s *Server) secChangePassword(w http.ResponseWriter, r *http.Request, user 
 		CurrentPassword string `json:"currentPassword"`
 		NewPassword     string `json:"newPassword"`
 		ConfirmPassword string `json:"confirmPassword"`
+		// Step-up (item 5): fresh TOTP code, required when 2FA is on.
+		TwoFactorCode string `json:"twoFactorCode"`
+		TOTPCode      string `json:"totpCode"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		fail(w, 400, "invalid request")
@@ -681,9 +684,6 @@ func (s *Server) secChangePassword(w http.ResponseWriter, r *http.Request, user 
 	}
 	if in.ConfirmPassword != "" && in.ConfirmPassword != in.NewPassword {
 		fail(w, 400, "passwords do not match")
-		return
-	}
-	if !s.stepUp(w, r, user, in.CurrentPassword) {
 		return
 	}
 	if in.NewPassword == in.CurrentPassword {
@@ -696,6 +696,16 @@ func (s *Server) secChangePassword(w http.ResponseWriter, r *http.Request, user 
 	}
 	if isCommonPassword(in.NewPassword) {
 		fail(w, 400, "that password is too common — choose something less guessable")
+		return
+	}
+	if !s.stepUp(w, r, user, in.CurrentPassword) {
+		return
+	}
+	code := in.TwoFactorCode
+	if code == "" {
+		code = in.TOTPCode
+	}
+	if !s.checkTOTPIfEnabled(w, r, user, "password_change", code) {
 		return
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(in.NewPassword), bcrypt.DefaultCost)
@@ -721,6 +731,9 @@ func (s *Server) secChangeEmail(w http.ResponseWriter, r *http.Request, user *Us
 	var in struct {
 		Password string `json:"password"`
 		NewEmail string `json:"newEmail"`
+		// Step-up (item 5): fresh TOTP code, required when 2FA is on.
+		TwoFactorCode string `json:"twoFactorCode"`
+		TOTPCode      string `json:"totpCode"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		fail(w, 400, "invalid request")
@@ -747,6 +760,13 @@ func (s *Server) secChangeEmail(w http.ResponseWriter, r *http.Request, user *Us
 		newEmail, user.ID).Scan(&taken)
 	if taken > 0 {
 		fail(w, 409, "that email address is already in use")
+		return
+	}
+	code := in.TwoFactorCode
+	if code == "" {
+		code = in.TOTPCode
+	}
+	if !s.checkTOTPIfEnabled(w, r, user, "email_change", code) {
 		return
 	}
 	raw := make([]byte, 32)
@@ -1184,6 +1204,45 @@ func (s *Server) secReportSnapshot(reporter *User, targetType string, targetID i
 			owner = toID
 		}
 		return owner, truncateSnapshot(body), true
+	case "comment":
+		var postID int64
+		var body string
+		var hidden int
+		if err := s.db.QueryRow(`SELECT post_id,author_id,body,moderation_hidden FROM comments WHERE id=?`, targetID).
+			Scan(&postID, &ownerID, &body, &hidden); err != nil {
+			return 0, "", false
+		}
+		if hidden == 1 && !reporter.IsAdmin {
+			return 0, "", false
+		}
+		if _, _, visible := s.canViewPost(reporter, postID); !visible {
+			return 0, "", false
+		}
+		return ownerID, truncateSnapshot(body), true
+	case "wall_comment":
+		var body string
+		var hidden int
+		if err := s.db.QueryRow(`SELECT author_id,body,moderation_hidden FROM wall_comments WHERE id=?`, targetID).
+			Scan(&ownerID, &body, &hidden); err != nil {
+			return 0, "", false
+		}
+		if hidden == 1 && !reporter.IsAdmin {
+			return 0, "", false
+		}
+		return ownerID, truncateSnapshot(body), true
+	case "listing":
+		var title, desc, category string
+		var priceNaira int64
+		var hidden, sellerBanned int
+		if err := s.db.QueryRow(`SELECT l.seller_id,l.title,l.description,l.category,l.price_naira,l.moderation_hidden,u.is_banned
+FROM listings l JOIN users u ON u.id=l.seller_id WHERE l.id=?`, targetID).
+			Scan(&ownerID, &title, &desc, &category, &priceNaira, &hidden, &sellerBanned); err != nil {
+			return 0, "", false
+		}
+		if (hidden == 1 || sellerBanned == 1) && !reporter.IsAdmin {
+			return 0, "", false
+		}
+		return ownerID, truncateSnapshot(fmt.Sprintf("%s\n%s\n(%s, ₦%d)", title, desc, category, priceNaira)), true
 	case "service":
 		var title, desc string
 		if err := s.db.QueryRow(`SELECT freelancer_id,title,description FROM services WHERE id=?`, targetID).
@@ -1220,10 +1279,17 @@ func (s *Server) secCreateReport(w http.ResponseWriter, r *http.Request, user *U
 		fail(w, 400, "choose a valid target and reason; details up to 1000 characters")
 		return
 	}
+	// Friendly aliases from the UI surfaces.
 	switch in.TargetType {
-	case "user", "post", "message", "service", "job":
+	case "profile":
+		in.TargetType = "user"
+	case "marketplace", "marketplace_listing":
+		in.TargetType = "listing"
+	}
+	switch in.TargetType {
+	case "user", "post", "comment", "wall_comment", "message", "service", "job", "listing":
 	default:
-		fail(w, 400, "targetType must be user, post, message, service, or job")
+		fail(w, 400, "targetType must be user, post, comment, wall_comment, message, service, job, or listing")
 		return
 	}
 	if !s.rateLimitAuth(fmt.Sprintf("sec-report:%d", user.ID), 20, 24*time.Hour) {
@@ -1397,6 +1463,12 @@ func (s *Server) secAdminReportAction(w http.ResponseWriter, r *http.Request, us
 			_, execErr = s.db.Exec(`UPDATE posts SET moderation_hidden=1 WHERE id=?`, targetID)
 		case "message":
 			_, execErr = s.db.Exec(`UPDATE messages SET moderation_hidden=1 WHERE id=?`, targetID)
+		case "comment":
+			_, execErr = s.db.Exec(`UPDATE comments SET moderation_hidden=1 WHERE id=?`, targetID)
+		case "wall_comment":
+			_, execErr = s.db.Exec(`UPDATE wall_comments SET moderation_hidden=1 WHERE id=?`, targetID)
+		case "listing":
+			_, execErr = s.db.Exec(`UPDATE listings SET moderation_hidden=1 WHERE id=?`, targetID)
 		case "service":
 			_, execErr = s.db.Exec(`UPDATE services SET status='removed',updated_at=datetime('now') WHERE id=?`, targetID)
 		case "job":

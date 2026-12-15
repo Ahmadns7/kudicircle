@@ -215,6 +215,11 @@ func notifyTx(tx *sql.Tx, userID, actorID int64, kind, text string, refID int64)
 	if userID == actorID || userID == 0 {
 		return
 	}
+	// Item 9: honour per-category in-app prefs (security always on),
+	// same as notify() in app.go.
+	if !shouldNotifyTx(tx, userID, kind) {
+		return
+	}
 	res, err := tx.Exec(`INSERT INTO notifications(user_id,actor_id,kind,text,ref_id) VALUES(?,?,?,?,?)`,
 		userID, actorID, kind, text, refID)
 	if err != nil {
@@ -367,16 +372,17 @@ func (s *Server) runMoney(w http.ResponseWriter, r *http.Request, user *User, ro
 // --- wallet endpoints ---
 
 type walletView struct {
-	AvailableKobo     int64       `json:"availableKobo"`
-	EscrowHeldKobo    int64       `json:"escrowHeldKobo"`    // funded by me, in escrow
-	EscrowEarningKobo int64       `json:"escrowEarningKobo"` // owed to me, in escrow
-	PendingCashout    int64       `json:"pendingCashoutKobo"`
-	TestMode          bool        `json:"testMode"`
-	Fees              FeeSettings `json:"fees"`
-	History           []walletTx  `json:"history"`
-	Page              int         `json:"page"`
-	HasMore           bool        `json:"hasMore"`
-	Cashouts          []cashout   `json:"cashouts"`
+	AvailableKobo     int64          `json:"availableKobo"`
+	EscrowHeldKobo    int64          `json:"escrowHeldKobo"`    // funded by me, in escrow
+	EscrowEarningKobo int64          `json:"escrowEarningKobo"` // owed to me, in escrow
+	PendingCashout    int64          `json:"pendingCashoutKobo"`
+	TestMode          bool           `json:"testMode"`
+	Fees              FeeSettings    `json:"fees"`
+	History           []walletTx     `json:"history"`
+	Page              int            `json:"page"`
+	HasMore           bool           `json:"hasMore"`
+	Cashouts          []cashout      `json:"cashouts"`
+	Gates             moneyGatesView `json:"gates"` // deposit/cash-out eligibility (adminops.go)
 }
 
 type walletTx struct {
@@ -391,15 +397,22 @@ type walletTx struct {
 }
 
 type cashout struct {
-	ID         int64  `json:"id"`
-	UserID     int64  `json:"userId"`
-	User       string `json:"user,omitempty"`
-	AmountKobo int64  `json:"amountKobo"`
-	FeeKobo    int64  `json:"feeKobo"`
-	Status     string `json:"status"`
-	Reason     string `json:"reason"`
-	CreatedAt  string `json:"createdAt"`
-	UpdatedAt  string `json:"updatedAt"`
+	ID             int64   `json:"id"`
+	UserID         int64   `json:"userId"`
+	User           string  `json:"user,omitempty"`
+	Username       string  `json:"username,omitempty"`
+	Email          string  `json:"email,omitempty"`
+	AmountKobo     int64   `json:"amountKobo"`
+	FeeKobo        int64   `json:"feeKobo"`
+	NetKobo        int64   `json:"netKobo"`
+	Status         string  `json:"status"`
+	Reason         string  `json:"reason"`
+	RiskFlags      string  `json:"riskFlags,omitempty"`
+	ReviewedBy     string  `json:"reviewedBy,omitempty"`
+	EmailVerified  bool    `json:"emailVerified"`
+	AccountAgeDays float64 `json:"accountAgeDays"`
+	CreatedAt      string  `json:"createdAt"`
+	UpdatedAt      string  `json:"updatedAt"`
 }
 
 func (s *Server) getWallet(w http.ResponseWriter, r *http.Request, user *User) {
@@ -415,6 +428,7 @@ func (s *Server) getWallet(w http.ResponseWriter, r *http.Request, user *User) {
 		Page:          page,
 		History:       []walletTx{},
 		Cashouts:      []cashout{},
+		Gates:         s.moneyGates(user.ID),
 	}
 	_ = s.db.QueryRow(`SELECT COALESCE(SUM(amount_kobo-released_kobo-refunded_kobo),0) FROM contracts
 		WHERE client_id=? AND status IN ('pending_acceptance','in_progress','delivered','disputed')`, user.ID).Scan(&view.EscrowHeldKobo)
@@ -440,11 +454,12 @@ func (s *Server) getWallet(w http.ResponseWriter, r *http.Request, user *User) {
 		view.HasMore = true
 		view.History = view.History[:perPage]
 	}
-	if rows, err := s.db.Query(`SELECT id,user_id,amount_kobo,fee_kobo,status,reason,created_at,updated_at
+	if rows, err := s.db.Query(`SELECT id,user_id,amount_kobo,fee_kobo,status,reason,COALESCE(risk_flags,''),created_at,updated_at
 		FROM cashout_requests WHERE user_id=? ORDER BY id DESC LIMIT 20`, user.ID); err == nil {
 		for rows.Next() {
 			var c cashout
-			if rows.Scan(&c.ID, &c.UserID, &c.AmountKobo, &c.FeeKobo, &c.Status, &c.Reason, &c.CreatedAt, &c.UpdatedAt) == nil {
+			if rows.Scan(&c.ID, &c.UserID, &c.AmountKobo, &c.FeeKobo, &c.Status, &c.Reason, &c.RiskFlags, &c.CreatedAt, &c.UpdatedAt) == nil {
+				c.NetKobo = c.AmountKobo - c.FeeKobo
 				view.Cashouts = append(view.Cashouts, c)
 			}
 		}
@@ -478,8 +493,12 @@ func (s *Server) deposit(w http.ResponseWriter, r *http.Request, user *User) {
 		fail(w, 400, "add between ₦100 and ₦100,000 of test money")
 		return
 	}
+	ipHash, deviceHash := s.requestSignals(r)
 	s.runMoney(w, r, user, "deposit", idempotencyKey(r, in.IdempotencyKey),
 		func(tx *sql.Tx) (map[string]any, int, string) {
+			if status, msg := checkDepositVelocityTx(tx, user.ID, amount); msg != "" {
+				return nil, status, msg
+			}
 			var today int64
 			_ = tx.QueryRow(`SELECT COALESCE(SUM(gross_kobo),0) FROM ledger_transactions
 				WHERE kind='deposit' AND actor_id=? AND date(created_at)=date('now')`, user.ID).Scan(&today)
@@ -498,6 +517,7 @@ func (s *Server) deposit(w http.ResponseWriter, r *http.Request, user *User) {
 			}); err != nil {
 				return nil, 500, "deposit failed"
 			}
+			recordSignals(tx, user.ID, ipHash, deviceHash)
 			return map[string]any{"ok": true, "amountKobo": amount, "feeKobo": fee,
 				"netKobo": amount - fee, "balanceKobo": balanceTx(tx, userAccount(user.ID)), "testMode": true}, 201, ""
 		})
@@ -510,6 +530,11 @@ func (s *Server) createCashout(w http.ResponseWriter, r *http.Request, user *Use
 	var in struct {
 		amountInput
 		IdempotencyKey string `json:"idempotencyKey"`
+		// Step-up (item 5): fresh TOTP code when 2FA is on, otherwise
+		// the account password re-entered.
+		Password      string `json:"password"`
+		TwoFactorCode string `json:"twoFactorCode"`
+		TOTPCode      string `json:"totpCode"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		fail(w, 400, "invalid request")
@@ -520,8 +545,42 @@ func (s *Server) createCashout(w http.ResponseWriter, r *http.Request, user *Use
 		fail(w, 400, "minimum cash-out is ₦500")
 		return
 	}
-	s.runMoney(w, r, user, "cashout", idempotencyKey(r, in.IdempotencyKey),
+	key := idempotencyKey(r, in.IdempotencyKey)
+	// An idempotent replay moves no money, so it must not demand (or
+	// consume) a fresh step-up code; runMoney returns the stored result.
+	var replay int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM idempotency_keys WHERE user_id=? AND route='cashout' AND key=?`,
+		user.ID, key).Scan(&replay)
+	if replay == 0 {
+		// Eligibility pre-check (verified email, 24h account age,
+		// velocity — adminops.go) so a gated request does not burn a
+		// step-up code; the authoritative check stays inside the tx.
+		if gates := s.moneyGates(user.ID); !gates.CashoutEligible {
+			fail(w, 403, gates.CashoutBlockers[0])
+			return
+		}
+		// Balance pre-check so a doomed request does not burn a TOTP
+		// time-step; the authoritative check stays inside runMoney's tx.
+		if s.balance(userAccount(user.ID)) < amount {
+			fail(w, 400, "insufficient balance")
+			return
+		}
+		code := in.TwoFactorCode
+		if code == "" {
+			code = in.TOTPCode
+		}
+		if !s.checkStepUp(w, r, user, "wallet_cashout", in.Password, code) {
+			return
+		}
+	}
+	ipHash, deviceHash := s.requestSignals(r)
+	s.runMoney(w, r, user, "cashout", key,
 		func(tx *sql.Tx) (map[string]any, int, string) {
+			recordSignals(tx, user.ID, ipHash, deviceHash)
+			status, msg, riskFlags := checkCashoutGateTx(tx, user, amount, ipHash, deviceHash)
+			if msg != "" {
+				return nil, status, msg
+			}
 			fees, err := s.feeSettingsTx(tx)
 			if err != nil {
 				return nil, 500, "fee settings unavailable"
@@ -532,8 +591,8 @@ func (s *Server) createCashout(w http.ResponseWriter, r *http.Request, user *Use
 			if balanceTx(tx, userAccount(user.ID)) < amount {
 				return nil, 400, "insufficient balance"
 			}
-			res, err := tx.Exec(`INSERT INTO cashout_requests(user_id,amount_kobo,fee_kobo) VALUES(?,?,?)`,
-				user.ID, amount, fees.CashoutFlatKobo)
+			res, err := tx.Exec(`INSERT INTO cashout_requests(user_id,amount_kobo,fee_kobo,risk_flags) VALUES(?,?,?,?)`,
+				user.ID, amount, fees.CashoutFlatKobo, riskFlags)
 			if err != nil {
 				return nil, 500, "could not create cash-out"
 			}
@@ -547,7 +606,7 @@ func (s *Server) createCashout(w http.ResponseWriter, r *http.Request, user *Use
 			}
 			notifyAdminsTx(tx, user.ID, "cashout_request", user.Name+" requested a cash-out", id)
 			return map[string]any{"ok": true, "id": id, "amountKobo": amount, "feeKobo": fees.CashoutFlatKobo,
-				"netKobo": amount - fees.CashoutFlatKobo, "status": "pending", "testMode": true}, 201, ""
+				"netKobo": amount - fees.CashoutFlatKobo, "status": "pending", "riskFlags": riskFlags, "testMode": true}, 201, ""
 		})
 }
 
@@ -591,13 +650,56 @@ func (s *Server) adminCashouts(w http.ResponseWriter, r *http.Request, user *Use
 		fail(w, 403, "admins only")
 		return
 	}
-	status := r.URL.Query().Get("status")
+	// Filters (item 14): status, q (name/username/email), flagged=1,
+	// sort=oldest|newest|amount_desc|amount_asc, limit. Response stays a
+	// plain array for existing clients; totals/audit live in
+	// GET /api/admin/cashouts/summary (adminops.go).
+	q := r.URL.Query()
+	status := q.Get("status")
 	if status == "" {
 		status = "pending"
 	}
-	rows, err := s.db.Query(`SELECT c.id,c.user_id,u.name,c.amount_kobo,c.fee_kobo,c.status,c.reason,c.created_at,c.updated_at
+	if status != "pending" && status != "approved" && status != "rejected" && status != "cancelled" && status != "all" {
+		fail(w, 400, "status must be pending, approved, rejected, cancelled or all")
+		return
+	}
+	search := strings.TrimSpace(q.Get("q"))
+	if len(search) > 100 {
+		fail(w, 400, "search too long")
+		return
+	}
+	like := "%" + strings.ReplaceAll(strings.ReplaceAll(search, "%", `\%`), "_", `\_`) + "%"
+	order := "c.id DESC"
+	switch q.Get("sort") {
+	case "", "newest":
+	case "oldest":
+		order = "c.id ASC"
+	case "amount_desc":
+		order = "c.amount_kobo DESC, c.id DESC"
+	case "amount_asc":
+		order = "c.amount_kobo ASC, c.id DESC"
+	default:
+		fail(w, 400, "sort must be oldest, newest, amount_desc or amount_asc")
+		return
+	}
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	flaggedOnly := 0
+	if q.Get("flagged") == "1" {
+		flaggedOnly = 1
+	}
+	rows, err := s.db.Query(`SELECT c.id,c.user_id,u.name,u.username,u.email,c.amount_kobo,c.fee_kobo,
+		c.status,c.reason,COALESCE(c.risk_flags,''),COALESCE(ru.name,''),u.email_verified,
+		(julianday('now')-julianday(u.created_at)),c.created_at,c.updated_at
 		FROM cashout_requests c JOIN users u ON u.id=c.user_id
-		WHERE (?='all' OR c.status=?) ORDER BY c.id DESC LIMIT 100`, status, status)
+		LEFT JOIN users ru ON ru.id=c.reviewed_by
+		WHERE (?='all' OR c.status=?)
+		  AND (?='' OR u.name LIKE ? ESCAPE '\' OR u.username LIKE ? ESCAPE '\' OR u.email LIKE ? ESCAPE '\')
+		  AND (?=0 OR COALESCE(c.risk_flags,'')<>'')
+		ORDER BY `+order+` LIMIT ?`,
+		status, status, search, like, like, like, flaggedOnly, limit)
 	if err != nil {
 		fail(w, 500, "could not load cash-outs")
 		return
@@ -606,7 +708,12 @@ func (s *Server) adminCashouts(w http.ResponseWriter, r *http.Request, user *Use
 	out := []cashout{}
 	for rows.Next() {
 		var c cashout
-		if rows.Scan(&c.ID, &c.UserID, &c.User, &c.AmountKobo, &c.FeeKobo, &c.Status, &c.Reason, &c.CreatedAt, &c.UpdatedAt) == nil {
+		var verified int
+		if rows.Scan(&c.ID, &c.UserID, &c.User, &c.Username, &c.Email, &c.AmountKobo, &c.FeeKobo,
+			&c.Status, &c.Reason, &c.RiskFlags, &c.ReviewedBy, &verified, &c.AccountAgeDays,
+			&c.CreatedAt, &c.UpdatedAt) == nil {
+			c.NetKobo = c.AmountKobo - c.FeeKobo
+			c.EmailVerified = verified == 1
 			out = append(out, c)
 		}
 	}
@@ -632,7 +739,11 @@ func (s *Server) adminReviewCashout(w http.ResponseWriter, r *http.Request, user
 		return
 	}
 	in.Reason = strings.TrimSpace(in.Reason)
-	if !in.Approve && (in.Reason == "" || len(in.Reason) > 500) {
+	if len(in.Reason) > 500 {
+		fail(w, 400, "reason must be at most 500 characters")
+		return
+	}
+	if !in.Approve && in.Reason == "" {
 		fail(w, 400, "a reason is required to reject a cash-out")
 		return
 	}
@@ -673,6 +784,9 @@ func (s *Server) adminReviewCashout(w http.ResponseWriter, r *http.Request, user
 				}
 				notifyTx(tx, ownerID, user.ID, "cashout_rejected", "Your cash-out was rejected: "+in.Reason, id)
 			}
+			recordAdminAuditTx(tx, user.ID, "cashout."+newStatus, "cashout", id,
+				fmt.Sprintf("₦%d.%02d (fee ₦%d.%02d, test mode) for user %d. %s",
+					amount/100, amount%100, fee/100, fee%100, ownerID, in.Reason))
 			return map[string]any{"ok": true, "id": id, "status": newStatus}, 200, ""
 		})
 }

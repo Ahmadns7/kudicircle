@@ -1,6 +1,6 @@
 [Unit]
-Description=KudiCircle daily backup (SQLite + uploads)
-Documentation=file:/home/ubuntu/mercureal-chat/README.md
+Description=KudiCircle daily backup (gzipped SQLite + uploads, keep 14)
+Documentation=file:/home/ubuntu/mercureal-chat/deploy/BACKUP.md
 After=local-fs.target
 
 [Service]
@@ -10,7 +10,7 @@ Group=ubuntu
 WorkingDirectory=/home/ubuntu/mercureal-chat
 Environment=DATA_DIR=/home/ubuntu/mercureal-chat/data
 Environment=BACKUP_DIR=/home/ubuntu/mercureal-chat/backups
-Environment=RETENTION_DAYS=7
+Environment=RETENTION_COUNT=14
 ExecStart=/home/ubuntu/mercureal-chat/deploy/backup.sh
 # Backups should never starve the live server on a small VM.
 Nice=10

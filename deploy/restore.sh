@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
 # KudiCircle database restore: replace DATA_DIR/circle.db with a backup
-# made by deploy/backup.sh (circle-YYYYMMDDTHHMMSSZ.db).
+# made by deploy/backup.sh (circle-YYYYMMDDTHHMMSSZ.db.gz; legacy
+# uncompressed circle-YYYYMMDDTHHMMSSZ.db backups also work). See
+# deploy/BACKUP.md for the full restore runbook.
 #
 # Usage:
-#   deploy/restore.sh /path/to/circle-20261214T030000Z.db
+#   deploy/restore.sh /path/to/circle-20261214T030000Z.db.gz
 #
 # Safety behaviour:
 #   * The backup file is a required, explicit argument.
+#   * If a <backup>.sha256 sidecar exists it is verified first, and a
+#     .db.gz backup is decompressed to a temp file (gzip -t checked)
+#     before anything else happens.
 #   * The backup is integrity-checked before anything is touched
 #     (sqlite3 CLI or python3; if neither exists the restore refuses
 #     unless FORCE=1, and warns loudly).
@@ -44,12 +49,16 @@ umask 077
 DATA_DIR="${DATA_DIR:-$HOME/mercureal-chat/data}"
 SERVICE_NAME="${SERVICE_NAME:-mercureal-chat}"
 TARGET_DB="$DATA_DIR/circle.db"
+TMP_DB=""
+DECOMPRESSED=""
+cleanup_tmps() { rm -f "$TMP_DB" "$DECOMPRESSED"; }
+trap cleanup_tmps EXIT
 
 log() { printf '[%s] restore: %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$*"; }
 err() { printf '[%s] restore: ERROR: %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$*" >&2; }
 
 if [ "$#" -ne 1 ]; then
-  err "usage: $0 /path/to/circle-<timestamp>.db"
+  err "usage: $0 /path/to/circle-<timestamp>.db.gz"
   err "backups are usually in ~/mercureal-chat/backups (see deploy/backup.sh)"
   exit 2
 fi
@@ -67,6 +76,38 @@ if command -v realpath >/dev/null 2>&1; then
     exit 1
   fi
 fi
+
+# --- checksum sidecar + decompression ---------------------------------------
+if [ -f "$BACKUP_FILE.sha256" ]; then
+  if command -v sha256sum >/dev/null 2>&1; then
+    if (cd "$(dirname "$BACKUP_FILE")" && sha256sum -c --quiet "$(basename "$BACKUP_FILE").sha256"); then
+      log "checksum verified: $BACKUP_FILE.sha256"
+    else
+      err "checksum verification FAILED for $BACKUP_FILE; refusing to restore it."
+      exit 1
+    fi
+  else
+    log "WARNING: $BACKUP_FILE.sha256 exists but sha256sum is not installed; skipping checksum verification"
+  fi
+fi
+
+case "$BACKUP_FILE" in
+  *.gz)
+    if ! command -v gzip >/dev/null 2>&1; then
+      err "gzip not found; cannot decompress $BACKUP_FILE"
+      exit 1
+    fi
+    mkdir -p "$DATA_DIR"
+    DECOMPRESSED="$DATA_DIR/.circle.db.restore-gz.$$"
+    if ! gzip -dc "$BACKUP_FILE" > "$DECOMPRESSED"; then
+      err "gzip decompression FAILED for $BACKUP_FILE; refusing to restore it."
+      exit 1
+    fi
+    chmod 600 "$DECOMPRESSED"
+    log "decompressed $BACKUP_FILE -> temp file for integrity check"
+    BACKUP_FILE="$DECOMPRESSED"
+    ;;
+esac
 
 # --- integrity check of the backup -----------------------------------------
 # Returns 0 = ok, 1 = check ran and failed, 2 = no tool available to check.
@@ -193,13 +234,12 @@ fi
 
 # --- install the backup ------------------------------------------------------
 TMP_DB="$DATA_DIR/.circle.db.restore.$$"
-trap 'rm -f "$TMP_DB"' EXIT
 cp "$BACKUP_FILE" "$TMP_DB"
 chmod 600 "$TMP_DB"
 # Sidecars belong to the old database; they must not survive the swap.
 rm -f "$TARGET_DB-wal" "$TARGET_DB-shm"
 mv "$TMP_DB" "$TARGET_DB"
-trap - EXIT
+TMP_DB=""
 log "restored: $TARGET_DB"
 
 # Verify what we just installed (best effort; already checked pre-copy).

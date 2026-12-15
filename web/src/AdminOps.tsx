@@ -1,0 +1,546 @@
+import { useCallback, useEffect, useState } from 'react'
+import { EmptyState, api, btn, btnDanger, btnGhost, card, chip, input, toast } from './ui'
+
+// Items 13–16 UI: public fee transparency page (15), admin cash-out
+// queue with filters/totals/audit (14), and the extended admin
+// dashboard — users/search/ban, disputes, moderation, abuse/referral
+// flags, analytics (16). All money is test mode; amounts are kobo.
+
+const naira = (kobo: number) =>
+  '₦' + (kobo / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const num = (n: number) => (n ?? 0).toLocaleString()
+const idem = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`)
+const err = (e: unknown) => toast(e instanceof Error ? e.message : 'Something went wrong', 'error')
+const pretty = (s: string) => s.replaceAll('_', ' ').replace(/:/g, ': ')
+
+// --- 15: public fee transparency page (live admin fee settings) ---
+
+type PublicFees = {
+  testMode: boolean; updatedAt: string; note: string
+  fees: { commissionBps: number; depositBps: number; cashoutFlatKobo: number; featuredFlatKobo: number; featuredDays: number }
+  items: { key: string; label: string; detail: string; bps?: number; percent?: number; flatKobo?: number; days?: number }[]
+  limits: Record<string, number>
+  workedExample: {
+    amountKobo: number
+    contract: { commissionKobo: number; freelancerReceivesKobo: number }
+    deposit: { feeKobo: number; netKobo: number }
+    cashout: { feeKobo: number; netKobo: number }
+    featured: { feeKobo: number; days: number }
+  }
+}
+
+export function FeesPage() {
+  const [data, setData] = useState<PublicFees | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    api<PublicFees>('/api/public/fees').then(setData).catch((e) => setError(e instanceof Error ? e.message : 'Could not load fees'))
+  }, [])
+  if (error) return <div className={card} role="alert"><p className="font-semibold">Could not load the fee list.</p><p className="mt-1 text-sm text-slate-500">{error}</p></div>
+  if (!data) return <p className={card}>Loading fees…</p>
+  const ex = data.workedExample
+  const lim = data.limits
+  return (
+    <div>
+      <h1 className="mb-2 text-2xl font-extrabold text-slate-900 dark:text-white">Fees &amp; limits</h1>
+      <p className="mb-4 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-bold text-amber-700 dark:bg-amber-950 dark:text-amber-300">
+        🧪 {data.note}
+      </p>
+      <section className={card} aria-label="Fee list">
+        <h2 className="font-extrabold text-slate-900 dark:text-white">Every fee, up front</h2>
+        <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
+          {data.items.map((f) => (
+            <li key={f.key} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-3">
+              <span className="min-w-40 font-bold text-slate-900 dark:text-white">{f.label}</span>
+              <span className="font-extrabold text-amber-600 dark:text-amber-400">
+                {f.percent !== undefined ? `${f.percent.toFixed(2).replace(/\.?0+$/, '')}%` : naira(f.flatKobo ?? 0)}
+                {f.days ? ` / ${f.days} days` : ''}
+              </span>
+              <span className="w-full text-sm text-slate-500">{f.detail}</span>
+            </li>
+          ))}
+        </ul>
+        {data.updatedAt && <p className="mt-2 text-xs text-slate-400">Live settings, last updated {data.updatedAt} UTC. The fee you see before confirming is the fee you pay.</p>}
+      </section>
+
+      <section className={`${card} mt-4`} aria-label="Worked example">
+        <h2 className="font-extrabold text-slate-900 dark:text-white">Worked example — {naira(ex.amountKobo)}</h2>
+        <ul className="mt-3 space-y-2 text-sm">
+          <li>💼 <b>Contract:</b> client funds {naira(ex.amountKobo)} in escrow → commission {naira(ex.contract.commissionKobo)} → freelancer receives <b>{naira(ex.contract.freelancerReceivesKobo)}</b>.</li>
+          <li>⬇️ <b>Deposit:</b> add {naira(ex.amountKobo)} test money → fee {naira(ex.deposit.feeKobo)} → wallet credited <b>{naira(ex.deposit.netKobo)}</b>.</li>
+          <li>⬆️ <b>Cash-out:</b> request {naira(ex.amountKobo)} → flat fee {naira(ex.cashout.feeKobo)} → you receive <b>{naira(ex.cashout.netKobo)}</b> if an admin approves.</li>
+          <li>⭐ <b>Featured:</b> {naira(ex.featured.feeKobo)} promotes a service or job for {ex.featured.days} days.</li>
+        </ul>
+      </section>
+
+      <section className={`${card} mt-4`} aria-label="Money limits">
+        <h2 className="font-extrabold text-slate-900 dark:text-white">Safety limits (test mode)</h2>
+        <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-slate-600 dark:text-slate-300">
+          <li>Deposits: {naira(lim.depositMinKobo)}–{naira(lim.depositMaxDayKobo)} per day, at most {lim.depositMaxPerHour} deposits and {naira(lim.depositMaxHourKobo)} per hour.</li>
+          <li>Cash-outs: minimum {naira(lim.cashoutMinKobo)}, at most {lim.cashoutMaxPerDay} requests and {naira(lim.cashoutMaxDayKobo)} per 24 hours, one pending at a time.</li>
+          <li>Cash-outs need a verified email and an account at least {lim.cashoutMinAccountAgeHours} hours old, plus admin approval.</li>
+          <li>Referral bonuses are capped (50 lifetime, 10 per 30 days) and held for review if accounts look duplicated.</li>
+        </ul>
+      </section>
+    </div>
+  )
+}
+
+// --- 14: admin cash-out queue (filters, totals, reason, audit) ---
+
+type Cashout = {
+  id: number; userId: number; user?: string; username?: string; email?: string
+  amountKobo: number; feeKobo: number; netKobo: number; status: string; reason: string
+  riskFlags?: string; reviewedBy?: string; emailVerified: boolean; accountAgeDays: number
+  createdAt: string; updatedAt: string
+}
+type CashoutSummary = {
+  byStatus: Record<string, { count: number; amountKobo: number; feeKobo: number; netKobo: number }>
+  pendingRiskFlagged: number; approvedTodayKobo: number; requestedTodayKobo: number
+  audit: { id: number; admin: string; action: string; cashoutId: number; detail: string; createdAt: string }[]
+}
+
+export function CashoutQueue() {
+  const [rows, setRows] = useState<Cashout[]>([])
+  const [summary, setSummary] = useState<CashoutSummary | null>(null)
+  const [status, setStatus] = useState('pending')
+  const [q, setQ] = useState('')
+  const [sort, setSort] = useState('oldest')
+  const [flagged, setFlagged] = useState(false)
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const load = useCallback(async () => {
+    const params = new URLSearchParams({ status, sort, limit: '200' })
+    if (q.trim()) params.set('q', q.trim())
+    if (flagged) params.set('flagged', '1')
+    const [list, sum] = await Promise.all([
+      api<Cashout[]>(`/api/admin/cashouts?${params}`),
+      api<CashoutSummary>('/api/admin/cashouts/summary'),
+    ])
+    setRows(list); setSummary(sum)
+  }, [status, q, sort, flagged])
+  useEffect(() => { load().catch(err) }, [load])
+
+  const review = async (c: Cashout, approve: boolean) => {
+    if (!approve && !reason.trim()) { toast('A reason is required to reject a cash-out', 'error'); return }
+    if (!window.confirm(`${approve ? 'Approve' : 'Reject'} ${naira(c.amountKobo)} cash-out for ${c.user}? (test mode)`)) return
+    setBusy(true)
+    try {
+      await api(`/api/admin/cashouts/${c.id}/review`, {
+        method: 'POST', body: JSON.stringify({ approve, reason: reason.trim() }),
+      }, idem())
+      setReason(''); toast(`Cash-out ${approve ? 'approved' : 'rejected'}`, 'success'); await load()
+    } catch (e) { err(e) } finally { setBusy(false) }
+  }
+
+  const totals = rows.reduce((a, c) => ({ amount: a.amount + c.amountKobo, fee: a.fee + c.feeKobo, net: a.net + c.netKobo }), { amount: 0, fee: 0, net: 0 })
+  return (
+    <section className={card} aria-label="Admin cash-out queue">
+      <h2 className="font-extrabold text-slate-900 dark:text-white">Cash-out queue (test mode)</h2>
+      {summary && (
+        <ul className="mt-3 grid gap-2 text-sm sm:grid-cols-4">
+          {(['pending', 'approved', 'rejected', 'cancelled'] as const).map((s) => (
+            <li key={s} className="rounded-2xl bg-slate-50 px-3 py-2 dark:bg-slate-800/60">
+              <b className="capitalize text-slate-900 dark:text-white">{s}</b>{' '}
+              {num(summary.byStatus[s]?.count ?? 0)} · {naira(summary.byStatus[s]?.amountKobo ?? 0)}
+              <span className="block text-xs text-slate-500">net {naira(summary.byStatus[s]?.netKobo ?? 0)} · fees {naira(summary.byStatus[s]?.feeKobo ?? 0)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {summary && (
+        <p className="mt-2 text-xs text-slate-500">
+          {num(summary.pendingRiskFlagged)} pending with risk flags · approved today {naira(summary.approvedTodayKobo)} · requested today {naira(summary.requestedTodayKobo)}
+        </p>
+      )}
+      <div className="mt-4 flex flex-wrap gap-2">
+        <select aria-label="Cash-out status filter" value={status} onChange={(e) => setStatus(e.target.value)}
+          className="min-h-11 rounded-full border border-slate-300 px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-800">
+          {['pending', 'approved', 'rejected', 'cancelled', 'all'].map((s) => <option key={s} value={s}>{s}</option>)}
+        </select>
+        <select aria-label="Cash-out sort" value={sort} onChange={(e) => setSort(e.target.value)}
+          className="min-h-11 rounded-full border border-slate-300 px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-800">
+          <option value="oldest">Oldest first</option>
+          <option value="newest">Newest first</option>
+          <option value="amount_desc">Largest first</option>
+          <option value="amount_asc">Smallest first</option>
+        </select>
+        <input aria-label="Search cash-outs by name, username or email" value={q} onChange={(e) => setQ(e.target.value)}
+          placeholder="Search name, @username or email…" className="min-h-11 min-w-48 flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-800" />
+        <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
+          <input type="checkbox" checked={flagged} onChange={(e) => setFlagged(e.target.checked)} /> Risk-flagged only
+        </label>
+        <button className={chip} onClick={() => load().catch(err)}>↻ Refresh</button>
+      </div>
+      <p className="mt-3 text-sm text-slate-500">
+        Showing {rows.length}: total {naira(totals.amount)} · fees {naira(totals.fee)} · net {naira(totals.net)}
+      </p>
+      <label className="mt-3 block text-xs font-semibold text-slate-500">
+        Reason (required to reject, recorded in the audit log either way)
+        <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500}
+          placeholder="e.g. duplicate account under review" className={`${input} mt-1`} />
+      </label>
+      {rows.length === 0 ? <div className="mt-4"><EmptyState title="No cash-outs match these filters." /></div> : (
+        <ul className="mt-4 space-y-3">
+          {rows.map((c) => (
+            <li key={c.id} className="rounded-2xl border border-slate-200 p-4 text-sm dark:border-slate-800">
+              <p>
+                <b className="text-slate-900 dark:text-white">{c.user}</b>{' '}
+                <span className="text-slate-500">@{c.username} · {c.email} · account {c.accountAgeDays.toFixed(1)}d old · {c.emailVerified ? 'email verified' : '⚠ email unverified'}</span>
+              </p>
+              <p className="mt-1">
+                <b>{naira(c.amountKobo)}</b> <span className="text-slate-500">(fee {naira(c.feeKobo)}, net {naira(c.netKobo)})</span>{' '}
+                <span className="capitalize">{c.status}</span> <span className="text-xs text-slate-400">#{c.id} · {c.createdAt} UTC</span>
+              </p>
+              {c.riskFlags && (
+                <p className="mt-1 flex flex-wrap gap-1">
+                  {c.riskFlags.split(',').map((f) => (
+                    <span key={f} className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold text-red-700 dark:bg-red-950 dark:text-red-300">⚠ {pretty(f)}</span>
+                  ))}
+                </p>
+              )}
+              {c.reason && <p className="mt-1 text-slate-500">Reason: {c.reason}{c.reviewedBy ? ` — reviewed by ${c.reviewedBy}` : ''}</p>}
+              {c.status === 'pending' && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button className={btn} disabled={busy} onClick={() => void review(c, true)}>Approve {naira(c.netKobo)} net</button>
+                  <button className={btnDanger} disabled={busy} onClick={() => void review(c, false)}>Reject</button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {summary && summary.audit.length > 0 && (
+        <details className="mt-4">
+          <summary className="cursor-pointer text-sm font-bold text-amber-600 dark:text-amber-400">Cash-out audit log ({summary.audit.length})</summary>
+          <ul className="mt-2 space-y-1 text-xs text-slate-500">
+            {summary.audit.map((a) => (
+              <li key={a.id}>{a.createdAt} UTC · <b>{a.admin}</b> {pretty(a.action)} cash-out #{a.cashoutId} — {a.detail}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
+  )
+}
+
+// --- 16: extended admin dashboard ---
+
+type Dashboard = {
+  queues: Record<string, number>
+  analytics: Record<string, number>
+  contractsByState: Record<string, number>
+  volumeKobo: Record<string, number>
+}
+type AdminUser = {
+  id: number; email: string; name: string; username: string; location: string
+  isAdmin: boolean; isBanned: boolean; emailVerified: boolean; identityVerified: boolean; createdAt: string
+}
+type Dispute = {
+  id: number; title: string; amountKobo: number; remainingKobo?: number
+  client: string; freelancer: string; clientId: number; freelancerId: number; status: string
+  statements?: { id: number; user: string; kind: string; body: string; createdAt: string }[]
+}
+type Report = {
+  id: number; reporter?: string; targetType: string; targetId: number; targetUser?: string
+  reason: string; details: string; snapshot?: string; status: string; createdAt: string
+}
+type AbuseFlag = { id: number; userId: number; user: string; username: string; email: string; reason: string; detail: string; status: string; createdAt: string }
+type FlaggedReferral = { id: number; referrer: string; referrerUsername: string; referee: string; refereeUsername: string; status: string; flagReason: string; createdAt: string }
+
+function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <div className="rounded-2xl bg-slate-50 px-4 py-3 dark:bg-slate-800/60">
+      <p className="text-xs font-semibold text-slate-500">{label}</p>
+      <p className="mt-0.5 break-words text-xl font-extrabold text-slate-900 dark:text-white">{value}</p>
+      {hint && <p className="text-xs text-slate-500">{hint}</p>}
+    </div>
+  )
+}
+
+function UsersTab() {
+  const [users, setUsers] = useState<AdminUser[]>([])
+  const [q, setQ] = useState('')
+  const load = useCallback(async (query: string) => {
+    const d = await api<{ users: AdminUser[] }>(`/api/admin/platform/users?limit=100${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ''}`)
+    setUsers(d.users)
+  }, [])
+  useEffect(() => { load('').catch(err) }, [load])
+  const act = async (fn: () => Promise<unknown>, msg: string) => {
+    try { await fn(); toast(msg, 'success'); await load(q) } catch (e) { err(e) }
+  }
+  return (
+    <section className={card} aria-label="Admin users">
+      <h2 className="font-extrabold text-slate-900 dark:text-white">Users</h2>
+      <form className="mt-3 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); load(q).catch(err) }}>
+        <input aria-label="Search users" value={q} onChange={(e) => setQ(e.target.value)}
+          placeholder="Search name, @username or email…" className="min-h-11 min-w-48 flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-800" />
+        <button className={btn} type="submit">Search</button>
+      </form>
+      {users.length === 0 ? <div className="mt-4"><EmptyState title="No users match." /></div> : (
+        <ul className="mt-4 divide-y divide-slate-100 dark:divide-slate-800">
+          {users.map((u) => (
+            <li key={u.id} className="flex flex-wrap items-center gap-2 py-3 text-sm">
+              <span className="min-w-48 flex-1">
+                <b className="text-slate-900 dark:text-white">{u.name}</b>{' '}
+                <span className="text-slate-500">@{u.username} · {u.email} · joined {u.createdAt} UTC</span>
+                <span className="block text-xs text-slate-400">
+                  {u.isAdmin ? 'admin · ' : ''}{u.isBanned ? 'banned · ' : ''}{u.emailVerified ? 'email verified' : 'email unverified'}{u.identityVerified ? ' · identity verified' : ''}{u.location ? ` · ${u.location}` : ''}
+                </span>
+              </span>
+              {!u.isAdmin && (
+                <button className={u.isBanned ? btnGhost : btnDanger}
+                  onClick={() => {
+                    if (!u.isBanned && !window.confirm(`Ban ${u.name}? Their sessions are revoked.`)) return
+                    void act(() => api(`/api/admin/platform/users/${u.id}/ban`, { method: 'POST', body: JSON.stringify({ banned: !u.isBanned }) }), u.isBanned ? 'User unbanned' : 'User banned')
+                  }}>
+                  {u.isBanned ? 'Unban' : 'Ban'}
+                </button>
+              )}
+              <button className={btnGhost}
+                onClick={() => void act(() => api(`/api/admin/platform/users/${u.id}/verify`, { method: 'POST', body: JSON.stringify({ emailVerified: !u.emailVerified }) }), 'Email verification updated')}>
+                {u.emailVerified ? 'Unverify email' : 'Verify email'}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+function DisputesTab() {
+  const [rows, setRows] = useState<Dispute[]>([])
+  const [outcome, setOutcome] = useState<Record<number, string>>({})
+  const [percent, setPercent] = useState<Record<number, string>>({})
+  const [reason, setReason] = useState<Record<number, string>>({})
+  const load = useCallback(async () => setRows(await api<Dispute[]>('/api/admin/disputes')), [])
+  useEffect(() => { load().catch(err) }, [load])
+  return (
+    <section className={card} aria-label="Admin disputes queue">
+      <h2 className="font-extrabold text-slate-900 dark:text-white">Disputes queue ({rows.length})</h2>
+      {rows.length === 0 ? <div className="mt-4"><EmptyState title="No open disputes. 🎉" /></div> : rows.map((d) => (
+        <div key={d.id} className="mt-3 rounded-2xl border border-slate-200 p-4 text-sm dark:border-slate-800">
+          <p><b>{d.title}</b> · {naira(d.amountKobo)} in escrow · {d.client} → {d.freelancer}</p>
+          {d.statements?.map((st) => (
+            <p key={st.id} className="mt-1 text-slate-500"><b>{st.user}</b> ({pretty(st.kind)}): {st.body}</p>
+          ))}
+          <div className="mt-3 flex flex-wrap gap-2">
+            <select aria-label={`Outcome for dispute ${d.id}`} value={outcome[d.id] ?? 'split'}
+              onChange={(e) => setOutcome({ ...outcome, [d.id]: e.target.value })}
+              className="min-h-11 rounded-full border border-slate-300 px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-800">
+              <option value="release">Release to freelancer</option>
+              <option value="refund">Refund client</option>
+              <option value="split">Split</option>
+            </select>
+            {(outcome[d.id] ?? 'split') === 'split' && (
+              <input aria-label="Freelancer percent" type="number" min="0" max="100" value={percent[d.id] ?? '50'}
+                onChange={(e) => setPercent({ ...percent, [d.id]: e.target.value })}
+                className="min-h-11 w-28 rounded-full border border-slate-300 px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-800" />
+            )}
+            <input aria-label="Resolution reason" value={reason[d.id] ?? ''}
+              onChange={(e) => setReason({ ...reason, [d.id]: e.target.value })}
+              placeholder="Written reason (required)" className="min-h-11 min-w-48 flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-800" />
+            <button className={btn} disabled={!(reason[d.id] ?? '').trim()} onClick={async () => {
+              try {
+                await api(`/api/admin/contracts/${d.id}/resolve`, {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    outcome: outcome[d.id] ?? 'split',
+                    freelancerBps: Math.round((parseFloat(percent[d.id] ?? '50') || 0) * 100),
+                    reason: reason[d.id],
+                  }),
+                }, idem())
+                toast('Dispute resolved', 'success'); await load()
+              } catch (e) { err(e) }
+            }}>Resolve</button>
+          </div>
+        </div>
+      ))}
+    </section>
+  )
+}
+
+function ModerationTab() {
+  const [rows, setRows] = useState<Report[]>([])
+  const [status, setStatus] = useState('open')
+  const [note, setNote] = useState('')
+  const load = useCallback(async () => {
+    const d = await api<{ reports: Report[] }>(`/api/admin/reports?status=${status}`)
+    setRows(d.reports)
+  }, [status])
+  useEffect(() => { load().catch(err) }, [load])
+  return (
+    <section className={card} aria-label="Admin moderation queue">
+      <h2 className="font-extrabold text-slate-900 dark:text-white">Moderation queue</h2>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {['open', 'actioned', 'dismissed', 'all'].map((s) => (
+          <button key={s} aria-pressed={status === s} onClick={() => setStatus(s)}
+            className={`min-h-11 rounded-full px-4 py-2 text-sm font-bold capitalize ${status === s ? 'bg-amber-500 text-white' : 'bg-slate-100 dark:bg-slate-800'}`}>{s}</button>
+        ))}
+        <input aria-label="Moderator note for the next action" value={note} onChange={(e) => setNote(e.target.value)}
+          maxLength={1000} placeholder="Note for the next action (optional)"
+          className="min-h-11 min-w-48 flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-800" />
+      </div>
+      {rows.length === 0 ? <div className="mt-4"><EmptyState title="No reports with this status." /></div> : (
+        <ul className="mt-4 space-y-3">
+          {rows.map((r) => (
+            <li key={r.id} className="rounded-2xl border border-slate-200 p-4 text-sm dark:border-slate-800">
+              <p className="font-bold">#{r.id} · {pretty(r.targetType)} #{r.targetId}
+                {r.targetUser && <span className="text-slate-500"> by @{r.targetUser}</span>}</p>
+              <p className="text-slate-500">{pretty(r.reason)} · reported by @{r.reporter ?? '?'} · {r.createdAt} UTC · {r.status}</p>
+              {r.details && <p className="mt-1">{r.details}</p>}
+              {r.snapshot && <blockquote className="mt-2 whitespace-pre-wrap break-words rounded-xl bg-slate-50 px-3 py-2 text-slate-600 dark:bg-slate-800 dark:text-slate-300">{r.snapshot}</blockquote>}
+              {r.status === 'open' && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {(['dismiss', 'warn', 'remove_content', 'ban_user'] as const).map((action) => (
+                    <button key={action} className={action === 'ban_user' || action === 'remove_content' ? btnDanger : btnGhost}
+                      onClick={async () => {
+                        if ((action === 'ban_user' || action === 'remove_content') &&
+                          !window.confirm(`Really ${pretty(action)} for report #${r.id}?`)) return
+                        try {
+                          await api(`/api/admin/reports/${r.id}/action`, { method: 'POST', body: JSON.stringify({ action, note }) })
+                          setNote(''); toast(`Report #${r.id}: ${pretty(action)} done`, 'success'); await load()
+                        } catch (e) { err(e) }
+                      }}>{pretty(action)}</button>
+                  ))}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+function FlagsTab() {
+  const [flags, setFlags] = useState<AbuseFlag[]>([])
+  const [referrals, setReferrals] = useState<FlaggedReferral[]>([])
+  const load = useCallback(async () => {
+    const [f, r] = await Promise.all([
+      api<{ flags: AbuseFlag[] }>('/api/admin/abuse-flags?status=open'),
+      api<{ referrals: FlaggedReferral[] }>('/api/admin/referrals/flagged'),
+    ])
+    setFlags(f.flags); setReferrals(r.referrals)
+  }, [])
+  useEffect(() => { load().catch(err) }, [load])
+  const act = async (fn: () => Promise<unknown>, msg: string) => {
+    try { await fn(); toast(msg, 'success'); await load() } catch (e) { err(e) }
+  }
+  return (
+    <div className="space-y-4">
+      <section className={card} aria-label="Duplicate-account and abuse flags">
+        <h2 className="font-extrabold text-slate-900 dark:text-white">Abuse / duplicate-account flags ({flags.length} open)</h2>
+        <p className="mt-1 text-sm text-slate-500">Raised from shared IP/device signals and referral velocity. Signals are stored hashed only.</p>
+        {flags.length === 0 ? <div className="mt-4"><EmptyState title="No open flags. 🎉" /></div> : (
+          <ul className="mt-4 space-y-3">
+            {flags.map((f) => (
+              <li key={f.id} className="rounded-2xl border border-slate-200 p-4 text-sm dark:border-slate-800">
+                <p><b>{f.user}</b> <span className="text-slate-500">@{f.username} · {f.email} · {f.createdAt} UTC</span></p>
+                <p className="mt-1"><span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold text-red-700 dark:bg-red-950 dark:text-red-300">{pretty(f.reason)}</span> {f.detail}</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button className={btnGhost} onClick={() => void act(
+                    () => api(`/api/admin/abuse-flags/${f.id}/review`, { method: 'POST', body: JSON.stringify({ status: 'reviewed', note: '' }) }), 'Flag marked reviewed')}>Mark reviewed</button>
+                  <button className={btnGhost} onClick={() => void act(
+                    () => api(`/api/admin/abuse-flags/${f.id}/review`, { method: 'POST', body: JSON.stringify({ status: 'dismissed', note: '' }) }), 'Flag dismissed')}>Dismiss</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <section className={card} aria-label="Flagged referrals">
+        <h2 className="font-extrabold text-slate-900 dark:text-white">Flagged referrals ({referrals.length})</h2>
+        <p className="mt-1 text-sm text-slate-500">Held rewards stay pending. Clear the flag if it looks like a shared household, then release the ₦500-each test-mode bonus.</p>
+        {referrals.length === 0 ? <div className="mt-4"><EmptyState title="No flagged referrals." /></div> : (
+          <ul className="mt-4 space-y-3">
+            {referrals.map((r) => (
+              <li key={r.id} className="rounded-2xl border border-slate-200 p-4 text-sm dark:border-slate-800">
+                <p><b>{r.referrer}</b> <span className="text-slate-500">@{r.referrerUsername}</span> → <b>{r.referee}</b> <span className="text-slate-500">@{r.refereeUsername} · {r.status} · {r.createdAt} UTC</span></p>
+                <p className="mt-1 text-slate-500">{r.flagReason}</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button className={btnGhost} onClick={() => void act(
+                    () => api(`/api/admin/referrals/${r.id}/clear-flag`, { method: 'POST', body: '{}' }), 'Referral flag cleared')}>Clear flag</button>
+                  {r.status === 'pending' && (
+                    <button className={btn} onClick={() => void act(
+                      () => api(`/api/admin/referrals/${r.id}/release-reward`, { method: 'POST', body: '{}' }, idem()), 'Referral bonus released (test mode)')}>Release bonus</button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  )
+}
+
+export function AdminOpsDashboard() {
+  const [data, setData] = useState<Dashboard | null>(null)
+  const [tab, setTab] = useState<'overview' | 'cashouts' | 'users' | 'disputes' | 'moderation' | 'flags'>('overview')
+  const load = useCallback(async () => setData(await api<Dashboard>('/api/admin/dashboard')), [])
+  useEffect(() => { load().catch(err) }, [load])
+  const q = data?.queues ?? {}
+  const tabs: [typeof tab, string][] = [
+    ['overview', 'Overview'],
+    ['cashouts', `Cash-outs${q.cashoutsPending ? ` (${q.cashoutsPending})` : ''}`],
+    ['users', 'Users'],
+    ['disputes', `Disputes${q.disputesOpen ? ` (${q.disputesOpen})` : ''}`],
+    ['moderation', `Moderation${q.reportsOpen ? ` (${q.reportsOpen})` : ''}`],
+    ['flags', `Flags${(q.abuseFlagsOpen ?? 0) + (q.referralsFlagged ?? 0) ? ` (${(q.abuseFlagsOpen ?? 0) + (q.referralsFlagged ?? 0)})` : ''}`],
+  ]
+  return (
+    <div className="mt-4">
+      <nav aria-label="Admin sections" className="mb-4 flex flex-wrap gap-2">
+        {tabs.map(([key, label]) => (
+          <button key={key} aria-pressed={tab === key} onClick={() => setTab(key)}
+            className={`min-h-11 rounded-full px-4 py-2 text-sm font-bold ${tab === key ? 'bg-amber-500 text-white' : 'bg-slate-100 dark:bg-slate-800'}`}>{label}</button>
+        ))}
+        <button className={`${chip} ml-auto`} onClick={() => load().catch(err)}>↻ Refresh</button>
+      </nav>
+      {tab === 'overview' && (
+        data ? (
+          <div className="space-y-4">
+            <section className={card} aria-label="Admin queues">
+              <h2 className="font-extrabold text-slate-900 dark:text-white">Queues needing attention</h2>
+              <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                <Stat label="Disputes open" value={num(q.disputesOpen)} />
+                <Stat label="Cash-outs pending" value={num(q.cashoutsPending)} hint={`${num(q.cashoutsFlagged)} with risk flags`} />
+                <Stat label="Reports open" value={num(q.reportsOpen)} hint={`${num(data.analytics.reportsActioned)} actioned of ${num(data.analytics.reportsTotal)}`} />
+                <Stat label="Abuse flags open" value={num(q.abuseFlagsOpen)} />
+                <Stat label="Referrals flagged" value={num(q.referralsFlagged)} />
+                <Stat label="Feedback open" value={num(q.feedbackOpen)} />
+              </div>
+            </section>
+            <section className={card} aria-label="Admin analytics">
+              <h2 className="font-extrabold text-slate-900 dark:text-white">Analytics</h2>
+              <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                <Stat label="Users" value={num(data.analytics.users)} hint={`${num(data.analytics.usersBanned)} banned`} />
+                <Stat label="Signups (7d / 30d)" value={`${num(data.analytics.signups7d)} / ${num(data.analytics.signups30d)}`} />
+                <Stat label="Contracts" value={num(data.analytics.contracts)} hint={`${num(data.analytics.contracts30d)} in the last 30 days`} />
+              </div>
+              <p className="mt-3 text-sm text-slate-500">
+                Contracts by state: {Object.entries(data.contractsByState).map(([k, v]) => `${pretty(k)} ${num(v)}`).join(' · ') || 'none yet'}
+              </p>
+            </section>
+            <section className={card} aria-label="Test-mode volume">
+              <h2 className="font-extrabold text-slate-900 dark:text-white">Volume (test mode — no real money)</h2>
+              <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                <Stat label="Deposits (all time)" value={naira(data.volumeKobo.deposits ?? 0)} hint={`${naira(data.volumeKobo.deposits30d ?? 0)} in 30 days`} />
+                <Stat label="Contract GMV" value={naira(data.volumeKobo.gmv ?? 0)} />
+                <Stat label="Cash-outs paid" value={naira(data.volumeKobo.cashoutsPaid ?? 0)} hint={`${naira(data.volumeKobo.pendingCashout ?? 0)} pending`} />
+                <Stat label="Platform fees" value={naira(data.volumeKobo.platformFees ?? 0)} />
+                <Stat label="Held in escrow" value={naira(data.volumeKobo.escrow ?? 0)} />
+              </div>
+            </section>
+          </div>
+        ) : <p className={card}>Loading admin overview…</p>
+      )}
+      {tab === 'cashouts' && <CashoutQueue />}
+      {tab === 'users' && <UsersTab />}
+      {tab === 'disputes' && <DisputesTab />}
+      {tab === 'moderation' && <ModerationTab />}
+      {tab === 'flags' && <FlagsTab />}
+    </div>
+  )
+}

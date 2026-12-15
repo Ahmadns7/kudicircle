@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { EmptyState, api, btn, btnDanger, btnGhost, card, input, toast } from './ui'
+import { VerifiedBadgePage } from './Trust'
 
 // Batch A (features 1-20): Security Center — 2FA + recovery codes,
 // security activity, password/email change, deactivation, data export,
@@ -77,6 +78,10 @@ export default function SecurityCenter({ user }: { user: any }) {
   const [totpCode, setTotpCode] = useState('')
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([])
   const [curPw, setCurPw] = useState('')
+  // Step-up (item 5): fresh TOTP codes for password/email change.
+  const [pwCode, setPwCode] = useState('')
+  const [emailCode, setEmailCode] = useState('')
+  const [uploadQuota, setUploadQuota] = useState<{ usedToday: number; dailyLimit: number; bytesUsedToday: number; dailyByteLimit: number } | null>(null)
   const [newPw, setNewPw] = useState('')
   const [newPwHint, setNewPwHint] = useState('')
   const [emailPw, setEmailPw] = useState('')
@@ -118,6 +123,8 @@ export default function SecurityCenter({ user }: { user: any }) {
       setSessions(se)
       setPrivacy(st.privacy)
       setAlerts(st.loginAlerts)
+      api<{ usedToday: number; dailyLimit: number; bytesUsedToday: number; dailyByteLimit: number }>('/api/me/upload-quota')
+        .then(setUploadQuota).catch(() => setUploadQuota(null))
       setLoadError('')
       if (user?.isAdmin) {
         const q = await api<{ reports: Report[]; openCount: number }>('/api/admin/reports?status=open')
@@ -320,12 +327,20 @@ export default function SecurityCenter({ user }: { user: any }) {
             onChange={(e) => void checkNewPassword(e.target.value)} />
         </Field>
         {newPwHint && <p className="text-sm text-slate-500" role="status">{newPwHint}</p>}
-        <button type="button" className={btn} disabled={busy || !curPw || newPw.length < 8}
+        {status.totpEnabled && (
+          <Field label="Authenticator code (2FA is on)">
+            <input className={input} inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+              placeholder="Fresh 6-digit code" value={pwCode}
+              onChange={(e) => setPwCode(e.target.value.replace(/\D/g, ''))} />
+          </Field>
+        )}
+        <button type="button" className={btn} disabled={busy || !curPw || newPw.length < 8 || (status.totpEnabled && pwCode.length !== 6)}
           onClick={() => void run(async () => {
             await post('/api/security/change-password', {
               currentPassword: curPw, newPassword: newPw, confirmPassword: newPw,
+              twoFactorCode: status.totpEnabled ? pwCode : undefined,
             })
-            setCurPw(''); setNewPw(''); setNewPwHint('')
+            setCurPw(''); setNewPw(''); setNewPwHint(''); setPwCode('')
             await load()
           }, 'Password changed. Other devices signed out.')}>
           Change password
@@ -343,10 +358,20 @@ export default function SecurityCenter({ user }: { user: any }) {
           <input type="password" className={input} value={emailPw} autoComplete="current-password"
             onChange={(e) => setEmailPw(e.target.value)} />
         </Field>
-        <button type="button" className={btn} disabled={busy || !newEmail || !emailPw}
+        {status.totpEnabled && (
+          <Field label="Authenticator code (2FA is on)">
+            <input className={input} inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+              placeholder="Fresh 6-digit code" value={emailCode}
+              onChange={(e) => setEmailCode(e.target.value.replace(/\D/g, ''))} />
+          </Field>
+        )}
+        <button type="button" className={btn} disabled={busy || !newEmail || !emailPw || (status.totpEnabled && emailCode.length !== 6)}
           onClick={() => void run(async () => {
-            const r = await post<{ message: string }>('/api/security/change-email', { password: emailPw, newEmail })
-            setEmailPw('')
+            const r = await post<{ message: string }>('/api/security/change-email', {
+              password: emailPw, newEmail,
+              twoFactorCode: status.totpEnabled ? emailCode : undefined,
+            })
+            setEmailPw(''); setEmailCode('')
             toast(r.message, 'info')
             await load()
           })}>
@@ -512,15 +537,18 @@ export default function SecurityCenter({ user }: { user: any }) {
 
       {/* 11-12. Report + my reports */}
       <Section title="Report a problem"
-        hint="Report a user, post, message, service, or job by its ID. We keep a copy of the content for review.">
+        hint="Tip: the ••• menu on any post, comment, profile, message, job, service or listing reports it in place. Or report by ID here — we keep a copy of the content for review.">
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="What are you reporting?">
             <select className={input} value={reportType} onChange={(e) => setReportType(e.target.value)}>
-              <option value="user">User</option>
+              <option value="user">User / profile</option>
               <option value="post">Post</option>
+              <option value="comment">Comment</option>
+              <option value="wall_comment">Wall comment</option>
               <option value="message">Message</option>
               <option value="service">Service</option>
               <option value="job">Job</option>
+              <option value="listing">Marketplace listing</option>
             </select>
           </Field>
           <Field label="ID">
@@ -628,6 +656,17 @@ export default function SecurityCenter({ user }: { user: any }) {
         </div>
         {usernameResult && <p className="text-sm font-semibold" role="status">{usernameResult}</p>}
       </Section>
+
+      {/* Item 6: upload quota */}
+      <Section title="Image uploads"
+        hint="Images are resized and compressed on the server (photo location data is stripped). Each file can be up to 5MB.">
+        {uploadQuota
+          ? <p className="text-sm">Today: <strong>{uploadQuota.usedToday}/{uploadQuota.dailyLimit}</strong> images · {(uploadQuota.bytesUsedToday / (1024 * 1024)).toFixed(1)}MB of {Math.round(uploadQuota.dailyByteLimit / (1024 * 1024))}MB used. Limits reset at midnight UTC.</p>
+          : <p className="text-sm text-slate-500">Daily limit: 30 images, 30MB total. Limits reset at midnight UTC.</p>}
+      </Section>
+
+      {/* Item 8: verified badge criteria + progress */}
+      <VerifiedBadgePage />
 
       {/* 7. Export */}
       <Section title="Download your data" hint="A JSON file with your profile, posts, messages, marketplace activity, wallet entries, reports, and security events. Secrets are never included.">

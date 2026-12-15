@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { EmptyState, api, btn, card, chip, input, toast } from './ui'
+import { whatsappShareUrl } from './Share'
 
 // Growth + admin UI: admin analytics dashboard, web-push settings and
 // referrals. Lazy-loaded from App/Freelance so none of this lands in the
@@ -493,6 +494,17 @@ export function ReferralCard() {
             toast('Copy failed — select the link and copy it manually', 'error')
           }
         }}>{copied ? '✓ Copied' : 'Copy link'}</button>
+        <a
+          href={whatsappShareUrl(
+            `🎁 Join me on KudiCircle! Sign up with my link and we both earn ${naira(data.bonusKobo)} after your first completed contract.`,
+            fullLink)}
+          target="_blank"
+          rel="noreferrer"
+          aria-label="Invite friends on WhatsApp"
+          className="inline-flex min-h-11 touch-manipulation items-center justify-center rounded-full bg-[#25d366] px-4 py-1.5 text-sm font-bold text-[#07351a] transition hover:brightness-95 active:scale-[0.98]"
+        >
+          Invite on WhatsApp
+        </a>
         {canShare && (
           <button className={chip} onClick={async () => {
             try {
@@ -532,7 +544,7 @@ export function ReferralCard() {
 
       <h3 className="mt-5 font-bold text-slate-900 dark:text-white">Your referrals</h3>
       {data.referrals.length === 0
-        ? <p className="mt-1 text-sm text-slate-500">Nobody has joined with your link yet — share it to get started.</p>
+        ? <p className="mt-1 text-sm text-slate-500">Nobody has joined with your link yet — tap “Invite on WhatsApp” above and send it to a friend or group to get started.</p>
         : (
           <ul className="mt-2 space-y-2 text-sm">
             {data.referrals.map((r, i) => (

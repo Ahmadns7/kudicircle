@@ -710,7 +710,7 @@ func (s *Server) listListings(w http.ResponseWriter, r *http.Request, user *User
 	rows, err := s.db.Query(`SELECT l.id,l.seller_id,u.name,u.avatar_url,u.username,l.title,l.description,
 		l.price_naira,l.category,l.image_url,l.sold,l.created_at
 		FROM listings l JOIN users u ON u.id=l.seller_id
-		WHERE u.is_banned=0 AND (?='' OR l.title LIKE ? ESCAPE '\' OR l.description LIKE ? ESCAPE '\')
+		WHERE u.is_banned=0 AND l.moderation_hidden=0 AND (?='' OR l.title LIKE ? ESCAPE '\' OR l.description LIKE ? ESCAPE '\')
 		  AND (?='' OR l.category=?)
 		ORDER BY l.sold ASC, l.id DESC LIMIT 100`, q, like, like, category, category)
 	if err != nil {

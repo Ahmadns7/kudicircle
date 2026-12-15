@@ -200,6 +200,7 @@ func newServer(honorSeedEnv bool) (*Server, error) {
 	// queued before a restart.
 	_ = s.backfillReferralCodes()
 	go s.dispatchPushQueue()
+	go s.digestScheduler()
 	return s, nil
 }
 
@@ -411,7 +412,7 @@ CREATE TABLE IF NOT EXISTS shouts(
 	if err := s.migrateGrowth(); err != nil {
 		return err
 	}
-	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migratePlatform} {
+	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage} {
 		if err := m(); err != nil {
 			return err
 		}
@@ -467,6 +468,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/auth/sessions/{id}", s.requireAuth(s.revokeSession))
 	mux.HandleFunc("POST /api/auth/logout-all", s.requireAuth(s.logoutAll))
 	mux.HandleFunc("GET /api/admin/password-resets", s.requireAuth(s.adminPasswordResets))
+	mux.HandleFunc("GET /api/admin/backup/latest", s.requireAuth(s.adminLatestBackup))
 	mux.HandleFunc("GET /api/me", s.requireAuth(s.me))
 	mux.HandleFunc("PATCH /api/me", s.requireAuth(s.updateMe))
 	mux.HandleFunc("POST /api/me/avatar", s.requireAuth(s.uploadAvatar))
@@ -528,6 +530,10 @@ func (s *Server) Handler() http.Handler {
 	s.registerWork2Routes(mux)
 	s.registerSocial2Routes(mux)
 	s.registerPlatformRoutes(mux)
+	s.registerEngageRoutes(mux)
+	s.registerTrust58Routes(mux)
+	s.registerOnboardingRoutes(mux) // + /share/... OG preview pages
+	s.registerAdminOpsRoutes(mux)
 	mux.HandleFunc("GET /uploads/", s.serveUpload)
 	mux.Handle("/", s.static())
 	return s.securityHeaders(s.apiGuard(mux))
@@ -655,7 +661,11 @@ func (s *Server) updateMe(w http.ResponseWriter, r *http.Request, user *User) {
 
 // --- uploads ---
 
-func (s *Server) saveUpload(w http.ResponseWriter, r *http.Request) (string, bool) {
+// saveUpload stores one public image upload: daily per-user quota
+// (reserved before processing), server-side downscale/re-encode for
+// JPEG/PNG (trust58.go), random name, exclusive create. kind is
+// "image" or "avatar" (avatars are capped smaller).
+func (s *Server) saveUpload(w http.ResponseWriter, r *http.Request, user *User, kind string) (string, bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, 6<<20)
 	// Small in-memory threshold: larger parts spill to temp files instead
 	// of RAM (the 6MB MaxBytesReader above still caps the total body).
@@ -670,50 +680,63 @@ func (s *Server) saveUpload(w http.ResponseWriter, r *http.Request) (string, boo
 		return "", false
 	}
 	defer file.Close()
-	if header.Size > 5<<20 {
+	if header.Size > maxUploadBytes {
 		fail(w, 400, "image must be 5MB or smaller")
 		return "", false
 	}
-	head := make([]byte, 512)
-	n, _ := io.ReadFull(file, head)
-	ct := http.DetectContentType(head[:n])
-	exts := map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif", "image/webp": ".webp"}
-	ext, ok := exts[ct]
-	if !ok {
-		fail(w, 400, "only jpg, png, gif, or webp images are allowed")
+	data, err := io.ReadAll(io.LimitReader(file, maxUploadBytes+1))
+	if err != nil || len(data) > maxUploadBytes {
+		fail(w, 400, "image must be 5MB or smaller")
+		return "", false
+	}
+	quotaID, problem := s.reserveUploadQuota(user.ID, kind, int64(len(data)))
+	if problem != "" {
+		fail(w, 429, problem)
+		return "", false
+	}
+	maxDim, quality := 1600, 82
+	if kind == "avatar" {
+		maxDim, quality = 512, 85
+	}
+	img, problem := processImage(data, maxDim, quality)
+	if problem != "" {
+		s.releaseUploadQuota(quotaID)
+		fail(w, 400, problem)
 		return "", false
 	}
 	raw := make([]byte, 16)
 	if _, err := rand.Read(raw); err != nil {
+		s.releaseUploadQuota(quotaID)
 		fail(w, 500, "upload failed")
 		return "", false
 	}
-	name := hex.EncodeToString(raw) + ext
+	name := hex.EncodeToString(raw) + img.ext
 	out, err := os.OpenFile(filepath.Join(s.dataDir, "uploads", name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 	if err != nil {
+		s.releaseUploadQuota(quotaID)
 		fail(w, 500, "upload failed")
 		return "", false
 	}
-	defer out.Close()
-	if _, err := out.Write(head[:n]); err != nil {
+	_, werr := out.Write(img.data)
+	cerr := out.Close()
+	if werr != nil || cerr != nil {
+		_ = os.Remove(filepath.Join(s.dataDir, "uploads", name))
+		s.releaseUploadQuota(quotaID)
 		fail(w, 500, "upload failed")
 		return "", false
 	}
-	if _, err := io.Copy(out, io.LimitReader(file, 5<<20)); err != nil {
-		fail(w, 500, "upload failed")
-		return "", false
-	}
+	s.finishUploadQuota(quotaID, name, img)
 	return "/uploads/" + name, true
 }
 
 func (s *Server) uploadImage(w http.ResponseWriter, r *http.Request, user *User) {
-	if url, ok := s.saveUpload(w, r); ok {
-		writeJSON(w, 201, map[string]string{"url": url})
+	if url, ok := s.saveUpload(w, r, user, "image"); ok {
+		writeJSON(w, 201, map[string]any{"url": url, "quota": s.uploadQuotaView(user.ID)})
 	}
 }
 
 func (s *Server) uploadAvatar(w http.ResponseWriter, r *http.Request, user *User) {
-	url, ok := s.saveUpload(w, r)
+	url, ok := s.saveUpload(w, r, user, "avatar")
 	if !ok {
 		return
 	}
@@ -943,7 +966,7 @@ func (s *Server) listComments(w http.ResponseWriter, r *http.Request, user *User
 		fail(w, 404, "post not found")
 		return
 	}
-	rows, err := s.db.Query(`SELECT c.id,c.author_id,u.name,u.avatar_url,u.username,c.parent_id,c.body,c.created_at FROM comments c JOIN users u ON u.id=c.author_id WHERE c.post_id=? ORDER BY c.id`, id)
+	rows, err := s.db.Query(`SELECT c.id,c.author_id,u.name,u.avatar_url,u.username,c.parent_id,c.body,c.created_at FROM comments c JOIN users u ON u.id=c.author_id WHERE c.post_id=? AND c.moderation_hidden=0 ORDER BY c.id`, id)
 	if err != nil {
 		fail(w, 500, "could not load comments")
 		return
@@ -1090,7 +1113,7 @@ func (s *Server) poke(w http.ResponseWriter, r *http.Request, user *User) {
 func (s *Server) listWall(w http.ResponseWriter, r *http.Request, user *User) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	rows, err := s.db.Query(`SELECT c.id,c.author_id,u.name,c.body,c.created_at FROM wall_comments c
-JOIN users u ON u.id=c.author_id WHERE c.profile_id=? ORDER BY c.id DESC LIMIT 100`, id)
+JOIN users u ON u.id=c.author_id WHERE c.profile_id=? AND c.moderation_hidden=0 ORDER BY c.id DESC LIMIT 100`, id)
 	if err != nil {
 		fail(w, 500, "could not load wall")
 		return

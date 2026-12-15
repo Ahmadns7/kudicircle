@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { EmptyState, ViewSkeleton, api, btn, card, chip, input, toast } from './ui'
 
 // Batch B (features 21-40): profiles & discovery hub.
@@ -139,6 +139,16 @@ export default function DiscoveryHub({ user }: { user: any }) {
   const [selShare, setSelShare] = useState<ShareCard | null>(null)
   const [selSkills, setSelSkills] = useState<string[]>([])
   const [recDraft, setRecDraft] = useState('')
+  const profileDetailRef = useRef<HTMLElement | null>(null)
+
+  // The detail card renders above the search results, so on a phone tapping
+  // a name in the results would otherwise open it off-screen (same bug class
+  // as the jobs Apply/View proposals fix). Bring it into view when it opens.
+  useEffect(() => {
+    if (selectedId > 0 && selShare) {
+      profileDetailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }, [selectedId, selShare])
 
   // My profile
   const [completeness, setCompleteness] = useState<Completeness | null>(null)
@@ -392,7 +402,7 @@ export default function DiscoveryHub({ user }: { user: any }) {
 
           {/* Selected profile detail (22-31, 40) */}
           {selectedId > 0 && selShare && (
-            <section className={card} aria-label="Profile detail">
+            <section ref={profileDetailRef} className={`${card} scroll-mt-24`} aria-label="Profile detail">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h2 className="text-xl font-extrabold text-slate-900 dark:text-white">

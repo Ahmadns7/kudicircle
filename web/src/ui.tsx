@@ -31,6 +31,8 @@ export type ApiError = Error & {
   captchaRequired?: boolean
   twoFactorRequired?: boolean
   deactivated?: boolean
+  stepUpRequired?: boolean
+  totpRequired?: boolean
 }
 
 /**
@@ -59,7 +61,7 @@ export async function api<T>(path: string, init?: RequestInit, idemKey?: string)
   }
   const data = ((await res.json().catch(() => ({}))) ?? {}) as Record<string, unknown>
   if (!res.ok) {
-    if (res.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
+    if (res.status === 401 && data.stepUpRequired !== true) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
     const err = new Error(
       typeof data.error === 'string' && data.error ? data.error : 'Something went wrong',
     ) as ApiError
@@ -67,6 +69,8 @@ export async function api<T>(path: string, init?: RequestInit, idemKey?: string)
     if (typeof data.captchaRequired === 'boolean') err.captchaRequired = data.captchaRequired
     if (typeof data.twoFactorRequired === 'boolean') err.twoFactorRequired = data.twoFactorRequired
     if (typeof data.deactivated === 'boolean') err.deactivated = data.deactivated
+    if (typeof data.stepUpRequired === 'boolean') err.stepUpRequired = data.stepUpRequired
+    if (typeof data.totpRequired === 'boolean') err.totpRequired = data.totpRequired
     throw err
   }
   return data as T

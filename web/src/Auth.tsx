@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { act, api, btn, input, type ApiError } from './ui'
+import { LanguageToggle, useI18n } from './i18n'
 
 export type AuthUser = {
   id: number; email?: string; emailVerified?: boolean; name: string; username: string
@@ -53,6 +54,7 @@ function Captcha({ value, onChange, onToken, reloadKey }: {
 function PasswordField({ id, labelText, value, onChange, autoComplete, hint }: {
   id: string; labelText: string; value: string; onChange: (v: string) => void; autoComplete: string; hint?: string
 }) {
+  const { t } = useI18n()
   const [show, setShow] = useState(false)
   return (
     <div>
@@ -62,7 +64,7 @@ function PasswordField({ id, labelText, value, onChange, autoComplete, hint }: {
           onChange={(e) => onChange(e.target.value)} className={`${input} pr-16`} />
         <button type="button" onClick={() => setShow(!show)} aria-label={show ? 'Hide password' : 'Show password'}
           className="absolute right-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-slate-500">
-          {show ? 'Hide' : 'Show'}
+          {show ? t('auth.hide') : t('auth.show')}
         </button>
       </div>
       {hint && <p className="mt-1 text-left text-xs text-slate-500">{hint}</p>}
@@ -94,6 +96,7 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
   /** Landing-page CTA target. A ?reset= / ?verify= link still wins over this. */
   initialMode?: 'login' | 'signup'
 }) {
+  const { t } = useI18n()
   const params = new URLSearchParams(window.location.search)
   const resetToken = params.get('reset') ?? ''
   const verifyToken = params.get('verify') ?? ''
@@ -243,13 +246,16 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
   return (
     <main className="grid min-h-dvh place-items-center overflow-x-clip bg-slate-50 px-4 py-8 text-slate-700 dark:bg-slate-950 dark:text-slate-300">
       <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8 dark:border-slate-800 dark:bg-slate-900">
-        <p className="text-4xl" aria-hidden="true">◉</p>
+        <div className="flex items-start justify-between gap-3">
+          <p className="text-4xl" aria-hidden="true">◉</p>
+          <LanguageToggle compact />
+        </div>
         <h1 className="mt-3 text-3xl font-extrabold text-slate-900 dark:text-white">KudiCircle</h1>
         <p className="mt-2 text-sm">
-          {mode === 'login' && 'Welcome back — sign in with your email or username.'}
-          {mode === 'signup' && 'Create your account — feed, groups, freelance work, and private messaging.'}
-          {mode === 'forgot' && 'Enter your email or username and we will create a reset link.'}
-          {mode === 'reset' && 'Choose a new password for your account.'}
+          {mode === 'login' && t('auth.welcomeBack')}
+          {mode === 'signup' && t('auth.createIntro')}
+          {mode === 'forgot' && t('auth.forgotIntro')}
+          {mode === 'reset' && t('auth.resetIntro')}
         </p>
         {error && <p role="alert" className="mt-4 rounded-2xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-600 dark:bg-red-950">{error}</p>}
         {notice && <p role="status" className="mt-4 rounded-2xl bg-green-50 px-4 py-3 text-sm font-semibold text-green-700 dark:bg-green-950 dark:text-green-300">{notice}</p>}
@@ -280,11 +286,11 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
           {mode === 'signup' && (
             <>
               <div>
-                <label className={label} htmlFor="name">Your name</label>
+                <label className={label} htmlFor="name">{t('auth.yourName')}</label>
                 <input id="name" autoComplete="name" required value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Ahmad Nasir Sadiq" className={`${input} mt-1`} />
               </div>
               <div>
-                <label className={label} htmlFor="username">Username</label>
+                <label className={label} htmlFor="username">{t('auth.username')}</label>
                 <input id="username" autoComplete="username" required value={username}
                   onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
                   placeholder="e.g. ahmad_dev" className={`${input} mt-1`} />
@@ -293,23 +299,23 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
                 </p>
               </div>
               <div>
-                <label className={label} htmlFor="email">Email</label>
+                <label className={label} htmlFor="email">{t('auth.email')}</label>
                 <input id="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" className={`${input} mt-1`} />
               </div>
             </>
           )}
           {(mode === 'login' || mode === 'forgot') && (
             <div>
-              <label className={label} htmlFor="identifier">Email or username</label>
+              <label className={label} htmlFor="identifier">{t('auth.emailOrUsername')}</label>
               <input id="identifier" autoComplete="username" required value={identifier}
                 onChange={(e) => { setIdentifier(e.target.value); setDeactivated(false) }} placeholder="you@example.com or ahmad_dev" className={`${input} mt-1`} />
             </div>
           )}
           {mode !== 'forgot' && (
-            <PasswordField id="password" labelText={mode === 'reset' ? 'New password' : 'Password'}
+            <PasswordField id="password" labelText={mode === 'reset' ? t('auth.newPassword') : t('auth.password')}
               value={password} onChange={setPassword}
               autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-              hint={mode === 'login' ? undefined : 'At least 8 characters with a letter and a number.'} />
+              hint={mode === 'login' ? undefined : t('auth.passwordHint')} />
           )}
           {(mode === 'signup' || mode === 'reset') && (
             <>
@@ -320,7 +326,7 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
                 </div>
                 <span className="text-xs font-semibold text-slate-500">{password ? strength.text : ''}</span>
               </div>
-              <PasswordField id="confirm" labelText="Confirm password" value={confirm} onChange={setConfirm} autoComplete="new-password" />
+              <PasswordField id="confirm" labelText={t('auth.confirmPassword')} value={confirm} onChange={setConfirm} autoComplete="new-password" />
               {confirm && confirm !== password && <p className="text-left text-xs font-semibold text-red-500">Passwords do not match</p>}
             </>
           )}
@@ -336,24 +342,24 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
             <label className="flex items-center gap-2 text-sm font-medium">
               <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)}
                 className="h-4 w-4 accent-amber-500" />
-              Remember me on this device (30 days)
+              {t('auth.rememberMe')}
             </label>
           )}
           <button type="submit" disabled={busy}
             className="w-full touch-manipulation rounded-full bg-amber-500 py-3.5 font-bold text-white transition [-webkit-tap-highlight-color:transparent] [touch-action:manipulation] enabled:hover:bg-amber-600 active:scale-[0.98] active:bg-amber-700 disabled:opacity-50">
-            {busy ? 'Please wait…' : mode === 'signup' ? 'Create account' : mode === 'login' ? 'Sign in' : mode === 'forgot' ? 'Create reset link' : 'Set new password'}
+            {busy ? t('auth.pleaseWait') : mode === 'signup' ? t('auth.createAccount') : mode === 'login' ? t('auth.signIn') : mode === 'forgot' ? t('auth.createResetLink') : t('auth.setNewPassword')}
           </button>
         </form>
 
         <div className="mt-4 space-y-2 text-center text-sm font-semibold text-slate-500">
           {mode === 'login' && (
             <>
-              <button onClick={() => switchMode('forgot')} className="block w-full">Forgot your password?</button>
-              <button onClick={() => switchMode('signup')} className="block w-full">New here? Create an account</button>
+              <button onClick={() => switchMode('forgot')} className="block w-full">{t('auth.forgotPassword')}</button>
+              <button onClick={() => switchMode('signup')} className="block w-full">{t('auth.newHere')}</button>
             </>
           )}
-          {mode === 'signup' && <button onClick={() => switchMode('login')} className="block w-full">Already have an account? Sign in</button>}
-          {(mode === 'forgot' || mode === 'reset') && <button onClick={() => switchMode('login')} className="block w-full">Back to sign in</button>}
+          {mode === 'signup' && <button onClick={() => switchMode('login')} className="block w-full">{t('auth.alreadyHave')}</button>}
+          {(mode === 'forgot' || mode === 'reset') && <button onClick={() => switchMode('login')} className="block w-full">{t('auth.backToSignIn')}</button>}
         </div>
       </div>
     </main>

@@ -1,5 +1,10 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { ErrorBoundary, Skeleton, ViewSkeleton, api, btn, card, chip, input, toast } from './ui'
+import { GuidedEmptyState, type FreelanceTarget } from './Onboarding'
+import { ShareButtons } from './Share'
+import { ReportBlockMenu, StepUpPrompt, stepUpReady } from './Trust'
+import { useI18n } from './i18n'
+import { SaveSearchForm, SavedSearchesPanel } from './Engage'
 
 // All Market UI is a separate chunk, loaded when Freelance first opens
 // (a static import of any Market export would defeat the split).
@@ -12,6 +17,7 @@ const BadgesLine = lazy(() => import('./Market').then((m) => ({ default: m.Badge
 const FavoriteButton = lazy(() => import('./Market').then((m) => ({ default: m.FavoriteButton })))
 const SendOfferButton = lazy(() => import('./Market').then((m) => ({ default: m.SendOfferButton })))
 // Growth cards (referrals + push) are their own chunk too.
+const CashoutQueue = lazy(() => import('./AdminOps').then((m) => ({ default: m.CashoutQueue })))
 const ReferralCard = lazy(() => import('./Growth').then((m) => ({ default: m.ReferralCard })))
 const PushSettingsCard = lazy(() => import('./Growth').then((m) => ({ default: m.PushSettingsCard })))
 
@@ -51,9 +57,15 @@ function Stars({ avg, count }: { avg: number; count: number }) {
 type Fees = { commissionBps: number; depositBps: number; cashoutFlatKobo: number; featuredFlatKobo: number; featuredDays: number }
 type WalletTx = { id: number; kind: string; amountKobo: number; feeKobo: number; balanceAfterKobo: number; contractId: number; memo: string; createdAt: string }
 type Cashout = { id: number; userId: number; user?: string; amountKobo: number; feeKobo: number; status: string; reason: string; createdAt: string }
+type MoneyGates = {
+  emailVerified: boolean; accountAgeHours: number; cashoutEligible: boolean; cashoutBlockers: string[]
+  depositHourCount: number; depositHourMax: number; depositHourKobo: number; depositHourMaxKobo: number
+  cashoutDayCount: number; cashoutDayMax: number; cashoutDayKobo: number; cashoutDayMaxKobo: number
+  pendingCashout: boolean
+}
 type Wallet = {
   availableKobo: number; escrowHeldKobo: number; escrowEarningKobo: number; pendingCashoutKobo: number
-  fees: Fees; history: WalletTx[]; page: number; hasMore: boolean; cashouts: Cashout[]
+  fees: Fees; history: WalletTx[]; page: number; hasMore: boolean; cashouts: Cashout[]; gates?: MoneyGates
 }
 type PortfolioItem = { id?: number; title: string; description: string; imageUrl: string; linkUrl: string }
 type Review = { id: number; reviewerId: number; reviewer: string; stars: number; body: string; createdAt: string }
@@ -94,68 +106,101 @@ const err = (e: unknown) => toast(e instanceof Error ? e.message : 'Something we
 // --- Wallet ---
 
 export function WalletView({ me }: { me: Me }) {
+  const { t } = useI18n()
   const [wallet, setWallet] = useState<Wallet | null>(null)
   const [page, setPage] = useState(1)
   const [depositAmt, setDepositAmt] = useState('')
   const [cashoutAmt, setCashoutAmt] = useState('')
   const [busy, setBusy] = useState(false)
+  // Step-up (item 5): fresh TOTP code when 2FA is on, else password.
+  const [totpEnabled, setTotpEnabled] = useState<boolean | null>(null)
+  const [stepPassword, setStepPassword] = useState('')
+  const [stepCode, setStepCode] = useState('')
+  useEffect(() => {
+    api<{ totpEnabled: boolean }>('/api/security/status')
+      .then((st) => setTotpEnabled(st.totpEnabled))
+      .catch(() => setTotpEnabled(false))
+  }, [])
   const load = useCallback(async () => {
     setWallet(await api<Wallet>(`/api/wallet?page=${page}`))
   }, [page])
   useEffect(() => { load().catch(() => setWallet(null)) }, [load])
-  if (!wallet) return <p className={card}>Loading wallet…</p>
+  if (!wallet) return <p className={card}>{t('wallet.loading')}</p>
   const dep = parseFloat(depositAmt) || 0
   const depFee = Math.floor(dep * 100 * wallet.fees.depositBps / 10000) / 100
   const cash = parseFloat(cashoutAmt) || 0
   return (
     <div>
-      <h1 className="mb-4 text-2xl font-extrabold text-slate-900 dark:text-white">Wallet</h1>
+      <h1 className="mb-4 text-2xl font-extrabold text-slate-900 dark:text-white">{t('wallet.wallet')}</h1>
       <TestModeBanner />
       <div className="grid gap-4 sm:grid-cols-3">
-        <div className={card}><p className="text-xs font-semibold text-slate-500">Available</p>
+        <div className={card}><p className="text-xs font-semibold text-slate-500">{t('wallet.available')}</p>
           <p className="mt-1 text-2xl font-extrabold text-slate-900 dark:text-white">{naira(wallet.availableKobo)}</p></div>
-        <div className={card}><p className="text-xs font-semibold text-slate-500">Held in escrow (you funded)</p>
+        <div className={card}><p className="text-xs font-semibold text-slate-500">{t('wallet.heldEscrow')}</p>
           <p className="mt-1 text-2xl font-extrabold text-slate-900 dark:text-white">{naira(wallet.escrowHeldKobo)}</p>
           <p className="text-xs text-slate-500">Earning in escrow: {naira(wallet.escrowEarningKobo)}</p></div>
-        <div className={card}><p className="text-xs font-semibold text-slate-500">Pending cash-outs</p>
+        <div className={card}><p className="text-xs font-semibold text-slate-500">{t('wallet.pendingCashouts')}</p>
           <p className="mt-1 text-2xl font-extrabold text-slate-900 dark:text-white">{naira(wallet.pendingCashoutKobo)}</p></div>
       </div>
 
       <div className={`${card} mt-4`}>
-        <h2 className="font-extrabold text-slate-900 dark:text-white">Add test money</h2>
+        <h2 className="font-extrabold text-slate-900 dark:text-white">{t('wallet.addTestMoney')}</h2>
         <p className="mt-1 text-sm text-slate-500">
-          Fee {(wallet.fees.depositBps / 100).toFixed(2)}% · min ₦100 · max ₦100,000/day.
+          Fee {(wallet.fees.depositBps / 100).toFixed(2)}% · min ₦100 · max ₦100,000/day · at most 5 deposits and ₦50,000 per hour.
+          {wallet.gates && <> Used this hour: {wallet.gates.depositHourCount}/{wallet.gates.depositHourMax} deposits, {naira(wallet.gates.depositHourKobo)}.</>}
           {dep > 0 && <> You add {naira(Math.round(dep * 100))}, fee {naira(Math.round(depFee * 100))}, you receive <b>{naira(Math.round((dep - depFee) * 100))}</b>.</>}
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
           <input aria-label="Deposit amount in naira" inputMode="decimal" value={depositAmt}
-            onChange={(e) => setDepositAmt(e.target.value)} placeholder="Amount (₦)" className="w-44 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
+            onChange={(e) => setDepositAmt(e.target.value)} placeholder={t('wallet.amount')} className="w-44 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
           <button disabled={busy || dep < 100} className={btn} onClick={async () => {
             setBusy(true)
             try {
               await api('/api/wallet/deposit', { method: 'POST', body: JSON.stringify({ amount: depositAmt }) }, idem())
               setDepositAmt(''); await load()
             } catch (e) { err(e) } finally { setBusy(false) }
-          }}>Add test money</button>
+          }}>{t('wallet.addTestMoney')}</button>
         </div>
       </div>
 
       <div className={`${card} mt-4`}>
-        <h2 className="font-extrabold text-slate-900 dark:text-white">Cash out (test mode)</h2>
+        <h2 className="font-extrabold text-slate-900 dark:text-white">{t('wallet.cashOut')}</h2>
         <p className="mt-1 text-sm text-slate-500">
           Flat fee {naira(wallet.fees.cashoutFlatKobo)} · min ₦500 · admin approval required.
           {cash > 0 && <> You request {naira(Math.round(cash * 100))}, you receive <b>{naira(Math.round(cash * 100) - wallet.fees.cashoutFlatKobo)}</b> if approved.</>}
         </p>
+        {wallet.gates && (
+          <ul className="mt-2 space-y-1 text-sm" aria-label="Cash-out eligibility">
+            <li>{wallet.gates.emailVerified ? '✅' : '⬜'} Email verified</li>
+            <li>{wallet.gates.accountAgeHours >= 24 ? '✅' : '⬜'} Account at least 24 hours old ({wallet.gates.accountAgeHours.toFixed(1)}h)</li>
+            <li>{wallet.gates.pendingCashout ? '⬜ A cash-out is already waiting for admin review' : '✅ No cash-out waiting for review'}</li>
+            <li className="text-slate-500">Today: {wallet.gates.cashoutDayCount}/{wallet.gates.cashoutDayMax} requests · {naira(wallet.gates.cashoutDayKobo)} of {naira(wallet.gates.cashoutDayMaxKobo)} per 24h</li>
+            {!wallet.gates.cashoutEligible && wallet.gates.cashoutBlockers.map((b) => (
+              <li key={b} className="font-semibold text-amber-700 dark:text-amber-300">⚠ {b}</li>
+            ))}
+          </ul>
+        )}
+        <div className="mt-3">
+          <StepUpPrompt totpEnabled={totpEnabled} password={stepPassword} setPassword={setStepPassword}
+            code={stepCode} setCode={setStepCode} actionLabel="this cash-out" />
+        </div>
         <div className="mt-3 flex flex-wrap gap-2">
           <input aria-label="Cash-out amount in naira" inputMode="decimal" value={cashoutAmt}
-            onChange={(e) => setCashoutAmt(e.target.value)} placeholder="Amount (₦)" className="w-44 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
-          <button disabled={busy || cash < 500} className={btn} onClick={async () => {
+            onChange={(e) => setCashoutAmt(e.target.value)} placeholder={t('wallet.amount')} className="w-44 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
+          <button disabled={busy || cash < 500 || !stepUpReady(totpEnabled, stepPassword, stepCode)} className={btn} onClick={async () => {
             setBusy(true)
             try {
-              await api('/api/wallet/cashout', { method: 'POST', body: JSON.stringify({ amount: cashoutAmt }) }, idem())
-              setCashoutAmt(''); await load()
+              await api('/api/wallet/cashout', {
+                method: 'POST',
+                body: JSON.stringify({
+                  amount: cashoutAmt,
+                  password: totpEnabled ? undefined : stepPassword,
+                  twoFactorCode: totpEnabled ? stepCode : undefined,
+                }),
+              }, idem())
+              setCashoutAmt(''); setStepPassword(''); setStepCode(''); await load()
             } catch (e) { err(e) } finally { setBusy(false) }
-          }}>Request cash-out</button>
+          }}>{t('wallet.requestCashOut')}</button>
         </div>
         {wallet.cashouts.length > 0 && (
           <ul className="mt-4 space-y-2 text-sm">
@@ -168,7 +213,7 @@ export function WalletView({ me }: { me: Me }) {
                 {c.status === 'pending' && (
                   <button className={chip} onClick={async () => {
                     try { await api(`/api/wallet/cashout/${c.id}/cancel`, { method: 'POST', body: '{}' }, idem()); await load() } catch (e) { err(e) }
-                  }}>Cancel</button>
+                  }}>{t('wallet.cancel')}</button>
                 )}
               </li>
             ))}
@@ -177,8 +222,8 @@ export function WalletView({ me }: { me: Me }) {
       </div>
 
       <div className={`${card} mt-4`}>
-        <h2 className="font-extrabold text-slate-900 dark:text-white">History</h2>
-        {wallet.history.length === 0 && <p className="mt-2 text-sm text-slate-500">No transactions yet.</p>}
+        <h2 className="font-extrabold text-slate-900 dark:text-white">{t('wallet.history')}</h2>
+        {wallet.history.length === 0 && <p className="mt-2 text-sm text-slate-500">{t('wallet.noTransactions')}</p>}
         <ul className="mt-3 space-y-2 text-sm">
           {wallet.history.map((t) => (
             <li key={t.id} className="flex flex-wrap items-baseline gap-x-3">
@@ -194,8 +239,8 @@ export function WalletView({ me }: { me: Me }) {
           ))}
         </ul>
         <div className="mt-4 flex gap-2">
-          <button disabled={page <= 1} className={chip} onClick={() => setPage(page - 1)}>← Newer</button>
-          <button disabled={!wallet.hasMore} className={chip} onClick={() => setPage(page + 1)}>Older →</button>
+          <button disabled={page <= 1} className={chip} onClick={() => setPage(page - 1)}>{t('wallet.newer')}</button>
+          <button disabled={!wallet.hasMore} className={chip} onClick={() => setPage(page + 1)}>{t('wallet.older')}</button>
         </div>
       </div>
       <div className="mt-4 space-y-4">
@@ -209,17 +254,15 @@ export function WalletView({ me }: { me: Me }) {
 
 function AdminMoney() {
   const [platform, setPlatform] = useState<{ balanceKobo: number; escrowKobo: number; pendingCashoutKobo: number; paidOutKobo: number; feeTotalsKobo: Record<string, number>; fees: Fees } | null>(null)
-  const [cashouts, setCashouts] = useState<Cashout[]>([])
   const [disputes, setDisputes] = useState<Contract[]>([])
   const [books, setBooks] = useState<{ ok: boolean; problems: string[] } | null>(null)
   const [feeForm, setFeeForm] = useState<Fees | null>(null)
   const load = useCallback(async () => {
-    const [p, c, d] = await Promise.all([
+    const [p, d] = await Promise.all([
       api<typeof platform>('/api/admin/platform-wallet'),
-      api<Cashout[]>('/api/admin/cashouts?status=pending'),
       api<Contract[]>('/api/admin/disputes'),
     ])
-    setPlatform(p); setCashouts(c); setDisputes(d)
+    setPlatform(p); setDisputes(d)
     if (p) setFeeForm(p.fees)
   }, [])
   useEffect(() => { load().catch(() => {}) }, [load])
@@ -241,20 +284,9 @@ function AdminMoney() {
         {books.ok ? '✓ Ledger balances and stored balances match.' : '⚠ ' + books.problems.join('; ')}
       </p>}
 
-      <h3 className="mt-5 font-bold text-slate-900 dark:text-white">Cash-out queue ({cashouts.length})</h3>
-      {cashouts.map((c) => (
-        <div key={c.id} className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-          <span><b>{c.user}</b> · {naira(c.amountKobo)} (fee {naira(c.feeKobo)}) · {c.createdAt} UTC</span>
-          <button className={btn} onClick={async () => {
-            try { await api(`/api/admin/cashouts/${c.id}/review`, { method: 'POST', body: JSON.stringify({ approve: true }) }, idem()); await load() } catch (e) { err(e) }
-          }}>Approve</button>
-          <button className={chip} onClick={async () => {
-            const reason = prompt('Reason for rejecting this cash-out?')
-            if (!reason) return
-            try { await api(`/api/admin/cashouts/${c.id}/review`, { method: 'POST', body: JSON.stringify({ approve: false, reason }) }, idem()); await load() } catch (e) { err(e) }
-          }}>Reject</button>
-        </div>
-      ))}
+      <div className="mt-5">
+        <ErrorBoundary><Suspense fallback={<Skeleton className="h-40 rounded-3xl" />}><CashoutQueue /></Suspense></ErrorBoundary>
+      </div>
 
       <h3 className="mt-5 font-bold text-slate-900 dark:text-white">Dispute queue ({disputes.length})</h3>
       {disputes.map((d) => <AdminDispute key={d.id} contract={d} reload={load} />)}
@@ -324,25 +356,37 @@ function AdminDispute({ contract, reload }: { contract: Contract; reload: () => 
 
 // --- Freelance hub ---
 
-export function FreelanceView({ me, goProfile, openChat }: {
+export function FreelanceView({ me, goProfile, openChat, target, onTargetConsumed }: {
   me: Me; goProfile: (id: number) => void; openChat: (u: { id: number; name: string; username: string; avatarUrl: string }) => void
+  target?: FreelanceTarget | null; onTargetConsumed?: () => void
 }) {
-  const [tab, setTab] = useState<'freelancers' | 'services' | 'jobs' | 'contests' | 'offers' | 'contracts' | 'more' | 'mine'>('freelancers')
+  const { t } = useI18n()
+  const [tab, setTab] = useState<'freelancers' | 'services' | 'jobs' | 'contests' | 'offers' | 'contracts' | 'more' | 'mine'>(target?.tab ?? 'freelancers')
+  const [pendingJobId, setPendingJobId] = useState<number | undefined>(target?.jobId)
+  const [pendingServiceId, setPendingServiceId] = useState<number | undefined>(target?.serviceId)
+  // Checklist steps and /share/... deep links land here via `target`.
+  useEffect(() => {
+    if (!target) return
+    setTab(target.tab)
+    setPendingJobId(target.jobId)
+    setPendingServiceId(target.serviceId)
+    onTargetConsumed?.()
+  }, [target, onTargetConsumed])
   return (
     <div>
-      <h1 className="mb-4 text-2xl font-extrabold text-slate-900 dark:text-white">Freelance</h1>
+      <h1 className="mb-4 text-2xl font-extrabold text-slate-900 dark:text-white">{t('nav.freelance')}</h1>
       <TestModeBanner />
       <div className="mb-5 flex flex-wrap gap-2">
-        {([['freelancers', 'Freelancers'], ['services', 'Services'], ['jobs', 'Jobs'], ['contests', '🏆 Contests'], ['offers', 'Offers'], ['contracts', 'My contracts'], ['more', 'Alerts & analytics'], ['mine', 'My freelance profile']] as const).map(([key, label]) => (
+        {([['freelancers', t('jobs.freelancers')], ['services', t('jobs.services')], ['jobs', t('jobs.jobs')], ['contests', t('jobs.contests')], ['offers', t('jobs.offers')], ['contracts', t('jobs.myContracts')], ['more', t('jobs.alertsAnalytics')], ['mine', t('jobs.myProfile')]] as const).map(([key, label]) => (
           <button key={key} onClick={() => setTab(key)} aria-pressed={tab === key} className={tab === key ? btn : chip}>{label}</button>
         ))}
       </div>
-      {tab === 'freelancers' && <FreelancersTab goProfile={goProfile} me={me} />}
-      {tab === 'services' && <ServicesTab me={me} goProfile={goProfile} />}
-      {tab === 'jobs' && <JobsTab me={me} goProfile={goProfile} openChat={openChat} goMine={() => setTab('mine')} />}
+      {tab === 'freelancers' && <FreelancersTab goProfile={goProfile} me={me} goMine={() => setTab('mine')} />}
+      {tab === 'services' && <ServicesTab me={me} goProfile={goProfile} focusServiceId={pendingServiceId} goMine={() => setTab('mine')} goJobs={() => setTab('jobs')} />}
+      {tab === 'jobs' && <JobsTab me={me} goProfile={goProfile} openChat={openChat} goMine={() => setTab('mine')} openJobId={pendingJobId} />}
       {tab === 'contests' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading contests…" />}><ContestsTab me={me} /></Suspense></ErrorBoundary>}
       {tab === 'offers' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading offers…" />}><OffersTab me={me} /></Suspense></ErrorBoundary>}
-      {tab === 'contracts' && <ContractsTab me={me} openChat={openChat} />}
+      {tab === 'contracts' && <ContractsTab me={me} openChat={openChat} goJobs={() => setTab('jobs')} goServices={() => setTab('services')} />}
       {tab === 'more' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading alerts and analytics…" />}><MarketMoreTab me={me} /></Suspense></ErrorBoundary>}
       {tab === 'mine' && <MyFreelanceTab me={me} />}
     </div>
@@ -384,12 +428,17 @@ function FreelancerCard({ f, goProfile, me }: { f: Freelancer; goProfile: (id: n
           ))}
         </div>
       )}
+      <div className="mt-3">
+        <ShareButtons path={`/share/profile/${f.userId}`} label={`Share ${f.name}'s profile`}
+          text={`${f.name} — ${f.headline} on KudiCircle:`} />
+      </div>
       {me && me.id !== f.userId && (
         <div className="mt-3 flex flex-wrap gap-2">
           <ErrorBoundary fallback={null}>
             <Suspense fallback={<Skeleton className="h-11 w-28 rounded-full" />}>
               <FavoriteButton freelancerId={f.userId} />
               <SendOfferButton freelancerId={f.userId} freelancerName={f.name} />
+              <ReportBlockMenu targetType="user" targetId={f.userId} ownerId={f.userId} meId={me.id} ownerName={f.name} />
             </Suspense>
           </ErrorBoundary>
         </div>
@@ -405,7 +454,7 @@ function FreelancerCard({ f, goProfile, me }: { f: Freelancer; goProfile: (id: n
   )
 }
 
-function FreelancersTab({ goProfile, me }: { goProfile: (id: number) => void; me: Me }) {
+function FreelancersTab({ goProfile, me, goMine }: { goProfile: (id: number) => void; me: Me; goMine: () => void }) {
   const [recommended, setRecommended] = useState<Freelancer[]>([])
   const [list, setList] = useState<Freelancer[]>([])
   const [q, setQ] = useState('')
@@ -437,14 +486,22 @@ function FreelancersTab({ goProfile, me }: { goProfile: (id: number) => void; me
           placeholder="Exact skill (e.g. React)" className="w-48 rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
-        {list.length === 0 && <p className="rounded-3xl border border-dashed border-slate-300 p-10 text-center dark:border-slate-700 sm:col-span-2">No freelancers match yet.</p>}
+        {list.length === 0 && (
+          <div className="sm:col-span-2">
+            <GuidedEmptyState icon="🧑🏾‍💻" title={q || skill ? 'No freelancers match that search' : 'No freelancers here yet'}
+              hint={q || skill ? 'Try a different keyword or skill.' : 'Be the first: create your freelancer profile and clients can hire you.'}
+              actions={q || skill
+                ? [{ label: 'Clear search', primary: true, onClick: () => { setQ(''); setSkill('') } }]
+                : [{ label: 'Create my freelancer profile', primary: true, onClick: goMine }]} />
+          </div>
+        )}
         {list.map((f) => <FreelancerCard key={f.userId} f={f} goProfile={goProfile} me={me} />)}
       </div>
     </div>
   )
 }
 
-function ServicesTab({ me, goProfile }: { me: Me; goProfile: (id: number) => void }) {
+function ServicesTab({ me, goProfile, focusServiceId, goMine, goJobs }: { me: Me; goProfile: (id: number) => void; focusServiceId?: number; goMine: () => void; goJobs: () => void }) {
   const [services, setServices] = useState<Service[]>([])
   const [q, setQ] = useState('')
   const [busy, setBusy] = useState(0)
@@ -452,14 +509,32 @@ function ServicesTab({ me, goProfile }: { me: Me; goProfile: (id: number) => voi
     setServices(await api<Service[]>(`/api/services?q=${encodeURIComponent(q)}`))
   }, [q])
   useEffect(() => { load().catch(() => setServices([])) }, [load])
+  // Arrived via a shared /share/services/{id} link: scroll to that card.
+  useEffect(() => {
+    if (!focusServiceId || services.length === 0) return
+    document.getElementById(`service-${focusServiceId}`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [focusServiceId, services])
   return (
     <div>
       <input aria-label="Search services" value={q} onChange={(e) => setQ(e.target.value)}
         placeholder="Search services…" className="mb-4 w-full rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
       <div className="grid gap-4 sm:grid-cols-2">
-        {services.length === 0 && <p className="rounded-3xl border border-dashed border-slate-300 p-10 text-center dark:border-slate-700 sm:col-span-2">No services yet.</p>}
+        {services.length === 0 && (
+          <div className="sm:col-span-2">
+            <GuidedEmptyState icon="🛠️" title={q ? 'No services match that search' : 'No services listed yet'}
+              hint={q ? 'Try a different keyword.' : 'List what you offer with a price and delivery time — or browse open jobs and apply instead.'}
+              actions={q
+                ? [{ label: 'Clear search', primary: true, onClick: () => setQ('') }]
+                : [
+                    { label: '🛠️ List my service', primary: true, onClick: goMine },
+                    { label: '💼 Browse jobs', onClick: goJobs },
+                  ]} />
+          </div>
+        )}
         {services.map((sv) => (
-          <article key={sv.id} className={card}>
+          <article key={sv.id} id={`service-${sv.id}`}
+            className={`${card} ${focusServiceId === sv.id ? 'ring-2 ring-amber-500' : ''}`}>
             {sv.images[0] && <img loading="lazy" decoding="async" src={sv.images[0]} alt={`Photo for ${sv.title}`} width={640} height={320} className="mb-3 h-40 w-full rounded-2xl object-cover" />}
             <p className="text-xl font-extrabold text-slate-900 dark:text-white">{naira(sv.priceKobo)}
               {sv.featured && <span className="ml-2 rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-white">Featured</span>}</p>
@@ -469,6 +544,7 @@ function ServicesTab({ me, goProfile }: { me: Me; goProfile: (id: number) => voi
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <button onClick={() => goProfile(sv.freelancerId)} className="text-sm font-semibold">{sv.freelancer}</button>
               <Stars avg={sv.ratingAvg} count={sv.ratingCount} />
+              <ReportBlockMenu targetType="service" targetId={sv.id} ownerId={sv.freelancerId} meId={me.id} ownerName={sv.freelancer} onBlocked={() => void load()} />
               {sv.freelancerId !== me.id && (
                 <button disabled={busy === sv.id} className={`${btn} ml-auto`} onClick={async () => {
                   if (!confirm(`Hire for ${naira(sv.priceKobo)}? The amount moves to escrow (test mode) until you release it.`)) return
@@ -480,6 +556,10 @@ function ServicesTab({ me, goProfile }: { me: Me; goProfile: (id: number) => voi
                 }}>Hire</button>
               )}
             </div>
+            <div className="mt-3">
+              <ShareButtons path={`/share/services/${sv.id}`} label="Share this service"
+                text={`🛠️ ${sv.title} — ${naira(sv.priceKobo)} by ${sv.freelancer} on KudiCircle:`} />
+            </div>
             <ErrorBoundary fallback={null}><Suspense fallback={null}><ServiceExtrasView serviceId={sv.id} isOwner={sv.freelancerId === me.id} canHire={sv.freelancerId !== me.id} basePrice={sv.priceKobo} /></Suspense></ErrorBoundary>
           </article>
         ))}
@@ -488,10 +568,12 @@ function ServicesTab({ me, goProfile }: { me: Me; goProfile: (id: number) => voi
   )
 }
 
-function JobsTab({ me, goProfile, openChat, goMine }: {
-  me: Me; goProfile: (id: number) => void; goMine: () => void
+function JobsTab({ me, goProfile, openChat, goMine, openJobId }: {
+  me: Me; goProfile: (id: number) => void; goMine: () => void; openJobId?: number
   openChat: (u: { id: number; name: string; username: string; avatarUrl: string }) => void
 }) {
+  const { t } = useI18n()
+  const [savedReload, setSavedReload] = useState(0)
   const [jobs, setJobs] = useState<Job[]>([])
   const [mine, setMine] = useState<Job[]>([])
   const [q, setQ] = useState('')
@@ -506,16 +588,24 @@ function JobsTab({ me, goProfile, openChat, goMine }: {
     setJobs(all); setMine(my)
   }, [q])
   useEffect(() => { load().catch(() => {}) }, [load])
-  const open = async (id: number) => { setOpeningId(id); try { setOpenJob(await api<Job>(`/api/jobs/${id}`)) } catch (e) { err(e) } finally { setOpeningId(null) } }
+  const open = useCallback(async (id: number) => { setOpeningId(id); try { setOpenJob(await api<Job>(`/api/jobs/${id}`)) } catch (e) { err(e) } finally { setOpeningId(null) } }, [])
+  // Arrived via a shared /share/jobs/{id} link: open that job once.
+  const openedDeepLink = useRef(0)
+  useEffect(() => {
+    if (openJobId && openedDeepLink.current !== openJobId) {
+      openedDeepLink.current = openJobId
+      void open(openJobId)
+    }
+  }, [openJobId, open])
   return (
     <div>
       <div className={`${card} mb-5`}>
-        <h2 className="font-extrabold text-slate-900 dark:text-white">Post a job</h2>
-        <input aria-label="Job title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Job title" className={`${input} mt-3`} />
-        <textarea aria-label="Job description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Describe the work…" rows={3} className={`${input} mt-2`} />
+        <h2 className="font-extrabold text-slate-900 dark:text-white">{t('jobs.postJob')}</h2>
+        <input aria-label="Job title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder={t('jobs.jobTitle')} className={`${input} mt-3`} />
+        <textarea aria-label="Job description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder={t('jobs.describeWork')} rows={3} className={`${input} mt-2`} />
         <div className="mt-2 flex flex-wrap gap-2">
-          <input aria-label="Skills" value={form.skills} onChange={(e) => setForm({ ...form, skills: e.target.value })} placeholder="Skills (comma separated)" className="min-w-44 flex-1 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
-          <input aria-label="Budget in naira" inputMode="decimal" value={form.budget} onChange={(e) => setForm({ ...form, budget: e.target.value })} placeholder="Budget (₦)" className="w-36 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
+          <input aria-label="Skills" value={form.skills} onChange={(e) => setForm({ ...form, skills: e.target.value })} placeholder={t('jobs.skills')} className="min-w-44 flex-1 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
+          <input aria-label="Budget in naira" inputMode="decimal" value={form.budget} onChange={(e) => setForm({ ...form, budget: e.target.value })} placeholder={t('jobs.budget')} className="w-36 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
           <input aria-label="Deadline" type="date" value={form.deadline} onChange={(e) => setForm({ ...form, deadline: e.target.value })} className="rounded-2xl border border-slate-300 px-4 py-2.5 dark:border-slate-700 dark:bg-slate-800" />
         </div>
         <button disabled={!form.title.trim() || !form.budget} className={`${btn} mt-3`} onClick={async () => {
@@ -526,12 +616,12 @@ function JobsTab({ me, goProfile, openChat, goMine }: {
             })
             setForm({ title: '', description: '', skills: '', budget: '', deadline: '' }); await load()
           } catch (e) { err(e) }
-        }}>Post job</button>
+        }}>{t('jobs.postJobBtn')}</button>
       </div>
 
       {mine.length > 0 && (
         <>
-          <h2 className="mb-3 text-lg font-extrabold text-slate-900 dark:text-white">My jobs</h2>
+          <h2 className="mb-3 text-lg font-extrabold text-slate-900 dark:text-white">{t('jobs.myJobs')}</h2>
           <div className="mb-6 space-y-3">
             {mine.map((j) => (
               <article key={j.id} className={card}>
@@ -539,7 +629,7 @@ function JobsTab({ me, goProfile, openChat, goMine }: {
                   {j.featured && <span className="ml-2 rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-white">Featured</span>}</p>
                 <p className="text-sm text-slate-500">{naira(j.budgetKobo)} · {j.status} · {j.proposalCount} proposals</p>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <button className={chip} disabled={openingId === j.id} onClick={() => open(j.id)}>{openingId === j.id ? 'Opening…' : 'View proposals'}</button>
+                  <button className={chip} disabled={openingId === j.id} onClick={() => open(j.id)}>{openingId === j.id ? t('jobs.opening') : t('jobs.viewProposals')}</button>
                   {j.status === 'open' && <button className={chip} onClick={async () => {
                     try { await api(`/api/jobs/${j.id}/feature`, { method: 'POST', body: '{}' }, idem()); await load() } catch (e) { err(e) }
                   }}>⭐ Feature (₦1,000 / 7 days)</button>}
@@ -550,17 +640,34 @@ function JobsTab({ me, goProfile, openChat, goMine }: {
                     } catch (e) { err(e) }
                   }}>{j.status === 'open' ? 'Close' : 'Reopen'}</button>}
                 </div>
+                {j.status === 'open' && (
+                  <div className="mt-3">
+                    <ShareButtons path={`/share/jobs/${j.id}`} label="Share my job"
+                      text={`💼 I posted a job on KudiCircle: ${j.title} — budget ${naira(j.budgetKobo)}. Apply here:`} />
+                  </div>
+                )}
               </article>
             ))}
           </div>
         </>
       )}
 
-      <h2 className="mb-3 text-lg font-extrabold text-slate-900 dark:text-white">Open jobs</h2>
-      <input aria-label="Search jobs" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search jobs…"
+      <h2 className="mb-3 text-lg font-extrabold text-slate-900 dark:text-white">{t('jobs.openJobs')}</h2>
+      <input aria-label="Search jobs" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('jobs.searchJobs')}
         className="mb-4 w-full rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
+      <SaveSearchForm keyword={q} onSaved={() => setSavedReload((n) => n + 1)} />
+      <SavedSearchesPanel reloadKey={savedReload} />
       <div className="space-y-3">
-        {jobs.length === 0 && <p className="rounded-3xl border border-dashed border-slate-300 p-10 text-center dark:border-slate-700">No open jobs.</p>}
+        {jobs.length === 0 && (
+          <GuidedEmptyState icon="💼" title={q ? 'No open jobs match that search' : 'No open jobs right now'}
+            hint={q ? 'Try a different keyword.' : 'Post a job for the work you need done, or list a service so clients come to you.'}
+            actions={q
+              ? [{ label: 'Clear search', primary: true, onClick: () => setQ('') }]
+              : [
+                  { label: '📝 Post a job', primary: true, onClick: () => document.querySelector<HTMLInputElement>('[aria-label="Job title"]')?.focus() },
+                  { label: '🛠️ List a service', onClick: goMine },
+                ]} />
+        )}
         {jobs.map((j) => (
           <article key={j.id} className={card}>
             <p className="text-lg font-extrabold text-slate-900 dark:text-white">{naira(j.budgetKobo)}
@@ -570,7 +677,12 @@ function JobsTab({ me, goProfile, openChat, goMine }: {
             <p className="mt-2 text-xs text-slate-500">{j.skills.join(', ')}{j.deadline ? ` · deadline ${j.deadline}` : ''} · {j.proposalCount} proposals</p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <button onClick={() => goProfile(j.clientId)} className="text-sm font-semibold">{j.client}</button>
-              <button className={`${btn} ml-auto`} disabled={openingId === j.id} onClick={() => open(j.id)}>{openingId === j.id ? 'Opening…' : j.clientId === me.id ? 'View proposals' : j.myProposal ? 'Your proposal' : 'Apply'}</button>
+              <ReportBlockMenu targetType="job" targetId={j.id} ownerId={j.clientId} meId={me.id} ownerName={j.client} onBlocked={() => void load()} />
+              <button className={`${btn} ml-auto`} disabled={openingId === j.id} onClick={() => open(j.id)}>{openingId === j.id ? t('jobs.opening') : j.clientId === me.id ? t('jobs.viewProposals') : j.myProposal ? t('jobs.yourProposal') : t('jobs.apply')}</button>
+            </div>
+            <div className="mt-3">
+              <ShareButtons path={`/share/jobs/${j.id}`} label="Share this job"
+                text={`💼 ${j.title} — budget ${naira(j.budgetKobo)} on KudiCircle. Apply here:`} />
             </div>
           </article>
         ))}
@@ -607,9 +719,18 @@ function JobDetail({ me, job, close, reload, openChat, goMine }: {
           <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">{job.title}</h3>
           <p className="text-sm text-slate-500">{naira(job.budgetKobo)} · {job.status} · by {job.client}</p>
         </div>
-        <button className={chip} onClick={close}>Close</button>
+        <span className="flex items-center gap-2">
+          <ReportBlockMenu targetType="job" targetId={job.id} ownerId={job.clientId} meId={me.id} ownerName={job.client} />
+          <button className={chip} onClick={close}>Close</button>
+        </span>
       </div>
       <p className="mt-2 text-sm">{job.description}</p>
+      {job.status === 'open' && (
+        <div className="mt-3">
+          <ShareButtons path={`/share/jobs/${job.id}`} label="Share this job"
+            text={`💼 ${job.title} — budget ${naira(job.budgetKobo)} on KudiCircle. Apply here:`} />
+        </div>
+      )}
       {!isOwner && job.status === 'open' && (
         <div className="mt-4">
           <h4 className="font-bold text-slate-900 dark:text-white">{job.myProposal ? 'Your proposal' : 'Send a proposal'}</h4>
@@ -705,8 +826,9 @@ function InviteForm({ jobId }: { jobId: number }) {
   )
 }
 
-function ContractsTab({ me, openChat }: {
+function ContractsTab({ me, openChat, goJobs, goServices }: {
   me: Me; openChat: (u: { id: number; name: string; username: string; avatarUrl: string }) => void
+  goJobs: () => void; goServices: () => void
 }) {
   const [contracts, setContracts] = useState<Contract[]>([])
   const [openId, setOpenId] = useState<number | null>(null)
@@ -720,7 +842,14 @@ function ContractsTab({ me, openChat }: {
   const refresh = async () => { await load(); if (openId) await open(openId) }
   return (
     <div className="space-y-3">
-      {contracts.length === 0 && <p className="rounded-3xl border border-dashed border-slate-300 p-10 text-center dark:border-slate-700">No contracts yet. Hire a service or apply to a job.</p>}
+      {contracts.length === 0 && (
+        <GuidedEmptyState icon="🤝" title="No contracts yet"
+          hint="Contracts start when you hire a service or a client accepts your proposal. Money sits in test-mode escrow until work is delivered."
+          actions={[
+            { label: '💼 Apply to a job', primary: true, onClick: goJobs },
+            { label: '🛠️ Browse services', onClick: goServices },
+          ]} />
+      )}
       {contracts.map((c) => (
         <article key={c.id} className={card}>
           <div className="flex flex-wrap items-center gap-2">
@@ -1033,6 +1162,11 @@ function MyFreelanceTab({ me }: { me: Me }) {
           }}>Cancel edit</button>}
         </div>
         <div className="mt-5 space-y-3">
+          {services.length === 0 && (
+            <p className="text-sm text-slate-500">
+              No services yet — publish your first one above, then share it on WhatsApp to get clients.
+            </p>
+          )}
           {services.map((sv) => (
             <div key={sv.id} className="flex flex-wrap items-center gap-2 text-sm">
               <span className="min-w-0 flex-1">
@@ -1047,6 +1181,12 @@ function MyFreelanceTab({ me }: { me: Me }) {
                 <button className={chip} onClick={async () => {
                   try { await api(`/api/services/${sv.id}/feature`, { method: 'POST', body: '{}' }, idem()); await load() } catch (e) { err(e) }
                 }}>⭐ Feature (₦1,000 / 7 days)</button>
+              )}
+              {sv.status === 'active' && (
+                <span className="w-full">
+                  <ShareButtons path={`/share/services/${sv.id}`} label="Share my service"
+                    text={`🛠️ ${sv.title} — ${naira(sv.priceKobo)} on KudiCircle. Hire me here:`} />
+                </span>
               )}
             </div>
           ))}

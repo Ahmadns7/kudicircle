@@ -1298,18 +1298,21 @@ type savedSearch struct {
 	MaxBudgetKobo int64    `json:"maxBudgetKobo"`
 	Alerts        bool     `json:"alerts"`
 	CreatedAt     string   `json:"createdAt"`
+	LastMatchedAt string   `json:"lastMatchedAt"`
+	MatchCount    int      `json:"matchCount"`
 }
 
 func (s *Server) listSavedSearches(w http.ResponseWriter, r *http.Request, user *User) {
 	out := []savedSearch{}
-	rows, err := s.db.Query(`SELECT id,keyword,skills_json,min_budget_kobo,max_budget_kobo,alerts,created_at
+	rows, err := s.db.Query(`SELECT id,keyword,skills_json,min_budget_kobo,max_budget_kobo,alerts,created_at,
+		COALESCE(last_matched_at,''),COALESCE(match_count,0)
 		FROM saved_searches WHERE user_id=? ORDER BY id DESC LIMIT 50`, user.ID)
 	if err == nil {
 		for rows.Next() {
 			var ss savedSearch
 			var skills string
 			var alerts int
-			if rows.Scan(&ss.ID, &ss.Keyword, &skills, &ss.MinBudgetKobo, &ss.MaxBudgetKobo, &alerts, &ss.CreatedAt) == nil {
+			if rows.Scan(&ss.ID, &ss.Keyword, &skills, &ss.MinBudgetKobo, &ss.MaxBudgetKobo, &alerts, &ss.CreatedAt, &ss.LastMatchedAt, &ss.MatchCount) == nil {
 				ss.Skills = parseSkills(skills)
 				ss.Alerts = alerts == 1
 				out = append(out, ss)
@@ -1334,6 +1337,17 @@ func (s *Server) createSavedSearch(w http.ResponseWriter, r *http.Request, user 
 	if !ok || len(in.Keyword) > 100 || in.MinBudgetKobo < 0 || in.MaxBudgetKobo < 0 ||
 		(in.MaxBudgetKobo > 0 && in.MinBudgetKobo > in.MaxBudgetKobo) {
 		fail(w, 400, "check keyword, skills, and budget range")
+		return
+	}
+	// Item 12: saving the same search twice (e.g. tapping "Save this
+	// search" again on the jobs page) returns the existing row
+	// instead of piling up duplicates that each alert.
+	var existingID int64
+	if err := s.db.QueryRow(`SELECT id FROM saved_searches WHERE user_id=?
+		AND lower(keyword)=lower(?) AND skills_json=? AND min_budget_kobo=? AND max_budget_kobo=?`,
+		user.ID, strings.TrimSpace(in.Keyword), skillsJSON(skills),
+		in.MinBudgetKobo, in.MaxBudgetKobo).Scan(&existingID); err == nil && existingID > 0 {
+		writeJSON(w, 200, map[string]any{"id": existingID, "existed": true})
 		return
 	}
 	var count int
@@ -1366,12 +1380,15 @@ func (s *Server) deleteSavedSearch(w http.ResponseWriter, r *http.Request, user 
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
-// notifyJobAlerts is called after a job is posted: freelancers whose saved
-// search matches get an in-app notification.
-func (s *Server) notifyJobAlerts(client *User, jobID int64, title string, jobSkills []string, budget int64) {
-	rows, err := s.db.Query(`SELECT ss.user_id,ss.keyword,ss.skills_json,ss.min_budget_kobo,ss.max_budget_kobo
-		FROM saved_searches ss JOIN freelancer_profiles fp ON fp.user_id=ss.user_id
-		JOIN users u ON u.id=ss.user_id
+// notifyJobAlerts is called after a job is posted: users whose saved
+// search matches get an in-app notification (push follows their
+// marketplace push pref / quiet hours). Item 12: no freelancer
+// profile is required any more — anyone who saved a search from the
+// jobs page is alerted — and keyword + skills + budget all apply
+// (savedSearchMatchesJob in engage.go).
+func (s *Server) notifyJobAlerts(client *User, jobID int64, title, description string, jobSkills []string, budget int64) {
+	rows, err := s.db.Query(`SELECT ss.id,ss.user_id,ss.keyword,ss.skills_json,ss.min_budget_kobo,ss.max_budget_kobo
+		FROM saved_searches ss JOIN users u ON u.id=ss.user_id
 		WHERE ss.alerts=1 AND ss.user_id<>? AND u.is_banned=0 LIMIT 500`, client.ID)
 	if err != nil {
 		return
@@ -1379,36 +1396,28 @@ func (s *Server) notifyJobAlerts(client *User, jobID int64, title string, jobSki
 	defer rows.Close()
 	notified := map[int64]bool{}
 	var toNotify []int64
+	var matchedSearches []int64
 	for rows.Next() {
-		var uid, minB, maxB int64
+		var searchID, uid, minB, maxB int64
 		var keyword, skillsRaw string
-		if rows.Scan(&uid, &keyword, &skillsRaw, &minB, &maxB) != nil || notified[uid] {
+		if rows.Scan(&searchID, &uid, &keyword, &skillsRaw, &minB, &maxB) != nil {
 			continue
 		}
-		if minB > 0 && budget < minB {
+		if !savedSearchMatchesJob(keyword, parseSkills(skillsRaw), minB, maxB,
+			title, description, jobSkills, budget) {
 			continue
 		}
-		if maxB > 0 && budget > maxB {
-			continue
-		}
-		match := keyword == "" || strings.Contains(strings.ToLower(title), strings.ToLower(keyword))
-		want := parseSkills(skillsRaw)
-		if len(want) > 0 {
-			match = false
-			for _, w := range want {
-				for _, have := range jobSkills {
-					if strings.EqualFold(w, have) {
-						match = true
-					}
-				}
-			}
-		}
-		if match {
+		matchedSearches = append(matchedSearches, searchID)
+		if !notified[uid] {
 			toNotify = append(toNotify, uid)
 			notified[uid] = true
 		}
 	}
 	rows.Close()
+	for _, searchID := range matchedSearches {
+		_, _ = s.db.Exec(`UPDATE saved_searches SET last_matched_at=datetime('now'),
+			match_count=COALESCE(match_count,0)+1 WHERE id=?`, searchID)
+	}
 	for _, uid := range toNotify {
 		s.notify(uid, client.ID, "job_alert", "New job matching your saved search: "+title, jobID)
 	}

@@ -237,6 +237,9 @@ func (s *Server) applyReferralCode(newUserID int64, newUserName, rawCode string)
 	if banned == 1 || referrerID == newUserID {
 		return
 	}
+	if !s.referralSignupAllowed(referrerID) {
+		return // velocity cap (adminops.go); referrer flagged for review
+	}
 	res, err := s.db.Exec(`INSERT OR IGNORE INTO referrals(referrer_id,referee_id,code) VALUES(?,?,?)`,
 		referrerID, newUserID, code)
 	if err != nil {
@@ -244,6 +247,7 @@ func (s *Server) applyReferralCode(newUserID int64, newUserName, rawCode string)
 	}
 	if n, _ := res.RowsAffected(); n == 1 {
 		referralID, _ := res.LastInsertId()
+		s.flagReferralIfShared(referralID, referrerID, newUserID)
 		s.notify(referrerID, newUserID, "referral_signup",
 			newUserName+" joined KudiCircle with your referral code. You both earn ₦500 when they complete their first contract.",
 			referralID)
@@ -317,6 +321,12 @@ func maybeRewardReferralTx(tx *sql.Tx, contractID, clientID, freelancerID int64)
 			if err != nil {
 				return err
 			}
+			continue
+		}
+		if hold := referralRewardHoldTx(tx, referralID, referrerID); hold != "" {
+			// Deferred, not lost: stays pending+flagged for admin
+			// review/release (adminops.go) or a later completion.
+			holdReferralTx(tx, referralID, hold)
 			continue
 		}
 		res, err := tx.Exec(`UPDATE referrals SET status='rewarded',contract_id=?,bonus_kobo=?,
@@ -986,6 +996,13 @@ func (s *Server) deliverPush(job pushJob) bool {
 	var banned int
 	if err := s.db.QueryRow(`SELECT is_banned FROM users WHERE id=?`, job.userID).Scan(&banned); err != nil || banned == 1 {
 		return finish("sent") // drop: recipient gone or banned
+	}
+	// Item 9: per-category push prefs + quiet hours, checked at
+	// delivery so changing a preference also silences queued pushes.
+	// Security kinds always pass (shouldNotify). Dropped, not deferred:
+	// no overnight burst when quiet hours end; in-app row remains.
+	if !s.shouldNotify(job.userID, job.kind, "push", time.Now()) {
+		return finish("sent")
 	}
 	type subscription struct {
 		id       int64

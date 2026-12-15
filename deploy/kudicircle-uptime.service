@@ -1,0 +1,29 @@
+[Unit]
+Description=KudiCircle uptime check + state-change email alert
+Documentation=file:/home/ubuntu/mercureal-chat/deploy/BACKUP.md
+After=network-online.target mercureal-chat.service caddy.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/mercureal-chat
+Environment=LOCAL_URL=http://localhost:8080/healthz
+Environment=PUBLIC_URL=https://kudicircle.duckdns.org/healthz
+Environment="SERVICES=mercureal-chat caddy"
+Environment=DISK_THRESHOLD_PCT=85
+Environment=ADMIN_EMAIL=sadiqahmadnasir7@gmail.com
+Environment=SMTP_ENV_FILE=/home/ubuntu/mercureal-chat/smtp.env
+Environment=STATE_FILE=/home/ubuntu/mercureal-chat/.uptime-state
+Environment=LOG_FILE=/home/ubuntu/mercureal-chat/logs/uptime.log
+ExecStart=/home/ubuntu/mercureal-chat/deploy/uptime-alert.sh
+# A failing check exits 1 so the failure is visible in
+# `systemctl status kudicircle-uptime.service`; the timer keeps firing.
+TimeoutStartSec=2min
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

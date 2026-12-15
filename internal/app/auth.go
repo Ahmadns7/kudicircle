@@ -828,6 +828,7 @@ SELECT ?,?,?,(SELECT CASE WHEN COUNT(*)=0 THEN 1 ELSE 0 END FROM users),?,dateti
 	if referralCode == "" {
 		referralCode = in.Ref
 	}
+	s.recordAccountSignals(id, r) // hashed IP/device, duplicate-account flags (adminops.go)
 	s.applyReferralCode(id, in.Name, referralCode)
 	_, _ = s.ensureReferralCode(id)
 	if token, err := s.issueAuthToken(id, "verify", verifyTTL); err == nil {
@@ -938,6 +939,9 @@ WHERE lower(trim(u.email))=? OR lower(u.username)=? LIMIT 1`, identifier, identi
 		return
 	}
 	s.recordLoginAttempt(identifier, ip, true)
+	// Login alert (item 9): decide against prior-login history before
+	// recording this login, deliver after the session starts below.
+	loginAlert := s.prepareLoginAlert(r, u.ID)
 	s.recordSecurityEventReq(r, u.ID, "login", "Signed in")
 	_, _ = s.db.Exec(`DELETE FROM login_attempts WHERE identifier=? AND success=0`, identifier)
 	u.IsAdmin, u.Online, u.EmailVerified = admin == 1, true, verified == 1
@@ -947,6 +951,7 @@ WHERE lower(trim(u.email))=? OR lower(u.username)=? LIMIT 1`, identifier, identi
 		fail(w, 500, "could not start session")
 		return
 	}
+	s.deliverLoginAlert(r, &u, loginAlert)
 	writeJSON(w, 200, u)
 }
 

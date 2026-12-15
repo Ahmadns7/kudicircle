@@ -280,7 +280,13 @@ func TestStaticAssetCachingAndGzip(t *testing.T) {
 			t.Fatal(err)
 		}
 		plain, _ := io.ReadAll(zr)
-		if string(plain) != index {
+		// "/" goes through share-meta injection (OG tags), so its body
+		// is index.html plus injected meta; other paths are exact.
+		if path == "/" {
+			if !strings.Contains(string(plain), "og:title") {
+				t.Errorf("%s body missing injected og:title", path)
+			}
+		} else if string(plain) != index {
 			t.Errorf("%s body is not index.html", path)
 		}
 	}

@@ -102,11 +102,77 @@ func buildAuthMessage(from, to, subject, link string) ([]byte, error) {
 	return []byte(msg), nil
 }
 
+// smtpConfigured reports whether SMTP env is fully set (used by the
+// digest settings UI so users know whether email can actually go out).
+func smtpConfigured() bool {
+	_, ok := smtpConfigFromEnv()
+	return ok
+}
+
+// buildPlainMessage builds a plain-text email with an arbitrary body
+// (digests, login alerts). Extra headers are allow-listed to
+// List-Unsubscribe* so callers cannot inject arbitrary headers; all
+// header values are CR/LF-stripped.
+func buildPlainMessage(from, to, subject, body string, extra map[string]string) ([]byte, error) {
+	toAddr, err := mail.ParseAddress(to)
+	if err != nil {
+		return nil, fmt.Errorf("invalid recipient: %w", err)
+	}
+	fromAddr, err := mail.ParseAddress(from)
+	if err != nil {
+		return nil, fmt.Errorf("invalid from: %w", err)
+	}
+	clean := func(s string) string {
+		return strings.NewReplacer("\r", "", "\n", "").Replace(s)
+	}
+	var b strings.Builder
+	b.WriteString("From: " + clean(fromAddr.String()) + "\r\n")
+	b.WriteString("To: " + clean(toAddr.String()) + "\r\n")
+	b.WriteString("Subject: " + clean(subject) + "\r\n")
+	b.WriteString("Date: " + time.Now().UTC().Format(time.RFC1123Z) + "\r\n")
+	for _, key := range []string{"List-Unsubscribe", "List-Unsubscribe-Post"} {
+		if v := strings.TrimSpace(extra[key]); v != "" {
+			b.WriteString(key + ": " + clean(v) + "\r\n")
+		}
+	}
+	b.WriteString("MIME-Version: 1.0\r\n")
+	b.WriteString("Content-Type: text/plain; charset=UTF-8\r\n")
+	b.WriteString("\r\n")
+	b.WriteString(strings.ReplaceAll(strings.ReplaceAll(body, "\r\n", "\n"), "\n", "\r\n"))
+	if !strings.HasSuffix(body, "\n") {
+		b.WriteString("\r\n")
+	}
+	return []byte(b.String()), nil
+}
+
+// sendPlainEmail sends one plain-text email synchronously via SMTP.
+// sent=false (err=nil) means SMTP is not configured: nothing was sent
+// and the caller decides whether to log/skip. Unlike sendAuthEmail it
+// never logs the body (digests/alerts contain personal activity).
+func sendPlainEmail(to, subject, body string, extra map[string]string) (sent bool, err error) {
+	cfg, ok := smtpConfigFromEnv()
+	if !ok {
+		return false, nil
+	}
+	msg, err := buildPlainMessage(cfg.from, to, subject, body, extra)
+	if err != nil {
+		return false, err
+	}
+	if err := sendSMTPMessage(cfg, to, msg); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func sendSMTP(cfg smtpConfig, to, subject, link string) error {
 	msg, err := buildAuthMessage(cfg.from, to, subject, link)
 	if err != nil {
 		return err
 	}
+	return sendSMTPMessage(cfg, to, msg)
+}
+
+func sendSMTPMessage(cfg smtpConfig, to string, msg []byte) error {
 	fromAddr, err := mail.ParseAddress(cfg.from)
 	if err != nil {
 		return err

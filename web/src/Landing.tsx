@@ -1,6 +1,9 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { Suspense, lazy, useEffect, useState, useSyncExternalStore } from 'react'
 import { clearInstallPrompt, getInstallPrompt, subscribeInstallPrompt } from './install'
 import { btnBase, card } from './ui'
+import { VerifiedBadgePage } from './Trust'
+
+const FeesPage = lazy(() => import('./AdminOps').then((m) => ({ default: m.FeesPage })))
 
 // Public landing page for logged-out visitors.
 // Data: GET /api/public/landing (built in parallel with this page). If it
@@ -300,6 +303,8 @@ function InstallBanner() {
 export default function Landing({ onSignup, onLogin }: { onSignup: () => void; onLogin: () => void }) {
   const [data, setData] = useState<LandingData | null>(null)
   const [loaded, setLoaded] = useState(false)
+  const [showFees, setShowFees] = useState(false)
+  const [showVerified, setShowVerified] = useState(false)
 
   useEffect(() => {
     const ctrl = new AbortController()
@@ -335,6 +340,8 @@ export default function Landing({ onSignup, onLogin }: { onSignup: () => void; o
             {[['Features', '#features'], ['How escrow works', '#escrow'], ['Freelancers', '#freelancers'], ['Services', '#services']].map(([label, href]) => (
               <a key={href} href={href} className="inline-flex min-h-11 items-center rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">{label}</a>
             ))}
+            <a href="#fees" onClick={() => setShowFees(true)} className="inline-flex min-h-11 items-center rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">Fees</a>
+            <a href="#verified" onClick={() => setShowVerified(true)} className="inline-flex min-h-11 items-center rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">Verified badge</a>
           </nav>
           <div className="ml-auto flex items-center gap-2">
             <button type="button" onClick={onLogin} className="inline-flex min-h-11 items-center rounded-full px-4 py-2 text-sm font-bold text-slate-800 hover:bg-slate-100 dark:text-white dark:hover:bg-slate-800">Log in</button>
@@ -568,6 +575,16 @@ export default function Landing({ onSignup, onLogin }: { onSignup: () => void; o
             </div>
           </div>
         </section>
+        {showFees && (
+          <section id="fees" className="mx-auto max-w-6xl px-5 pb-16" aria-label="Fees and limits">
+            <Suspense fallback={<p className={card}>Loading fees…</p>}><FeesPage /></Suspense>
+          </section>
+        )}
+        {showVerified && (
+          <section id="verified" className="mx-auto max-w-3xl px-5 pb-16" aria-label="Verified badge criteria">
+            <VerifiedBadgePage />
+          </section>
+        )}
       </main>
 
       <footer className="border-t border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/50">
@@ -587,6 +604,8 @@ export default function Landing({ onSignup, onLogin }: { onSignup: () => void; o
               {[['Features', '#features'], ['How escrow works', '#escrow'], ['Freelancers', '#freelancers'], ['Services', '#services']].map(([label, href]) => (
                 <li key={href}><a href={href} className="inline-flex min-h-11 items-center hover:text-amber-600 dark:hover:text-amber-400">{label}</a></li>
               ))}
+              <li><a href="#fees" onClick={() => setShowFees(true)} className="inline-flex min-h-11 items-center hover:text-amber-600 dark:hover:text-amber-400">Fees &amp; limits</a></li>
+              <li><a href="#verified" onClick={() => setShowVerified(true)} className="inline-flex min-h-11 items-center hover:text-amber-600 dark:hover:text-amber-400">Verified badge criteria</a></li>
             </ul>
           </nav>
           <div>

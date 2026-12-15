@@ -1113,7 +1113,7 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request, user *User) {
 		return
 	}
 	id, _ := res.LastInsertId()
-	s.notifyJobAlerts(user, id, in.Title, skills, budget)
+	s.notifyJobAlerts(user, id, in.Title, in.Description, skills, budget)
 	writeJSON(w, 201, map[string]int64{"id": id})
 }
 
@@ -1759,16 +1759,18 @@ func (s *Server) contractDeliver(w http.ResponseWriter, r *http.Request, user *U
 	type savedFile struct {
 		name, contentType string
 		size              int64
+		quotaID           int64
+		img               processedImage
 	}
 	var saved []savedFile
 	cleanup := func() {
 		for _, f := range saved {
 			_ = os.Remove(filepath.Join(s.dataDir, "private_uploads", f.name))
+			s.releaseUploadQuota(f.quotaID)
 		}
 	}
-	exts := map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif", "image/webp": ".webp"}
 	for _, header := range files {
-		if header.Size > 5<<20 {
+		if header.Size > maxUploadBytes {
 			cleanup()
 			fail(w, 400, "each delivery image must be 5MB or smaller")
 			return
@@ -1779,45 +1781,56 @@ func (s *Server) contractDeliver(w http.ResponseWriter, r *http.Request, user *U
 			fail(w, 400, "could not read delivery file")
 			return
 		}
-		head := make([]byte, 512)
-		n, _ := io.ReadFull(file, head)
-		ct := http.DetectContentType(head[:n])
-		ext, ok := exts[ct]
-		if !ok {
-			file.Close()
+		data, rerr := io.ReadAll(io.LimitReader(file, maxUploadBytes+1))
+		file.Close()
+		if rerr != nil || len(data) > maxUploadBytes {
 			cleanup()
-			fail(w, 400, "only jpg, png, gif, or webp delivery images are allowed")
+			fail(w, 400, "each delivery image must be 5MB or smaller")
+			return
+		}
+		// Daily quota counts delivery images too; reserve before
+		// processing, release on any failure (cleanup above).
+		quotaID, problem := s.reserveUploadQuota(user.ID, "delivery", int64(len(data)))
+		if problem != "" {
+			cleanup()
+			fail(w, 429, problem)
+			return
+		}
+		// Gentler than public uploads (2560px, q88) so delivered work
+		// keeps its quality while still being recompressed.
+		img, problem := processImage(data, 2560, 88)
+		if problem != "" {
+			s.releaseUploadQuota(quotaID)
+			cleanup()
+			fail(w, 400, problem)
 			return
 		}
 		raw := make([]byte, 16)
 		if _, err := rand.Read(raw); err != nil {
-			file.Close()
+			s.releaseUploadQuota(quotaID)
 			cleanup()
 			fail(w, 500, "upload failed")
 			return
 		}
-		name := fmt.Sprintf("%x%s", raw, ext)
+		name := fmt.Sprintf("%x%s", raw, img.ext)
 		out, err := os.OpenFile(filepath.Join(s.dataDir, "private_uploads", name),
 			os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err != nil {
-			file.Close()
+			s.releaseUploadQuota(quotaID)
 			cleanup()
 			fail(w, 500, "upload failed")
 			return
 		}
-		_, werr := out.Write(head[:n])
-		var copied int64
-		if werr == nil {
-			copied, werr = io.Copy(out, io.LimitReader(file, 5<<20))
-		}
-		out.Close()
-		file.Close()
-		if werr != nil {
+		_, werr := out.Write(img.data)
+		cerr := out.Close()
+		if werr != nil || cerr != nil {
+			_ = os.Remove(filepath.Join(s.dataDir, "private_uploads", name))
+			s.releaseUploadQuota(quotaID)
 			cleanup()
 			fail(w, 500, "upload failed")
 			return
 		}
-		saved = append(saved, savedFile{name, ct, int64(n) + copied})
+		saved = append(saved, savedFile{name, img.contentType, int64(len(img.data)), quotaID, img})
 	}
 
 	tx, err := s.db.Begin()
@@ -1864,6 +1877,9 @@ func (s *Server) contractDeliver(w http.ResponseWriter, r *http.Request, user *U
 		cleanup()
 		fail(w, 500, "could not deliver")
 		return
+	}
+	for _, f := range saved {
+		s.finishUploadQuota(f.quotaID, f.name, f.img)
 	}
 	writeJSON(w, 200, map[string]any{"ok": true, "status": "delivered", "deliveryId": deliveryID})
 }

@@ -1,0 +1,12 @@
+[Unit]
+Description=Run KudiCircle uptime check every 5 minutes
+Documentation=file:/home/ubuntu/mercureal-chat/deploy/BACKUP.md
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=30s
+Unit=kudicircle-uptime.service
+
+[Install]
+WantedBy=timers.target

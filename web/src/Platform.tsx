@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { EmptyState, api, btn, card, chip, input, toast } from './ui'
+import { EngageSettingsCard } from './Engage'
 
 // Batch E (features 81–100): notifications center, admin platform
 // tools, help/rules/transparency, theme + accessibility settings,
@@ -468,6 +469,8 @@ function NotificationsSection() {
           )}
         </div>
       </section>
+
+      <EngageSettingsCard />
 
       {digest && (
         <section className={card} aria-labelledby="kc-digest">

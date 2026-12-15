@@ -196,7 +196,8 @@ func TestAdminCannotBanAdminOrReviewOwnCashout(t *testing.T) {
 	if status, body := admin.do("POST", "/api/wallet/deposit", map[string]any{"amount": "5000"}, "dep-admin-1"); status != 201 {
 		t.Fatalf("admin deposit: %d %v", status, body)
 	}
-	status, body := admin.do("POST", "/api/wallet/cashout", map[string]any{"amount": "1000"}, "cash-admin-1")
+	makeCashoutEligible(t, s, admin.userID)
+	status, body := admin.do("POST", "/api/wallet/cashout", map[string]any{"amount": "1000", "password": "mango-tractor-42"}, "cash-admin-1")
 	if status != 201 {
 		t.Fatalf("admin cashout: %d %v", status, body)
 	}

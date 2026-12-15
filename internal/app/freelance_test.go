@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -111,8 +113,9 @@ func (c *testClient) deliver(contractID int64, withFile bool) int {
 	_ = mw.WriteField("note", "Done, see attached")
 	if withFile {
 		part, _ := mw.CreateFormFile("files", "work.png")
-		// minimal PNG magic bytes; content sniffing only needs the header
-		_, _ = part.Write([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0, 0, 0})
+		// A real 1x1 PNG: uploads are fully decoded/re-encoded now,
+		// so magic bytes alone are (correctly) rejected.
+		_ = png.Encode(part, image.NewRGBA(image.Rect(0, 0, 1, 1)))
 	}
 	_ = mw.Close()
 	req, _ := http.NewRequest("POST", fmt.Sprintf("%s/api/contracts/%d/deliver", c.server.URL, contractID), &buf)
@@ -228,7 +231,8 @@ func TestMoneyScenario(t *testing.T) {
 	}
 
 	// 5. Cash out ₦2,000, admin approves -> freelancer ₦1,750, platform ₦1,450, paid out ₦1,900
-	status, body = freelancer.do("POST", "/api/wallet/cashout", map[string]any{"amount": "2000"}, "cash-1")
+	makeCashoutEligible(t, s, freelancer.userID)
+	status, body = freelancer.do("POST", "/api/wallet/cashout", map[string]any{"amount": "2000", "password": "mango-tractor-42"}, "cash-1")
 	if status != 201 {
 		t.Fatalf("cashout: %d %v", status, body)
 	}
@@ -568,9 +572,10 @@ func TestCashoutCancelRejectAndFeeSnapshot(t *testing.T) {
 	admin := signup(t, ts, "admin@test.chat", "Admin")
 	user := signup(t, ts, "user@test.chat", "User")
 	user.do("POST", "/api/wallet/deposit", map[string]any{"amount": "10000"}, "dep-1") // 9,900
+	makeCashoutEligible(t, s, user.userID)
 
 	// Cancel returns the full reserved amount, no fee.
-	_, body := user.do("POST", "/api/wallet/cashout", map[string]any{"amount": "2000"}, "cash-1")
+	_, body := user.do("POST", "/api/wallet/cashout", map[string]any{"amount": "2000", "password": "mango-tractor-42"}, "cash-1")
 	id := int64(body["id"].(float64))
 	if status, _ := user.do("POST", fmt.Sprintf("/api/wallet/cashout/%d/cancel", id), map[string]any{}, "cash-cancel-1"); status != 200 {
 		t.Fatalf("cancel cashout: %d", status)
@@ -579,7 +584,7 @@ func TestCashoutCancelRejectAndFeeSnapshot(t *testing.T) {
 		t.Fatalf("after cancel = %d, want 990000", got)
 	}
 	// Reject with reason returns full amount.
-	_, body = user.do("POST", "/api/wallet/cashout", map[string]any{"amount": "2000"}, "cash-2")
+	_, body = user.do("POST", "/api/wallet/cashout", map[string]any{"amount": "2000", "password": "mango-tractor-42"}, "cash-2")
 	id = int64(body["id"].(float64))
 	if status, _ := admin.do("POST", fmt.Sprintf("/api/admin/cashouts/%d/review", id),
 		map[string]any{"approve": false}, "cash-rej-0"); status != 400 {

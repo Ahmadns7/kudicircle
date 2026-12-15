@@ -292,25 +292,29 @@ is the only supported way to make demo money disappear.
 
 ## Backups & monitoring
 
-Tooling lives in `deploy/`:
+Tooling lives in `deploy/`; full runbook in [`deploy/BACKUP.md`](deploy/BACKUP.md):
 
 | File | Purpose |
 | --- | --- |
-| `deploy/backup.sh` | Daily backup: WAL-safe SQLite online backup (sqlite3 CLI `.backup`, else python3's sqlite3 backup API) with `PRAGMA integrity_check` on the copy, plus `uploads/` and `private_uploads/` as `tar.gz`. Safe to run while the server is up. |
+| `deploy/backup.sh` | Daily backup: WAL-safe SQLite online backup (sqlite3 CLI `.backup`, else python3's sqlite3 backup API), `PRAGMA integrity_check` on the copy, gzipped with a SHA-256 sidecar, plus `uploads/` and `private_uploads/` as `tar.gz`. Keeps the newest 14 sets. Safe to run while the server is up. |
 | `deploy/kudicircle-backup.service` / `.timer` | systemd oneshot + daily timer (`Persistent=true`, randomized delay) running the backup as `ubuntu`. |
 | `deploy/healthcheck.sh` | Probes `/healthz` (process up) and `/readyz` (process + database) with a timeout; exit 0/1, optional failure webhook. |
-| `deploy/restore.sh` | Restores a chosen backup DB with confirmation, integrity check, running-server refusal, and a kept pre-restore copy. |
+| `deploy/restore.sh` | Restores a chosen backup DB (`.db.gz` or legacy `.db`) with checksum + integrity checks, confirmation, running-server refusal, and a kept pre-restore copy. |
+| `deploy/uptime-alert.sh` + `kudicircle-uptime.service` / `.timer` | Every 5 minutes: local + public `/healthz`, disk, and service checks; emails the admin via `~/mercureal-chat/smtp.env` only on state change (one DOWN, one RECOVERED). Log: `~/mercureal-chat/logs/uptime.log`. |
 
-Backup files are timestamped (UTC): `circle-YYYYMMDDTHHMMSSZ.db`,
-`uploads-YYYYMMDDTHHMMSSZ.tar.gz`,
+Backup files are timestamped (UTC): `circle-YYYYMMDDTHHMMSSZ.db.gz`
+(+ `.sha256` sidecar), `uploads-YYYYMMDDTHHMMSSZ.tar.gz`,
 `private_uploads-YYYYMMDDTHHMMSSZ.tar.gz`, created mode `0600` —
 `private_uploads` contains private contract delivery files, so treat
-every backup as sensitive. Rotation deletes only files matching those
-names once they are older than the retention period.
+every backup as sensitive. Rotation keeps the newest 14 backup sets
+and deletes only files matching those names. Admins can download the
+latest DB backup from `GET /api/admin/backup/latest` (signed-in admin
+only; audit-logged).
 
 `backup.sh` environment: `DATA_DIR` (default `~/mercureal-chat/data`),
-`BACKUP_DIR` (default `~/mercureal-chat/backups`), `RETENTION_DAYS`
-(default `7`; `0` disables rotation). If neither the sqlite3 CLI nor
+`BACKUP_DIR` (default `~/mercureal-chat/backups`), `RETENTION_COUNT`
+(default `14`; `0` keeps everything), `RETENTION_DAYS` (optional extra
+age limit, unset by default). If neither the sqlite3 CLI nor
 python3 exists it refuses to copy a live WAL database; install sqlite3
 (`sudo apt install sqlite3`), or stop the server and re-run with
 `STOPPED_COPY=1` for an unverified plain copy (saved as
@@ -324,11 +328,12 @@ if your checkout lives elsewhere.
 
 ```bash
 cd ~/mercureal-chat
-chmod +x deploy/backup.sh deploy/healthcheck.sh deploy/restore.sh
-sudo cp deploy/kudicircle-backup.service deploy/kudicircle-backup.timer /etc/systemd/system/
+chmod +x deploy/backup.sh deploy/healthcheck.sh deploy/restore.sh deploy/uptime-alert.sh
+sudo cp deploy/kudicircle-backup.service deploy/kudicircle-backup.timer \
+        deploy/kudicircle-uptime.service deploy/kudicircle-uptime.timer /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now kudicircle-backup.timer
-systemctl list-timers kudicircle-backup.timer   # next scheduled run
+sudo systemctl enable --now kudicircle-backup.timer kudicircle-uptime.timer
+systemctl list-timers 'kudicircle-*' --no-pager  # next scheduled runs
 sudo systemctl start kudicircle-backup.service  # test run right now
 journalctl -u kudicircle-backup.service -n 50 --no-pager
 ls -lh ~/mercureal-chat/backups/
@@ -344,7 +349,7 @@ to run while a `circle-server` process is alive):
 sudo systemctl stop mercureal-chat
 FORCE=1 SERVICE_NAME=mercureal-chat \
   ~/mercureal-chat/deploy/restore.sh \
-  ~/mercureal-chat/backups/circle-YYYYMMDDTHHMMSSZ.db
+  ~/mercureal-chat/backups/circle-YYYYMMDDTHHMMSSZ.db.gz
 # Optional: matching uploads from the same timestamp
 tar -xzf ~/mercureal-chat/backups/uploads-YYYYMMDDTHHMMSSZ.tar.gz \
     -C ~/mercureal-chat/data
@@ -389,6 +394,21 @@ Note the default `BASE_URL` probes the server directly on localhost,
 which is what you want for "is the app itself up". Point `BASE_URL` at
 the public HTTPS URL instead if you also want to catch proxy/tunnel/DNS
 failures.
+
+### Uptime alerting (email on state change)
+
+`deploy/uptime-alert.sh` runs every 5 minutes via
+`kudicircle-uptime.timer`: local `http://localhost:8080/healthz`,
+public `https://kudicircle.duckdns.org/healthz`, disk usage (<85%),
+and the `mercureal-chat` + `caddy` units. It emails the admin using
+`~/mercureal-chat/smtp.env` only when the set of failing checks
+changes (one DOWN, one RECOVERED — no spam), logs every run to
+`~/mercureal-chat/logs/uptime.log`, and keeps state in
+`~/mercureal-chat/.uptime-state`. Test with
+`deploy/uptime-alert.sh --dry-run` (no email) or `--test-alert`
+(one labelled TEST email). It runs on the VM, so it cannot report a
+total VM loss — add an external monitor for that. See
+`deploy/BACKUP.md`.
 
 ### Copy backups off the VM
 

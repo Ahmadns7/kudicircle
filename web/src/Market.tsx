@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Me } from './Freelance'
 import { api, btn, card, chip, input, toast } from './ui'
 
@@ -227,11 +227,26 @@ type Contest = {
 export function ContestsTab({ me }: { me: Me }) {
   const [contests, setContests] = useState<Contest[]>([])
   const [open, setOpen] = useState<Contest | null>(null)
+  const [openingId, setOpeningId] = useState<number | null>(null)
+  const contestDetailRef = useRef<HTMLDivElement | null>(null)
+  const openContestId = open?.id ?? null
+
+  // Entries render below the whole contest list, so on a phone tapping
+  // "View entries" would otherwise look unresponsive (same bug class as
+  // the jobs Apply/View proposals fix). Bring the panel into view.
+  useEffect(() => {
+    if (openContestId !== null) {
+      contestDetailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }, [openContestId])
   const [form, setForm] = useState({ title: '', brief: '', skills: '', prize: '', deadline: '', blind: false })
   const [entry, setEntry] = useState({ message: '', linkUrl: '' })
   const load = useCallback(async () => { setContests(await api<Contest[]>('/api/contests')) }, [])
   useEffect(() => { load().catch(() => {}) }, [load])
-  const openContest = async (id: number) => { try { setOpen(await api<Contest>(`/api/contests/${id}`)) } catch (e) { err(e) } }
+  const openContest = async (id: number) => {
+    setOpeningId(id)
+    try { setOpen(await api<Contest>(`/api/contests/${id}`)) } catch (e) { err(e) } finally { setOpeningId(null) }
+  }
   return (
     <div>
       <div className={`${card} mb-5`}>
@@ -262,7 +277,7 @@ export function ContestsTab({ me }: { me: Me }) {
             <h3 className="mt-1 font-bold text-slate-900 dark:text-white">{c.title}</h3>
             <p className="mt-1 text-sm">{c.brief}</p>
             <p className="mt-2 text-xs text-slate-500">{c.skills.join(', ')}{c.deadline ? ` · deadline ${c.deadline}` : ''} · {c.entryCount} entries{c.blind ? ' · blind' : ''} · by {c.client}</p>
-            <button className={`${chip} mt-3`} onClick={() => openContest(c.id)}>View entries</button>
+            <button className={`${chip} mt-3`} disabled={openingId === c.id} onClick={() => openContest(c.id)}>{openingId === c.id ? 'Opening…' : 'View entries'}</button>
             {c.clientId === me.id && c.status === 'open' && (
               <button className={`${chip} ml-2 mt-3`} onClick={async () => {
                 if (!confirm('Cancel contest and refund the prize?')) return
@@ -273,7 +288,7 @@ export function ContestsTab({ me }: { me: Me }) {
         ))}
       </div>
       {open && (
-        <div className={`${card} mt-5`}>
+        <div ref={contestDetailRef} className={`${card} mt-5 scroll-mt-24`}>
           <div className="flex items-start justify-between"><h3 className="font-extrabold text-slate-900 dark:text-white">{open.title}</h3>
             <button className={chip} onClick={() => setOpen(null)}>Close</button></div>
           <div className="mt-3 space-y-3">
