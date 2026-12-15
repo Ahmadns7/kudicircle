@@ -3,7 +3,7 @@ module circle.local/social
 go 1.26.12
 
 require (
-	github.com/mattn/go-sqlite3 v1.14.52
+	github.com/mattn/go-sqlite3 v1.14.54
 	golang.org/x/crypto v0.58.0
 )
 
