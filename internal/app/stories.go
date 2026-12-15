@@ -186,6 +186,10 @@ func (s *Server) replyStory(w http.ResponseWriter, r *http.Request, user *User) 
 		fail(w, 404, "story not found")
 		return
 	}
+	if ok, why := s.canMessage(user.ID, author); !ok {
+		fail(w, 403, why)
+		return
+	}
 	if _, err := s.db.Exec(`INSERT INTO messages(from_id,to_id,body) VALUES(?,?,?)`,
 		user.ID, author, "↩ Replied to your story: "+in.Body); err != nil {
 		fail(w, 500, "could not send reply")

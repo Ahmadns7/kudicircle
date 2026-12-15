@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { EmptyState, ViewSkeleton, api, btn, btnDanger, btnGhost, card, chip, input, toast } from './ui'
 import { MaintenanceCard } from './Platform'
 import { EscrowAdmin } from './EscrowAdmin'
@@ -487,6 +488,124 @@ type AuditEntry = {
   action: string; targetType: string; targetId: number; detail: string; createdAt: string
 }
 
+type AuditDetail = AuditEntry & {
+  ip?: string; device?: string; userAgent?: string; targetName?: string
+  summary: string; fields: { label: string; value: string }[]
+  relatedIds?: Record<string, number>
+}
+
+function auditTimes(createdAt: string): { wat: string; utc: string } {
+  const iso = createdAt.includes('T') ? createdAt : createdAt.replace(' ', 'T') + 'Z'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return { wat: createdAt, utc: createdAt }
+  const fmt = (tz: string) => d.toLocaleString('en-GB', {
+    timeZone: tz, day: 'numeric', month: 'short', year: 'numeric',
+    hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true,
+  })
+  return { wat: `${fmt('Africa/Lagos')} WAT`, utc: `${fmt('UTC')} UTC` }
+}
+
+function AuditDetailSheet({ entry, onClose }: { entry: AuditEntry; onClose: () => void }) {
+  const [detail, setDetail] = useState<AuditDetail | null>(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    document.addEventListener('keydown', onKey)
+    document.body.style.overflow = 'hidden'
+    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = '' }
+  }, [onClose])
+  useEffect(() => {
+    let live = true
+    api<AuditDetail>(`/api/admin/audit-log/${entry.id}`)
+      .then((d) => { if (live) setDetail(d) })
+      .catch(() => { if (live) setFailed(true) })
+    return () => { live = false }
+  }, [entry.id])
+
+  const d = detail ?? entry
+  const times = auditTimes(d.createdAt)
+  const summary = detail?.summary ?? pretty(d.action)
+  const actor = `${d.adminName || `admin #${d.adminId}`}${d.adminUsername ? ` (@${d.adminUsername})` : ''} · #${d.adminId}`
+  const target = d.targetType
+    ? `${pretty(d.targetType)} #${d.targetId}${detail?.targetName ? ` · ${detail.targetName}` : ''}`
+    : '—'
+  const shareText = [
+    `KudiCircle audit #${d.id}: ${summary}`,
+    `Action: ${d.action}`,
+    `Actor: ${actor}`,
+    `Target: ${target}`,
+    ...(detail?.fields ?? []).map((f) => `${f.label}: ${f.value || '—'}`),
+    `When: ${times.wat} (${times.utc})`,
+    detail?.ip ? `IP: ${detail.ip}` : '',
+    detail?.device ? `Device: ${detail.device}` : '',
+  ].filter(Boolean).join('\n')
+  const copyShare = async () => {
+    try {
+      if (typeof navigator.share === 'function') {
+        await navigator.share({ title: `KudiCircle audit #${d.id}`, text: shareText })
+        return
+      }
+      throw new Error('no native share')
+    } catch (e) {
+      if (e instanceof Error && e.name === 'AbortError') return
+      try {
+        await navigator.clipboard.writeText(shareText)
+        toast('Audit summary copied', 'success')
+      } catch { toast(shareText, 'info') }
+    }
+  }
+  const row = 'flex items-baseline justify-between gap-4 py-2 text-sm'
+  const label = 'shrink-0 text-slate-500'
+  const value = 'min-w-0 break-words text-right font-semibold text-slate-900 dark:text-white'
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center sm:p-4"
+      role="dialog" aria-modal="true" aria-label={`Audit entry ${d.id}: ${summary}`} onClick={onClose}>
+      <div className="sheet-in max-h-[92dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-3xl bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl dark:bg-slate-900 sm:rounded-3xl"
+        onClick={(e) => e.stopPropagation()}>
+        <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-slate-200 dark:bg-slate-700 sm:hidden" aria-hidden="true" />
+        <div className="flex items-start gap-3">
+          <div className="min-w-0 flex-1">
+            <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">{summary}</h3>
+            <p className="break-all text-xs text-slate-500">Audit #{d.id} · <code className="font-mono">{d.action}</code></p>
+          </div>
+          <button type="button" className={chip} onClick={onClose}>Close</button>
+        </div>
+
+        <dl className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
+          <div className={row}><dt className={label}>Actor</dt><dd className={value}>{actor}</dd></div>
+          <div className={row}><dt className={label}>Target</dt><dd className={value}>{target}</dd></div>
+          {(detail?.fields ?? []).map((f, i) => (
+            <div key={i} className={row}><dt className={label}>{f.label}</dt><dd className={value}>{f.value || '—'}</dd></div>
+          ))}
+          {!detail && !failed && <div className={row}><dt className={label}>Detail</dt><dd className={value}>Loading…</dd></div>}
+          {failed && d.detail && <div className={row}><dt className={label}>Detail</dt><dd className={value}>{d.detail}</dd></div>}
+          <div className={row}><dt className={label}>When (WAT)</dt><dd className={value}>{times.wat}</dd></div>
+          <div className={row}><dt className={label}>When (UTC)</dt><dd className={value}>{times.utc}</dd></div>
+          <div className={row}><dt className={label}>IP address</dt>
+            <dd className={value}>{detail?.ip || 'Not recorded for this entry'}</dd></div>
+          <div className={row}><dt className={label}>Device</dt>
+            <dd className={value}>{detail?.device || 'Not recorded for this entry'}</dd></div>
+          {detail?.relatedIds && (
+            <div className={row}><dt className={label}>Related IDs</dt>
+              <dd className={value}>{Object.entries(detail.relatedIds).map(([k, v]) => `${pretty(k)} #${v}`).join(' · ')}</dd></div>
+          )}
+        </dl>
+        {detail?.userAgent && (
+          <p className="mt-2 break-all text-xs text-slate-500">{detail.userAgent}</p>
+        )}
+
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button type="button" className={btn} onClick={() => void copyShare()}>Share / copy summary</button>
+          <a className={chip} target="_blank" rel="noreferrer"
+            href={`https://wa.me/?text=${encodeURIComponent(shareText)}`}>WhatsApp</a>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
 function AuditTab() {
   const [entries, setEntries] = useState<AuditEntry[]>([])
   const [total, setTotal] = useState<number | null>(null)
@@ -496,6 +615,7 @@ function AuditTab() {
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [busy, setBusy] = useState(false)
+  const [selected, setSelected] = useState<AuditEntry | null>(null)
   const PAGE = 50
 
   const load = useCallback(async (offset: number) => {
@@ -528,7 +648,7 @@ function AuditTab() {
       <h2 className="font-extrabold text-slate-900 dark:text-white">
         Audit log{total !== null ? ` (${num(total)} matching)` : ''}
       </h2>
-      <p className="mt-1 text-sm text-slate-500">Every recorded admin action, newest first. Times are UTC.</p>
+      <p className="mt-1 text-sm text-slate-500">Every recorded admin action, newest first. Tap an entry for its detail card (WAT + UTC).</p>
       <form className="mt-3 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); setBusy(true); load(0).catch(err).finally(() => setBusy(false)) }}>
         <input aria-label="Search audit log" value={q} onChange={(e) => setQ(e.target.value)}
           placeholder="Search action, detail or admin…" className={`${field} min-w-0 flex-1`} />
@@ -551,17 +671,23 @@ function AuditTab() {
       {entries.length === 0 ? <div className="mt-4"><EmptyState title="No audit entries match these filters." /></div> : (
         <ul className="mt-4 space-y-2">
           {entries.map((a) => (
-            <li key={a.id} className="rounded-2xl bg-slate-50 px-4 py-3 text-sm dark:bg-slate-800/60">
-              <b className="text-slate-900 dark:text-white">{pretty(a.action)}</b>{' '}
-              <span className="text-slate-500">
-                by {a.adminName || `admin #${a.adminId}`}{a.adminUsername ? ` (@${a.adminUsername})` : ''}
-                {a.targetType ? ` · ${pretty(a.targetType)} #${a.targetId}` : ''} · {a.createdAt} UTC
-              </span>
-              {a.detail && <span className="block break-words text-slate-500">{a.detail}</span>}
+            <li key={a.id}>
+              <button type="button" onClick={() => setSelected(a)}
+                aria-label={`View audit detail: ${pretty(a.action)} by ${a.adminName || `admin #${a.adminId}`}`}
+                className="min-h-14 w-full touch-manipulation rounded-2xl bg-slate-50 px-4 py-3 text-left text-sm active:bg-slate-100 dark:bg-slate-800/60 dark:active:bg-slate-800">
+                <b className="text-slate-900 dark:text-white">{pretty(a.action)}</b>{' '}
+                <span className="text-slate-500">
+                  by {a.adminName || `admin #${a.adminId}`}{a.adminUsername ? ` (@${a.adminUsername})` : ''}
+                  {a.targetType ? ` · ${pretty(a.targetType)} #${a.targetId}` : ''} · {a.createdAt} UTC
+                </span>
+                {a.detail && <span className="block break-words text-slate-500">{a.detail}</span>}
+                <span className="mt-1 block text-xs font-bold text-amber-700 dark:text-amber-400">Tap for detail ›</span>
+              </button>
             </li>
           ))}
         </ul>
       )}
+      {selected && <AuditDetailSheet entry={selected} onClose={() => setSelected(null)} />}
       {total !== null && entries.length < total && (
         <button className={`${btnGhost} mt-4`} disabled={busy}
           onClick={() => { setBusy(true); load(entries.length).catch(err).finally(() => setBusy(false)) }}>

@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ErrorBoundary, InfiniteSentinel, Skeleton, ViewSkeleton, api, btn, card, chip, input, responsiveImg, smallBtn, toast, useInfiniteList } from './ui'
+import { createPortal } from 'react-dom'
+import { ErrorBoundary, InfiniteSentinel, Skeleton, UserPicker, ViewSkeleton, api, btn, card, chip, input, responsiveImg, smallBtn, toast, useInfiniteList, type PickerUser } from './ui'
 import { GuidedEmptyState, type FreelanceTarget } from './Onboarding'
 import { ShareButtons } from './Share'
 import { ReportBlockMenu, StepUpPrompt, stepUpReady } from './Trust'
@@ -189,6 +190,156 @@ function formatTxDate(value: string): string {
 
 const ACTIVE_ESCROW_STATUSES = ['pending_acceptance', 'in_progress', 'delivered', 'disputed']
 
+// --- Transaction detail card (tap a history row) ---
+// Mobile bottom-sheet (centred dialog on sm+), portalled to body so
+// animated ancestors cannot trap it. Shows amount/type/fee/balance
+// after/date/KC-TXN ref/status, contract parties for escrow rows, and
+// a QR to the public verify page. Share via ShareButtons (WhatsApp /
+// copy link / native share); Print opens a clean receipt document.
+
+type TxDetail = {
+  reference: string; kind: string; grossKobo: number; feeKobo: number
+  memo: string; createdAt: string; status: string; testMode: boolean
+  myAmountKobo?: number; myBalanceAfterKobo?: number
+  contractId: number; contractTitle?: string; contractStatus?: string
+  clientName?: string; freelancerName?: string; verifyUrl?: string
+}
+
+function printTxReceipt(tx: WalletTx, detail: TxDetail | null) {
+  const esc = (v: string) => v.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string))
+  const amount = detail?.myAmountKobo ?? tx.amountKobo
+  const balance = detail?.myBalanceAfterKobo ?? tx.balanceAfterKobo
+  const verifyUrl = detail?.verifyUrl ?? (tx.reference ? `${window.location.origin}/verify/transaction/${tx.reference}` : '')
+  const rows: [string, string][] = [
+    ['Type', prettyStatus(tx.kind)],
+    ['Amount', `${amount >= 0 ? '+' : '−'}${naira(Math.abs(amount))}`],
+    ['Fee', naira(detail?.feeKobo ?? tx.feeKobo)],
+    ['Balance after', naira(balance)],
+    ['Status', detail?.status ?? 'completed'],
+    ['Date', formatTxDate(tx.createdAt)],
+  ]
+  if (tx.reference) rows.push(['Reference', tx.reference])
+  if (detail?.contractTitle) rows.push(['Contract', `#${detail.contractId} · ${detail.contractTitle}`])
+  if (detail?.clientName) rows.push(['Client', detail.clientName])
+  if (detail?.freelancerName) rows.push(['Freelancer', detail.freelancerName])
+  if (tx.memo) rows.push(['Memo', tx.memo])
+  const qrImg = tx.reference
+    ? `<img src="${window.location.origin}/api/me/transactions/${encodeURIComponent(tx.reference)}/qr.svg" alt="QR code to verify this transaction" width="112" height="112">`
+    : ''
+  const doc = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<title>KudiCircle transaction ${esc(tx.reference ?? '')}</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;padding:24px;color:#14181f}
+main{max-width:26rem;margin:0 auto;border:1px solid #e2e5ea;border-radius:16px;padding:20px}
+h1{font-size:1.15rem;margin:0 0 4px}.sub{color:#5a6270;font-size:.85rem;margin:0 0 14px}
+dl{display:grid;grid-template-columns:auto 1fr;gap:.5rem 1rem;margin:0}
+dt{color:#5a6270}dd{margin:0;font-weight:600;word-break:break-word;text-align:right}
+.qr{text-align:center;margin-top:16px}.qr p{color:#5a6270;font-size:.8rem;word-break:break-all}
+@media print{body{padding:0}@page{margin:14mm}main{border:none}}
+</style></head><body><main>
+<h1>KudiCircle transaction receipt</h1>
+<p class="sub">Test mode — simulated funds, not real money.</p>
+<dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+${qrImg ? `<div class="qr">${qrImg}<p>Scan to verify<br>${esc(verifyUrl)}</p></div>` : ''}
+</main>
+<script>(function(){var done=false;function go(){if(done)return;done=true;window.print()}
+var img=document.querySelector('img');if(img&&!img.complete){img.onload=go;img.onerror=go;setTimeout(go,1500)}else{setTimeout(go,100)}})()</` + `script>
+</body></html>`
+  const win = window.open('', '_blank')
+  if (!win) { toast('Allow pop-ups to print the receipt', 'error'); return }
+  win.document.write(doc)
+  win.document.close()
+}
+
+function TxDetailSheet({ tx, onClose }: { tx: WalletTx; onClose: () => void }) {
+  const [detail, setDetail] = useState<TxDetail | null>(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    document.addEventListener('keydown', onKey)
+    document.body.style.overflow = 'hidden'
+    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = '' }
+  }, [onClose])
+  useEffect(() => {
+    if (!tx.reference) return
+    let live = true
+    api<TxDetail>(`/api/me/transactions/${encodeURIComponent(tx.reference)}`)
+      .then((d) => { if (live) setDetail(d) })
+      .catch(() => { if (live) setFailed(true) })
+    return () => { live = false }
+  }, [tx.reference])
+
+  const meta = txMeta(tx.kind, tx.amountKobo)
+  const amount = detail?.myAmountKobo ?? tx.amountKobo
+  const balance = detail?.myBalanceAfterKobo ?? tx.balanceAfterKobo
+  const verifyUrl = detail?.verifyUrl ?? (tx.reference ? `${window.location.origin}/verify/transaction/${tx.reference}` : '')
+  const row = 'flex items-baseline justify-between gap-4 py-2 text-sm'
+  const label = 'shrink-0 text-slate-500'
+  const value = 'min-w-0 break-words text-right font-semibold text-slate-900 dark:text-white'
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center sm:p-4"
+      role="dialog" aria-modal="true" aria-label={`Transaction ${tx.reference ?? prettyStatus(tx.kind)}`} onClick={onClose}>
+      <div className="sheet-in max-h-[92dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-3xl bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl dark:bg-slate-900 sm:rounded-3xl"
+        onClick={(e) => e.stopPropagation()}>
+        <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-slate-200 dark:bg-slate-700 sm:hidden" aria-hidden="true" />
+        <div className="flex items-start gap-3">
+          <span aria-hidden="true" className={`grid h-12 w-12 shrink-0 place-items-center rounded-full ${meta.tint}`}>
+            <WalletIcon name={meta.icon} className="h-6 w-6" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h3 className="truncate text-lg font-extrabold capitalize text-slate-900 dark:text-white">{prettyStatus(tx.kind)}</h3>
+            <p className="text-sm text-slate-500">{meta.label} · {detail?.status ?? 'completed'} · test mode</p>
+          </div>
+          <button type="button" className={chip} onClick={onClose}>Close</button>
+        </div>
+
+        <p className={`mt-4 text-center text-3xl font-extrabold tabular-nums ${amount >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500 dark:text-rose-400'}`}>
+          {amount >= 0 ? '+' : '−'}{naira(Math.abs(amount))}
+        </p>
+
+        <dl className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
+          <div className={row}><dt className={label}>Fee</dt><dd className={value}>{naira(detail?.feeKobo ?? tx.feeKobo)}</dd></div>
+          <div className={row}><dt className={label}>Balance after</dt><dd className={value}>{naira(balance)}</dd></div>
+          <div className={row}><dt className={label}>Date</dt><dd className={value}><time title={`${tx.createdAt} UTC`}>{formatTxDate(tx.createdAt)}</time></dd></div>
+          <div className={row}><dt className={label}>Status</dt><dd className={`${value} capitalize`}>{detail?.status ?? 'completed'}</dd></div>
+          {tx.reference && (
+            <div className={row}><dt className={label}>Reference</dt>
+              <dd className={`${value} break-all font-mono text-xs`}>{tx.reference}</dd></div>
+          )}
+          {(detail?.contractTitle || tx.contractId > 0) && (
+            <div className={row}><dt className={label}>Contract</dt>
+              <dd className={value}>#{detail?.contractId ?? tx.contractId}{detail?.contractTitle ? ` · ${detail.contractTitle}` : ''}
+                {detail?.contractStatus ? ` (${prettyStatus(detail.contractStatus)})` : ''}</dd></div>
+          )}
+          {detail?.clientName && <div className={row}><dt className={label}>Client</dt><dd className={value}>{detail.clientName}</dd></div>}
+          {detail?.freelancerName && <div className={row}><dt className={label}>Freelancer</dt><dd className={value}>{detail.freelancerName}</dd></div>}
+          {tx.memo && <div className={row}><dt className={label}>Memo</dt><dd className={value}>{tx.memo}</dd></div>}
+        </dl>
+        {failed && <p className="mt-2 text-xs text-slate-500">Full detail could not load — showing your history row.</p>}
+
+        {tx.reference && (
+          <div className="mt-4 flex flex-col items-center gap-2">
+            <img src={`/api/me/transactions/${encodeURIComponent(tx.reference)}/qr.svg`}
+              alt={`QR code to verify transaction ${tx.reference}`}
+              width={112} height={112} loading="lazy" className="rounded-2xl border border-slate-200 bg-white p-1 dark:border-slate-700" />
+            <p className="max-w-full break-all text-center text-xs text-slate-500">Scan to verify · {verifyUrl}</p>
+          </div>
+        )}
+
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          {tx.reference && (
+            <ShareButtons path={verifyUrl} label="Share receipt"
+              text={`🧾 KudiCircle transaction ${tx.reference} — ${amount >= 0 ? '+' : '−'}${naira(Math.abs(amount))} (${prettyStatus(tx.kind)}, test mode). Verify:`} />
+          )}
+          <button type="button" className={chip} onClick={() => printTxReceipt(tx, detail)}>Print receipt</button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
 export function WalletView({ me }: { me: Me }) {
   const { t } = useI18n()
   const [wallet, setWallet] = useState<Wallet | null>(null)
@@ -206,6 +357,7 @@ export function WalletView({ me }: { me: Me }) {
   // While searching, results come from the 100 most recent ledger
   // entries so a reference from an older page still finds its row.
   const [txQuery, setTxQuery] = useState('')
+  const [selectedTx, setSelectedTx] = useState<WalletTx | null>(null)
   const [searchTxs, setSearchTxs] = useState<WalletTx[] | null>(null)
   const [searchingTxs, setSearchingTxs] = useState(false)
   useEffect(() => {
@@ -268,12 +420,6 @@ export function WalletView({ me }: { me: Me }) {
   const txMatches = (tx: WalletTx) => !txNeedle ||
     [tx.reference, tx.kind, tx.memo].some((v) => v?.toLowerCase().includes(txNeedle))
   const displayedTxs = (searchTxs ?? wallet.history).filter(txMatches)
-  const copyReference = async (reference: string) => {
-    try {
-      await navigator.clipboard.writeText(reference)
-      toast('Reference copied', 'success')
-    } catch { toast(reference, 'info') }
-  }
   return (
     <div className="list-stagger min-w-0 space-y-4">
       <header className="list-in">
@@ -660,7 +806,10 @@ export function WalletView({ me }: { me: Me }) {
             {displayedTxs.map((tx) => {
               const meta = txMeta(tx.kind, tx.amountKobo)
               return (
-                <li key={tx.id} className="list-in flex items-start gap-3 py-3">
+                <li key={tx.id} className="list-in">
+                <button type="button" onClick={() => setSelectedTx(tx)}
+                  aria-label={`View transaction details: ${prettyStatus(tx.kind)} ${tx.reference ?? ''}`}
+                  className="flex min-h-14 w-full touch-manipulation items-start gap-3 rounded-2xl py-3 text-left active:bg-slate-50 dark:active:bg-slate-800/60">
                   <span aria-hidden="true" className={`grid h-11 w-11 shrink-0 place-items-center rounded-full ${meta.tint}`}>
                     <WalletIcon name={meta.icon} />
                   </span>
@@ -683,17 +832,13 @@ export function WalletView({ me }: { me: Me }) {
                         <code className="min-w-0 break-all rounded-lg bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                           {tx.reference}
                         </code>
-                        <button type="button" className={smallBtn + ' min-h-7 px-2 text-[11px]'}
-                          aria-label={`Copy reference ${tx.reference}`}
-                          onClick={() => void copyReference(tx.reference!)}>
-                          Copy
-                        </button>
                       </p>
                     )}
                   </div>
                   <p className={`shrink-0 pt-0.5 text-right font-extrabold tabular-nums ${tx.amountKobo >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500 dark:text-rose-400'}`}>
                     {tx.amountKobo >= 0 ? '+' : '−'}{naira(Math.abs(tx.amountKobo))}
                   </p>
+                </button>
                 </li>
               )
             })}
@@ -712,6 +857,7 @@ export function WalletView({ me }: { me: Me }) {
         <ErrorBoundary><Suspense fallback={<Skeleton className="h-40 rounded-3xl" />}><PushSettingsCard /></Suspense></ErrorBoundary>
       </div>
       {me.isAdmin && <AdminMoney />}
+      {selectedTx && <TxDetailSheet tx={selectedTx} onClose={() => setSelectedTx(null)} />}
     </div>
   )
 }
@@ -1280,24 +1426,27 @@ function JobDetail({ me, job, close, reload, openChat, goMine }: {
 }
 
 function InviteForm({ jobId }: { jobId: number }) {
-  const [freelancerId, setFreelancerId] = useState('')
+  const [freelancer, setFreelancer] = useState<PickerUser | null>(null)
   const [message, setMessage] = useState('')
   return (
     <div className="mt-4 rounded-2xl border border-slate-200 p-4 dark:border-slate-800">
       <p className="font-bold text-slate-900 dark:text-white">✉️ Invite a freelancer</p>
-      <div className="mt-2 flex flex-wrap gap-2">
-        <input aria-label="Freelancer user ID" inputMode="numeric" value={freelancerId}
-          onChange={(e) => setFreelancerId(e.target.value)} placeholder="Freelancer user ID" className="w-44 rounded-2xl border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800" />
-        <input aria-label="Invite message" value={message} onChange={(e) => setMessage(e.target.value)}
-          placeholder="Message (optional)" className="min-w-44 flex-1 rounded-2xl border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800" />
-        <button className={btn} disabled={!freelancerId} onClick={async () => {
-          try {
-            await api(`/api/jobs/${jobId}/invite`, { method: 'POST', body: JSON.stringify({ freelancerId: Number(freelancerId), message }) })
-            toast('Invite sent!', 'success'); setFreelancerId(''); setMessage('')
-          } catch (e) { err(e) }
-        }}>Invite</button>
+      <div className="mt-2 space-y-2">
+        <UserPicker label="Freelancer" placeholder="Search by name or @username…"
+          selected={freelancer} onSelect={setFreelancer} />
+        <div className="flex flex-wrap gap-2">
+          <input aria-label="Invite message" value={message} onChange={(e) => setMessage(e.target.value)}
+            placeholder="Message (optional)" className="min-h-11 min-w-44 flex-1 rounded-2xl border border-slate-300 px-3 py-2 text-base sm:text-sm dark:border-slate-700 dark:bg-slate-800" />
+          <button className={btn} disabled={!freelancer} onClick={async () => {
+            if (!freelancer) return
+            try {
+              await api(`/api/jobs/${jobId}/invite`, { method: 'POST', body: JSON.stringify({ freelancerId: freelancer.id, message }) })
+              toast('Invite sent!', 'success'); setFreelancer(null); setMessage('')
+            } catch (e) { err(e) }
+          }}>Invite</button>
+        </div>
       </div>
-      <p className="mt-1 text-xs text-slate-500">Find IDs on freelancer profiles; shortlisted freelancers are in Alerts & analytics.</p>
+      <p className="mt-1 text-xs text-slate-500">Search by name or @username; shortlisted freelancers are in Alerts & analytics.</p>
     </div>
   )
 }

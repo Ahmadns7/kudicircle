@@ -623,6 +623,7 @@ func TestExistingFeaturesStillWork(t *testing.T) {
 	_, ts := newTestServer(t)
 	a := signup(t, ts, "a@test.chat", "A")
 	b := signup(t, ts, "b@test.chat", "B")
+	befriend(a, b)
 	if status, _ := a.do("POST", "/api/posts", map[string]any{"body": "hello feed"}, ""); status != 201 {
 		t.Fatalf("post: %d", status)
 	}

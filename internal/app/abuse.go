@@ -573,7 +573,7 @@ func (s *Server) adminAddImageBlocklist(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	id, _ := res.LastInsertId()
-	s.recordAdminAudit(user.ID, "image_blocklist_add", "image_hash", id, strings.TrimSpace(in.Reason))
+	s.recordAdminAudit(user.ID, "image_blocklist_add", "image_hash", id, strings.TrimSpace(in.Reason), r)
 	writeJSON(w, 201, map[string]any{"id": id, "sha256": in.SHA256, "phash": in.PHash})
 }
 
@@ -593,7 +593,7 @@ func (s *Server) adminRemoveImageBlocklist(w http.ResponseWriter, r *http.Reques
 		fail(w, 404, "blocklist entry not found")
 		return
 	}
-	s.recordAdminAudit(user.ID, "image_blocklist_remove", "image_hash", id, "")
+	s.recordAdminAudit(user.ID, "image_blocklist_remove", "image_hash", id, "", r)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
@@ -816,7 +816,7 @@ func (s *Server) adminAddSpamDomain(w http.ResponseWriter, r *http.Request, user
 		fail(w, 500, "could not add spam domain")
 		return
 	}
-	s.recordAdminAudit(user.ID, "spam_domain_add", "spam_domain", 0, domain)
+	s.recordAdminAudit(user.ID, "spam_domain_add", "spam_domain", 0, domain, r)
 	writeJSON(w, 201, map[string]any{"domain": domain, "active": true})
 }
 
@@ -835,6 +835,6 @@ func (s *Server) adminRemoveSpamDomain(w http.ResponseWriter, r *http.Request, u
 		fail(w, 404, "spam domain not found")
 		return
 	}
-	s.recordAdminAudit(user.ID, "spam_domain_remove", "spam_domain", 0, domain)
+	s.recordAdminAudit(user.ID, "spam_domain_remove", "spam_domain", 0, domain, r)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }

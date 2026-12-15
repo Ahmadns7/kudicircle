@@ -41,6 +41,10 @@ import (
 func (s *Server) migratePlatform() error {
 	// Archive support on the existing notifications table (84).
 	s.addColumn("notifications", "archived_at", "TEXT NOT NULL DEFAULT ''")
+	// Audit detail card: actor IP/device captured going forward
+	// (older rows keep '' and the UI says "not recorded").
+	s.addColumn("admin_audit_log", "ip", "TEXT NOT NULL DEFAULT ''")
+	s.addColumn("admin_audit_log", "user_agent", "TEXT NOT NULL DEFAULT ''")
 	_, err := s.db.Exec(`
 CREATE TABLE IF NOT EXISTS app_settings(
   key TEXT PRIMARY KEY,
@@ -69,6 +73,8 @@ CREATE TABLE IF NOT EXISTS admin_audit_log(
   target_type TEXT NOT NULL DEFAULT '',
   target_id INTEGER NOT NULL DEFAULT 0,
   detail TEXT NOT NULL DEFAULT '',
+  ip TEXT NOT NULL DEFAULT '',
+  user_agent TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_log(id DESC);
@@ -146,12 +152,20 @@ func platformRequireAdmin(w http.ResponseWriter, user *User) bool {
 // failure must not roll back the admin action it describes, but every
 // mutating admin handler in this file calls it. Other batches may call
 // it too once migratePlatform is wired.
-func (s *Server) recordAdminAudit(adminID int64, action, targetType string, targetID int64, detail string) {
+func (s *Server) recordAdminAudit(adminID int64, action, targetType string, targetID int64, detail string, reqs ...*http.Request) {
 	if len(detail) > 500 {
 		detail = detail[:500]
 	}
-	_, _ = s.db.Exec(`INSERT INTO admin_audit_log(admin_id,action,target_type,target_id,detail) VALUES(?,?,?,?,?)`,
-		adminID, action, targetType, targetID, detail)
+	ip, ua := "", ""
+	if len(reqs) > 0 && reqs[0] != nil {
+		ip = s.clientIP(reqs[0])
+		ua = reqs[0].UserAgent()
+		if len(ua) > 300 {
+			ua = ua[:300]
+		}
+	}
+	_, _ = s.db.Exec(`INSERT INTO admin_audit_log(admin_id,action,target_type,target_id,detail,ip,user_agent) VALUES(?,?,?,?,?,?,?)`,
+		adminID, action, targetType, targetID, detail, ip, ua)
 }
 
 // --- 81/82: notification categories, prefs, quiet hours ---
@@ -708,7 +722,7 @@ func (s *Server) adminPlatformBan(w http.ResponseWriter, r *http.Request, user *
 	if in.Banned {
 		action = "user.ban"
 	}
-	s.recordAdminAudit(user.ID, action, "user", id, "")
+	s.recordAdminAudit(user.ID, action, "user", id, "", r)
 	writeJSON(w, 200, map[string]any{"ok": true, "isBanned": in.Banned})
 }
 
@@ -737,7 +751,7 @@ func (s *Server) adminPlatformVerify(w http.ResponseWriter, r *http.Request, use
 			fail(w, 500, "could not verify")
 			return
 		}
-		s.recordAdminAudit(user.ID, "user.email_verified", "user", id, strconv.FormatBool(*in.EmailVerified))
+		s.recordAdminAudit(user.ID, "user.email_verified", "user", id, strconv.FormatBool(*in.EmailVerified), r)
 	}
 	if in.IdentityVerified != nil {
 		res, err := s.db.Exec(`UPDATE freelancer_profiles SET identity_verified=? WHERE user_id=?`, boolInt(*in.IdentityVerified), id)
@@ -749,7 +763,7 @@ func (s *Server) adminPlatformVerify(w http.ResponseWriter, r *http.Request, use
 			fail(w, 404, "freelancer profile not found for identity verification")
 			return
 		}
-		s.recordAdminAudit(user.ID, "user.identity_verified", "user", id, strconv.FormatBool(*in.IdentityVerified))
+		s.recordAdminAudit(user.ID, "user.identity_verified", "user", id, strconv.FormatBool(*in.IdentityVerified), r)
 		if *in.IdentityVerified {
 			s.notify(id, user.ID, "verified", "Your identity was verified by an admin. Badge added to your profile.", 0)
 		}
@@ -862,7 +876,7 @@ func (s *Server) adminSetAnnouncement(w http.ResponseWriter, r *http.Request, us
 	}
 	_ = s.setAppSetting(settingAnnouncementLevel, in.Level)
 	_ = s.setAppSetting(settingAnnouncementAt, time.Now().UTC().Format("2006-01-02 15:04:05"))
-	s.recordAdminAudit(user.ID, "announcement.set", "announcement", 0, in.Level+": "+in.Text)
+	s.recordAdminAudit(user.ID, "announcement.set", "announcement", 0, in.Level+": "+in.Text, r)
 	s.publicAnnouncement(w, r)
 }
 
@@ -1005,7 +1019,7 @@ func (s *Server) adminSetMaintenance(w http.ResponseWriter, r *http.Request, use
 		}
 	}
 	s.recordAdminAudit(user.ID, "maintenance.set", "maintenance", 0,
-		in.Mode+" enabled="+strconv.FormatBool(in.Enabled)+" starts="+normalize(start)+" ends="+normalize(end)+": "+in.Message)
+		in.Mode+" enabled="+strconv.FormatBool(in.Enabled)+" starts="+normalize(start)+" ends="+normalize(end)+": "+in.Message, r)
 	writeJSON(w, 200, s.maintenanceState())
 }
 
@@ -1090,7 +1104,7 @@ func (s *Server) adminPutFeatureFlag(w http.ResponseWriter, r *http.Request, use
 		fail(w, 500, "could not save feature flag")
 		return
 	}
-	s.recordAdminAudit(user.ID, "feature_flag.set", "feature_flag", 0, key+"="+strconv.FormatBool(in.Enabled))
+	s.recordAdminAudit(user.ID, "feature_flag.set", "feature_flag", 0, key+"="+strconv.FormatBool(in.Enabled), r)
 	writeJSON(w, 200, map[string]any{"ok": true, "key": key, "enabled": in.Enabled})
 }
 
@@ -1108,7 +1122,7 @@ func (s *Server) adminDeleteFeatureFlag(w http.ResponseWriter, r *http.Request, 
 		fail(w, 404, "feature flag not found")
 		return
 	}
-	s.recordAdminAudit(user.ID, "feature_flag.delete", "feature_flag", 0, key)
+	s.recordAdminAudit(user.ID, "feature_flag.delete", "feature_flag", 0, key, r)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
@@ -1251,7 +1265,7 @@ func (s *Server) adminTriageFeedback(w http.ResponseWriter, r *http.Request, use
 		fail(w, 404, "feedback not found")
 		return
 	}
-	s.recordAdminAudit(user.ID, "feedback.triage", "feedback", id, in.Status)
+	s.recordAdminAudit(user.ID, "feedback.triage", "feedback", id, in.Status, r)
 	writeJSON(w, 200, map[string]any{"ok": true, "status": in.Status})
 }
 

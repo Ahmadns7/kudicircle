@@ -34,6 +34,7 @@ func TestSpamLinkFilter(t *testing.T) {
 	user := signup(t, ts, "spam@test.chat", "Spam Tester")
 	makeNonAdmin(t, s, user)
 	other := signup(t, ts, "spam-other@test.chat", "Other")
+	befriend(user, other)
 
 	post := func(body string) int {
 		status, _ := user.do("POST", "/api/posts", map[string]any{"body": body}, "")

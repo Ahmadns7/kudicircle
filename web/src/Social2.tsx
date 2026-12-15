@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { EmptyState, api, btn, card, chip, input, smallBtn, toast } from './ui'
+import { EmptyState, UserPicker, api, btn, card, chip, input, smallBtn, toast, type PickerUser } from './ui'
 
 // Batch D (features 61-80): social, wallet UX and trust.
 //   61 hashtags/trending   62 bookmark collections  63 pinned post
@@ -803,7 +803,7 @@ function WalletTools({ user, initialPayCode }: { user: any; initialPayCode: stri
   // 77 payment requests
   const [payAmount, setPayAmount] = useState('')
   const [payNote, setPayNote] = useState('')
-  const [payerId, setPayerId] = useState('')
+  const [payer, setPayer] = useState<PickerUser | null>(null)
   const [requests, setRequests] = useState<any[]>([])
   const [payCode, setPayCode] = useState(initialPayCode)
   const [payInfo, setPayInfo] = useState<any>(null)
@@ -1092,18 +1092,17 @@ function WalletTools({ user, initialPayCode }: { user: any; initialPayCode: stri
           <label className="text-sm font-semibold">Note
             <input className={input + ' mt-1'} maxLength={280} value={payNote}
               onChange={(e) => setPayNote(e.target.value)} /></label>
-          <label className="text-sm font-semibold">Payer user ID (optional)
-            <input className={input + ' mt-1'} inputMode="numeric" value={payerId}
-              onChange={(e) => setPayerId(e.target.value)} /></label>
+          <UserPicker label="Payer (optional)" placeholder="Search by name or @username…"
+            selected={payer} onSelect={setPayer} />
         </div>
         <button type="button" className={btn + ' mt-3'} disabled={!payAmount} onClick={async () => {
           try {
             const d = await post<any>('/api/me/payment-requests', {
               amount: payAmount, note: payNote,
-              payerId: payerId ? Number(payerId) : 0,
+              payerId: payer?.id ?? 0,
             })
             toast(`Request created: ${window.location.origin}${d.request.link}`, 'success')
-            setPayAmount(''); setPayNote(''); setPayerId(''); void loadRequests()
+            setPayAmount(''); setPayNote(''); setPayer(null); void loadRequests()
           } catch (e) { toast(errText(e), 'error') }
         }}>Create request link</button>
         <ul className="mt-4 space-y-2 text-sm">
@@ -1289,7 +1288,7 @@ function WalletTools({ user, initialPayCode }: { user: any; initialPayCode: stri
 
 function TrustTools({ user }: { user: any }) {
   const [trust, setTrust] = useState<any>(null)
-  const [lookupId, setLookupId] = useState('')
+  const [lookup, setLookup] = useState<PickerUser | null>(null)
   const [contractId, setContractId] = useState('')
   const [timeline, setTimeline] = useState<any>(null)
   const [scamText, setScamText] = useState('')
@@ -1330,11 +1329,12 @@ function TrustTools({ user }: { user: any }) {
         <h3 className="font-extrabold">Trust score breakdown</h3>
         {trustCard(trust)}
         <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">
-          <label className="sr-only" htmlFor="s2-trust-id">User ID to look up</label>
-          <input id="s2-trust-id" className={input + ' max-w-40'} inputMode="numeric"
-            placeholder="User ID" value={lookupId} onChange={(e) => setLookupId(e.target.value)} />
-          <button type="button" className={btn} disabled={!lookupId} onClick={async () => {
-            try { setTrust(await api(`/api/users/${Number(lookupId)}/trust-score`)) }
+          <div className="min-w-52 flex-1">
+            <UserPicker label="Look up a person" placeholder="Search by name or @username…"
+              selected={lookup} onSelect={setLookup} />
+          </div>
+          <button type="button" className={btn} disabled={!lookup} onClick={async () => {
+            try { setTrust(await api(`/api/users/${lookup!.id}/trust-score`)) }
             catch (e) { toast(errText(e), 'error') }
           }}>Look up</button>
           <button type="button" className={chip} onClick={async () => {

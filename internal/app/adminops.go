@@ -631,7 +631,7 @@ func (s *Server) adminReviewAbuseFlag(w http.ResponseWriter, r *http.Request, us
 		fail(w, 409, "flag not found or already reviewed")
 		return
 	}
-	s.recordAdminAudit(user.ID, "abuse_flag."+in.Status, "abuse_flag", id, in.Note)
+	s.recordAdminAudit(user.ID, "abuse_flag."+in.Status, "abuse_flag", id, in.Note, r)
 	writeJSON(w, 200, map[string]any{"ok": true, "status": in.Status})
 }
 
@@ -683,7 +683,7 @@ func (s *Server) adminClearReferralFlag(w http.ResponseWriter, r *http.Request, 
 		fail(w, 404, "referral not found")
 		return
 	}
-	s.recordAdminAudit(user.ID, "referral.flag_cleared", "referral", id, "")
+	s.recordAdminAudit(user.ID, "referral.flag_cleared", "referral", id, "", r)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 

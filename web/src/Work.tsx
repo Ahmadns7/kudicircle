@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { EmptyState, api, btn, card, chip, input, smallBtn, toast } from './ui'
+import { EmptyState, UserPicker, api, btn, card, chip, input, smallBtn, toast, type PickerUser } from './ui'
 
 // Batch C (41-60): jobs/contracts/messaging hub. Lazy-load from App like
 // Growth/Market:  const WorkHub = lazy(() => import('./Work'))
@@ -29,7 +29,6 @@ type Job = { id: number; clientId: number; title: string; budgetKobo: number; st
 type Question = { id: number; question: string; required: boolean; answer?: string }
 type Template = { id: number; name: string; message: string; priceKobo: number; deliveryDays: number }
 type Contract = { id: number; title: string; status: string; clientId: number; freelancerId: number; amountKobo: number }
-type Person = { id: number; name: string; username: string }
 type Msg = {
   id: number; fromId: number; toId: number; body: string; createdAt: string
   editedAt?: string; deleted: boolean; pinned: boolean; readByPeer: boolean
@@ -396,7 +395,7 @@ function ContractsPanel({ user }: { user: any }) {
 const REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '🙏']
 
 function MessagesPanel({ user }: { user: any }) {
-  const people = useLoad<Person[]>('/api/users')
+  const [peer, setPeer] = useState<PickerUser | null>(null)
   const prefs = useLoad<{ readReceipts: boolean }>('/api/me/message-prefs')
   const quick = useLoad<Quick[]>('/api/me/quick-replies')
   const [peerId, setPeerId] = useState(0)
@@ -461,21 +460,18 @@ function MessagesPanel({ user }: { user: any }) {
       {hits && (
         <ul className="mt-2 space-y-1 text-sm">
           {hits.map((h) => (
-            <li key={h.id}><button className="underline" onClick={() => setPeerId(h.peerId)}>{h.peerName}</button>
+            <li key={h.id}><button className="underline" onClick={() => { setPeerId(h.peerId); setPeer({ id: h.peerId, name: h.peerName, username: h.peerUsername ?? '', avatarUrl: '' }) }}>{h.peerName}</button>
               {' '}· {when(h.createdAt)} — {h.body}</li>
           ))}
           {hits.length === 0 && <li className="text-slate-500">No matches in your conversations.</li>}
         </ul>
       )}
 
-      <label className="mt-3 block text-sm font-semibold">Conversation with
-        <select className={input} value={peerId} onChange={(e) => setPeerId(Number(e.target.value))}>
-          <option value={0}>Choose a person…</option>
-          {(people.data ?? []).filter((p) => p.id !== user?.id).map((p) => (
-            <option key={p.id} value={p.id}>{p.name} (@{p.username})</option>
-          ))}
-        </select>
-      </label>
+      <div className="mt-3">
+        <UserPicker friendGate label="Conversation with" placeholder="Search by name or @username…"
+          selected={peer} excludeIds={user?.id ? [user.id] : []}
+          onSelect={(u) => { setPeer(u); setPeerId(u?.id ?? 0) }} />
+      </div>
 
       {peerId > 0 && (
         <>
@@ -624,7 +620,7 @@ function LibraryPanel() {
 
 function InterviewsPanel({ user }: { user: any }) {
   const interviews = useLoad<Interview[]>('/api/interviews')
-  const people = useLoad<Person[]>('/api/users')
+  const [recipient, setRecipient] = useState<PickerUser | null>(null)
   const myJobs = useLoad<Job[]>('/api/jobs?mine=1')
   const [form, setForm] = useState({ recipientId: 0, jobId: 0, title: '', times: ['', '', ''] })
   const [choice, setChoice] = useState<Record<number, string>>({})
@@ -666,13 +662,9 @@ function InterviewsPanel({ user }: { user: any }) {
 
       <h3 className="mt-5 font-bold">Propose times</h3>
       <div className="mt-2 space-y-2">
-        <select className={input} value={form.recipientId} aria-label="Interview with"
-          onChange={(e) => setForm({ ...form, recipientId: Number(e.target.value) })}>
-          <option value={0}>Interview with…</option>
-          {(people.data ?? []).filter((p) => p.id !== user?.id).map((p) => (
-            <option key={p.id} value={p.id}>{p.name} (@{p.username})</option>
-          ))}
-        </select>
+        <UserPicker label="Interview with" placeholder="Search by name or @username…"
+          selected={recipient} excludeIds={user?.id ? [user.id] : []}
+          onSelect={(u) => { setRecipient(u); setForm({ ...form, recipientId: u?.id ?? 0 }) }} />
         <select className={input} value={form.jobId} aria-label="Related job (optional)"
           onChange={(e) => setForm({ ...form, jobId: Number(e.target.value) })}>
           <option value={0}>No related job</option>
@@ -684,7 +676,7 @@ function InterviewsPanel({ user }: { user: any }) {
           <input key={i} className={input} type="datetime-local" value={t} aria-label={`Proposed time ${i + 1}`}
             onChange={(e) => setForm({ ...form, times: form.times.map((x, j) => j === i ? e.target.value : x) })} />
         ))}
-        <button className={btn} onClick={() => void act(
+        <button className={btn} disabled={!form.recipientId} onClick={() => void act(
           () => post('/api/interviews', {
             recipientId: form.recipientId, jobId: form.jobId, title: form.title,
             times: form.times.filter(Boolean).map((t) => new Date(t).toISOString()),

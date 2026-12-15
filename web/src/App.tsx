@@ -29,6 +29,9 @@ const loadMessages = () => import('./Messages')
 const loadPeople = () => import('./People')
 const loadProfile = () => import('./Profile')
 const loadStories = () => import('./Stories')
+const loadBadges = () => import('./Badges')
+const BadgeGalleryPage = lazy(() => loadBadges().then((m) => ({ default: m.BadgeGalleryPage })))
+const BadgeChips = lazy(() => loadBadges().then((m) => ({ default: m.BadgeChips })))
 const FreelanceView = lazy(() => loadFreelance().then((m) => ({ default: m.FreelanceView })))
 const WalletView = lazy(() => loadFreelance().then((m) => ({ default: m.WalletView })))
 const AuthScreen = lazy(() => loadAuth().then((m) => ({ default: m.AuthScreen })))
@@ -813,7 +816,7 @@ function AppInner() {
               ↑ {newCount} new post{newCount === 1 ? '' : 's'} — tap to refresh
             </button>
           )}
-          {view.kind === 'messages' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading messages…" />}><MessagesPage me={me} people={people} initialPeer={initialPeer} onInitialPeerConsumed={consumeInitialPeer} goProfile={goProfile} onUnreadTotal={onMsgUnreadTotal} /></Suspense></ErrorBoundary>}
+          {view.kind === 'messages' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading messages…" />}><MessagesPage me={me} initialPeer={initialPeer} onInitialPeerConsumed={consumeInitialPeer} goProfile={goProfile} onUnreadTotal={onMsgUnreadTotal} /></Suspense></ErrorBoundary>}
           {view.kind === 'people' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading people…" />}><PeoplePage me={me} openChat={(peer) => openChat(peer as User)} goProfile={goProfile} refreshSide={refreshSide} /></Suspense></ErrorBoundary>}
           {view.kind === 'events' && <EventsView me={me} />}
           {view.kind === 'marketplace' && <MarketplaceView me={me} openChat={openChat} goProfile={goProfile} />}
@@ -828,7 +831,7 @@ function AppInner() {
                   bottom nav. */}
               <button onClick={() => go({ kind: 'people' })} {...prefetchProps({ kind: 'people' })}
                 className="min-h-11 rounded-full border border-slate-200/80 bg-white px-4 py-2 text-sm font-bold text-slate-600 transition hover:bg-slate-100 active:scale-[0.98] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800">{t('nav.people')}</button>
-              {([['discover','Discover'],['work','Work'],['social','Social'],['security','Security'],['verified','Verified ✓'],['about','About'],['settings','Settings']] as [string,string][]).map(([tab,label]) => (
+              {([['discover','Discover'],['work','Work'],['social','Social'],['security','Security'],['verified','Verified ✓'],['badges','🏅 Badges'],['about','About'],['settings','Settings']] as [string,string][]).map(([tab,label]) => (
                 <button key={tab} onClick={() => go({ kind: 'more', tab })} {...prefetchProps({ kind: 'more', tab })} aria-current={view.tab === tab ? 'page' : undefined}
                   className={`min-h-11 rounded-full px-4 py-2 text-sm font-bold transition active:scale-[0.98] ${view.tab === tab ? 'bg-amber-700 text-white' : 'border border-slate-200/80 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'}`}>{NAV_KEYS[label] ? t(NAV_KEYS[label]) : label}</button>
               ))}
@@ -840,6 +843,7 @@ function AppInner() {
                 {view.tab === 'social' && <SocialHub user={me} onCreateGroup={() => { void go({ kind: 'groups' }) }} />}
                 {view.tab === 'security' && <SecurityCenter user={me} />}
                 {view.tab === 'verified' && <VerifiedBadgePage />}
+                {view.tab === 'badges' && <BadgeGalleryPage meId={me.id} isAdmin={me.isAdmin} />}
                 {view.tab === 'about' && <AboutKudiCircle />}
                 {view.tab === 'settings' && <PlatformHub user={me} />}
               </Suspense>
@@ -1207,6 +1211,7 @@ function PostList({ me, posts, reload, goProfile, empty, listKey = '', groupCont
             <div className="min-w-0">
               <button onClick={() => goProfile(p.authorId)} className="font-bold text-slate-900 dark:text-white">{p.author}</button>
               <span className="ml-1.5 text-xs text-slate-500">@{p.authorUsername}</span>
+              <span className="ml-1.5 inline-flex align-middle"><Suspense fallback={null}><BadgeChips userId={p.authorId} max={2} /></Suspense></span>
               {p.authorStatus && <span className="ml-2 text-xs text-slate-500">· {p.authorStatus}</span>}
               <p className="text-xs text-slate-500">{p.createdAt} UTC · {AUDIENCE_LABEL[p.audience] ?? p.audience}{p.editedAt ? ' · edited' : ''}{p.groupName ? ` · in ${p.groupName}` : ''}{p.type === 'note' ? ' · note' : ''}{p.sharedPost ? ' · shared a post' : ''}</p>
             </div>
@@ -1704,6 +1709,7 @@ function SearchView({ q, goProfile }: { q: string; posts: Post[]; goProfile: (id
                   <span className="min-w-0">
                     <span className="block truncate font-semibold text-slate-900 dark:text-white">{u.name}</span>
                     <span className="block truncate text-xs text-slate-500">@{u.username}{u.status ? ` · ${u.status}` : ''}</span>
+                    <Suspense fallback={null}><BadgeChips userId={u.id} max={3} /></Suspense>
                   </span>
                 </button>
               </li>

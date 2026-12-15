@@ -351,6 +351,9 @@ func TestWork2Messaging(t *testing.T) {
 	outsider := signup(t, ts, "out@w2c.chat", "Outsider")
 	wAlice, wBob, wOut := w2Wrap(alice, wts), w2Wrap(bob, wts), w2Wrap(outsider, wts)
 
+	// Friends-only DM: alice and bob befriend each other first.
+	alice.do("POST", fmt.Sprintf("/api/friends/%d", bob.userID), nil, "")
+	bob.do("POST", fmt.Sprintf("/api/friends/%d/accept", alice.userID), nil, "")
 	if status, _ := alice.do("POST", fmt.Sprintf("/api/messages/%d", bob.userID),
 		map[string]any{"body": "Hello Bob, about the logo"}, ""); status != 201 {
 		t.Fatalf("send message = %d", status)
@@ -458,6 +461,11 @@ func TestWork2ConversationList(t *testing.T) {
 	cara := signup(t, ts, "cara@w2list.chat", "Cara")
 	wAlice, wBob, wCara := w2Wrap(alice, wts), w2Wrap(bob, wts), w2Wrap(cara, wts)
 
+	// Friends-only DM: befriend before messaging.
+	bob.do("POST", fmt.Sprintf("/api/friends/%d", alice.userID), nil, "")
+	alice.do("POST", fmt.Sprintf("/api/friends/%d/accept", bob.userID), nil, "")
+	alice.do("POST", fmt.Sprintf("/api/friends/%d", cara.userID), nil, "")
+	cara.do("POST", fmt.Sprintf("/api/friends/%d/accept", alice.userID), nil, "")
 	bob.do("POST", fmt.Sprintf("/api/messages/%d", alice.userID), map[string]any{"body": "Hi Alice"}, "")
 	bob.do("POST", fmt.Sprintf("/api/messages/%d", alice.userID), map[string]any{"body": "About the job"}, "")
 	alice.do("POST", fmt.Sprintf("/api/messages/%d", cara.userID), map[string]any{"body": "Hello Cara"}, "")

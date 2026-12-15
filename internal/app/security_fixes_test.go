@@ -83,6 +83,7 @@ func TestModerationHiddenPostAndMessageReads(t *testing.T) {
 	s, ts := newTestServer(t)
 	author := signup(t, ts, "author@example.com", "Author")
 	viewer := signup(t, ts, "viewer@example.com", "Viewer")
+	befriend(author, viewer)
 	status, body := author.do("POST", "/api/posts", map[string]any{"body": "visible post"}, "")
 	if status != 201 {
 		t.Fatalf("create post: %d %v", status, body)

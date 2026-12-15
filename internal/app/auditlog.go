@@ -33,6 +33,7 @@ import (
 
 func (s *Server) registerAuditLogRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/audit-log", s.requireAuth(s.adminAuditLogViewer))
+	mux.HandleFunc("GET /api/admin/audit-log/{id}", s.requireAuth(s.adminAuditLogDetail))
 	mux.HandleFunc("GET /api/me/devices", s.requireAuth(s.myDevices))
 	mux.HandleFunc("DELETE /api/me/devices/{id}", s.requireAuth(s.revokeMyDevice))
 	mux.HandleFunc("POST /api/me/devices/revoke-others", s.requireAuth(s.revokeOtherDevices))
@@ -322,4 +323,228 @@ func (s *Server) revokeOtherDevices(w http.ResponseWriter, r *http.Request, user
 			"all other devices signed out")
 	}
 	writeJSON(w, 200, map[string]any{"ok": true, "revoked": n})
+}
+
+// --- audit entry detail card ---
+
+type auditDetail struct {
+	auditLogEntry
+	IP          string            `json:"ip,omitempty"`
+	Device      string            `json:"device,omitempty"`
+	UserAgent   string            `json:"userAgent,omitempty"`
+	TargetName  string            `json:"targetName,omitempty"`
+	Summary     string            `json:"summary"`
+	Fields      []auditField      `json:"fields"`
+	RelatedIDs  map[string]int64  `json:"relatedIds,omitempty"`
+}
+
+type auditField struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
+// humanAuditAction turns "escrow.release" / "group.role_set" into a
+// clear sentence fragment.
+func humanAuditAction(action string) string {
+	known := map[string]string{
+		"user.ban": "Banned a user", "user.unban": "Unbanned a user",
+		"user.email_verified": "Set email-verified flag",
+		"user.identity_verified": "Set identity-verified badge",
+		"announcement.set": "Set site announcement",
+		"maintenance.set": "Changed maintenance / test mode",
+		"feature_flag.set": "Set a feature flag",
+		"feature_flag.delete": "Deleted a feature flag",
+		"feedback.triage": "Triaged feedback",
+		"backup.download_latest": "Downloaded latest backup",
+		"escrow.release": "Released escrow to freelancer",
+		"escrow.refund": "Refunded escrow to client",
+		"escrow.freeze": "Froze escrow",
+		"cashout.approved": "Approved a cash-out",
+		"cashout.rejected": "Rejected a cash-out",
+		"referral.flag_cleared": "Cleared a referral flag",
+		"referral.reward_released": "Released a referral reward",
+		"image_blocklist_add": "Added an image to the blocklist",
+		"image_blocklist_remove": "Removed an image from the blocklist",
+		"spam_domain_add": "Blocked a spam domain",
+		"spam_domain_remove": "Unblocked a spam domain",
+		"group.settings_update": "Updated group settings",
+		"group.delete": "Deleted a group",
+		"group.post_remove": "Removed a group post",
+		"group.member_remove": "Removed a group member",
+		"group.join_approve": "Approved a group join request",
+		"group.join_deny": "Denied a group join request",
+		"group.rules_update": "Updated group rules",
+		"group.pin": "Pinned a group post",
+		"group.unpin": "Unpinned a group post",
+		"group.role_set": "Set a group member role",
+		"group.role_remove": "Removed a group member role",
+	}
+	if v, ok := known[action]; ok {
+		return v
+	}
+	pretty := strings.NewReplacer(".", " · ", "_", " ").Replace(action)
+	if pretty == "" {
+		return "Admin action"
+	}
+	return strings.ToUpper(pretty[:1]) + pretty[1:]
+}
+
+// parseAuditDetail splits legacy detail strings ("key=value key2=value2",
+// "level: text", "true", free text) into readable label/value fields.
+func parseAuditDetail(action, detail string) []auditField {
+	detail = strings.TrimSpace(detail)
+	if detail == "" {
+		return []auditField{}
+	}
+	// key=value pairs (maintenance.set, feature_flag.set, escrow…)
+	if strings.Contains(detail, "=") {
+		fields := []auditField{}
+		rest := detail
+		// Split on " word=" boundaries, keeping values with spaces.
+		for rest != "" {
+			eq := strings.Index(rest, "=")
+			if eq <= 0 {
+				break
+			}
+			key := strings.TrimSpace(rest[:eq])
+			if sp := strings.LastIndex(key, " "); sp >= 0 {
+				// Leading free text before the first key.
+				if lead := strings.TrimSpace(key[:sp]); lead != "" && len(fields) == 0 {
+					fields = append(fields, auditField{"Detail", lead})
+				}
+				key = key[sp+1:]
+			}
+			rest = rest[eq+1:]
+			// Value runs until the next " word=" or end; a trailing
+			// ": message" (maintenance) becomes its own field.
+			value := rest
+			next := -1
+			for i := 0; i < len(rest); i++ {
+				if rest[i] == ' ' {
+					tail := rest[i+1:]
+					if j := strings.Index(tail, "="); j > 0 && !strings.ContainsAny(tail[:j], " :") {
+						next = i
+						break
+					}
+				}
+			}
+			if next >= 0 {
+				value, rest = rest[:next], strings.TrimSpace(rest[next+1:])
+			} else {
+				rest = ""
+			}
+			if strings.HasPrefix(strings.TrimSpace(value), ":") && rest == "" {
+				fields = append(fields, auditField{humanAuditKey(key), ""})
+				if msg := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(value), ":")); msg != "" {
+					fields = append(fields, auditField{"Message", msg})
+				}
+			} else if idx := strings.Index(value, ": "); idx > 0 && rest == "" {
+				fields = append(fields, auditField{humanAuditKey(key), strings.TrimSpace(value[:idx])})
+				if msg := strings.TrimSpace(value[idx+2:]); msg != "" {
+					fields = append(fields, auditField{"Message", msg})
+				}
+			} else {
+				fields = append(fields, auditField{humanAuditKey(key), strings.TrimSpace(value)})
+			}
+		}
+		if len(fields) > 0 {
+			return fields
+		}
+	}
+	if detail == "true" || detail == "false" {
+		label := "New value"
+		if strings.Contains(action, "verified") {
+			label = "Verified"
+		}
+		v := "No"
+		if detail == "true" {
+			v = "Yes"
+		}
+		return []auditField{{label, v}}
+	}
+	if idx := strings.Index(detail, ": "); idx > 0 && idx <= 20 {
+		return []auditField{
+			{"Level / kind", detail[:idx]},
+			{"Text", strings.TrimSpace(detail[idx+2:])},
+		}
+	}
+	return []auditField{{"Detail", detail}}
+}
+
+func humanAuditKey(key string) string {
+	known := map[string]string{
+		"enabled": "Enabled", "starts": "Starts", "ends": "Ends",
+		"mode": "Mode", "amount": "Amount", "fee": "Fee",
+		"status": "Status", "reason": "Reason", "note": "Note",
+		"role": "Role", "user": "User", "contract": "Contract",
+		"reference": "Reference", "ref": "Reference",
+	}
+	if v, ok := known[strings.ToLower(key)]; ok {
+		return v
+	}
+	pretty := strings.ReplaceAll(key, "_", " ")
+	if pretty == "" {
+		return key
+	}
+	return strings.ToUpper(pretty[:1]) + pretty[1:]
+}
+
+// auditTargetName resolves a friendly target label where possible.
+func (s *Server) auditTargetName(targetType string, targetID int64) string {
+	if targetID <= 0 {
+		return ""
+	}
+	var name string
+	switch targetType {
+	case "user":
+		var username string
+		if err := s.db.QueryRow(`SELECT name,username FROM users WHERE id=?`, targetID).Scan(&name, &username); err == nil {
+			if username != "" {
+				return name + " (@" + username + ")"
+			}
+			return name
+		}
+	case "group":
+		_ = s.db.QueryRow(`SELECT name FROM groups WHERE id=?`, targetID).Scan(&name)
+	case "contract":
+		_ = s.db.QueryRow(`SELECT title FROM contracts WHERE id=?`, targetID).Scan(&name)
+	case "cashout":
+		var amount int64
+		var userName string
+		if err := s.db.QueryRow(`SELECT c.amount_kobo,COALESCE(u.name,'') FROM cashout_requests c
+			LEFT JOIN users u ON u.id=c.user_id WHERE c.id=?`, targetID).Scan(&amount, &userName); err == nil {
+			return userName + " · " + formatNaira(amount)
+		}
+	case "feedback":
+		_ = s.db.QueryRow(`SELECT substr(subject,1,80) FROM feedback_reports WHERE id=?`, targetID).Scan(&name)
+	}
+	return name
+}
+
+func (s *Server) adminAuditLogDetail(w http.ResponseWriter, r *http.Request, user *User) {
+	if !platformRequireAdmin(w, user) {
+		return
+	}
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var d auditDetail
+	err := s.db.QueryRow(`SELECT a.id,a.admin_id,COALESCE(u.name,''),COALESCE(u.username,''),
+		a.action,a.target_type,a.target_id,a.detail,a.created_at,a.ip,a.user_agent
+		FROM admin_audit_log a LEFT JOIN users u ON u.id=a.admin_id WHERE a.id=?`, id).
+		Scan(&d.ID, &d.AdminID, &d.AdminName, &d.AdminUsername, &d.Action,
+			&d.TargetType, &d.TargetID, &d.Detail, &d.CreatedAt, &d.IP, &d.UserAgent)
+	if err != nil {
+		fail(w, 404, "audit entry not found")
+		return
+	}
+	if d.UserAgent != "" {
+		d.Device = deviceLabel(d.UserAgent)
+	}
+	d.TargetName = s.auditTargetName(d.TargetType, d.TargetID)
+	d.Summary = humanAuditAction(d.Action)
+	d.Fields = parseAuditDetail(d.Action, d.Detail)
+	d.RelatedIDs = map[string]int64{"auditEntry": d.ID, "actor": d.AdminID}
+	if d.TargetID > 0 && d.TargetType != "" {
+		d.RelatedIDs[d.TargetType] = d.TargetID
+	}
+	writeJSON(w, 200, d)
 }

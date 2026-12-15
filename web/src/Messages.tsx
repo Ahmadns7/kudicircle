@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { OUTBOX_FLUSHED_EVENT, Skeleton, act, api, btn, chip, enqueueOutbox, isNetworkError, responsiveImg, toast } from './ui'
+import { OUTBOX_FLUSHED_EVENT, Skeleton, UserPicker, act, api, btn, chip, enqueueOutbox, isNetworkError, responsiveImg, toast } from './ui'
 import { ReportBlockMenu } from './Trust'
 import { GuidedEmptyState } from './Onboarding'
 
@@ -64,9 +64,8 @@ function shortTime(utc: string): string {
   return d.toLocaleDateString([], { day: 'numeric', month: 'short' })
 }
 
-export default function MessagesPage({ me, people, initialPeer, onInitialPeerConsumed, goProfile, onUnreadTotal }: {
+export default function MessagesPage({ me, initialPeer, onInitialPeerConsumed, goProfile, onUnreadTotal }: {
   me: { id: number; name: string }
-  people: ChatPeer[]
   initialPeer: ChatPeer | null
   onInitialPeerConsumed: () => void
   goProfile: (id: number) => void
@@ -316,10 +315,6 @@ export default function MessagesPage({ me, people, initialPeer, onInitialPeerCon
     !filter.trim() ||
     c.peerName.toLowerCase().includes(filter.trim().toLowerCase()) ||
     c.peerUsername.toLowerCase().includes(filter.trim().toLowerCase()))
-  const newPeople = people.filter((p) => p.id !== me.id &&
-    !conversations.some((c) => c.peerId === p.id) &&
-    (!filter.trim() || p.name.toLowerCase().includes(filter.trim().toLowerCase()) ||
-      p.username.toLowerCase().includes(filter.trim().toLowerCase())))
 
   const latestIncomingId = [...messages].reverse().find((m) => active && m.fromId === active.id)?.id ?? 0
 
@@ -396,21 +391,11 @@ export default function MessagesPage({ me, people, initialPeer, onInitialPeerCon
           {showNew && (
             <div className="border-t border-slate-100 px-4 py-3 dark:border-slate-800">
               <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">New conversation</h2>
-              {newPeople.length === 0 && <p className="mt-2 text-sm text-slate-500">No other people to message yet — invite friends from your profile.</p>}
-              <ul className="mt-1">
-                {newPeople.map((p) => (
-                  <li key={p.id}>
-                    <button onClick={() => void openPeer(p)}
-                      className="flex min-h-14 w-full items-center gap-3 rounded-2xl px-2 py-2 text-left active:bg-slate-100 dark:active:bg-slate-800">
-                      <Avatar peer={p} size="h-10 w-10" />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate font-semibold text-slate-900 dark:text-white">{p.name}</span>
-                        <span className="block truncate text-xs text-slate-500">@{p.username}{p.online ? ' · online' : ''}</span>
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              <div className="mt-2">
+                <UserPicker friendGate label="Message" placeholder="Search by name or @username…"
+                  selected={null} excludeIds={[me.id]}
+                  onSelect={(u) => { if (u) { setShowNew(false); void openPeer({ id: u.id, name: u.name, username: u.username, avatarUrl: u.avatarUrl, online: u.online }) } }} />
+              </div>
             </div>
           )}
         </div>

@@ -71,6 +71,8 @@ CREATE INDEX IF NOT EXISTS idx_s2_invoices_number
 
 func (s *Server) registerTxnRefRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/me/transactions/{reference}", s.requireAuth(s.myTransactionByReference))
+	mux.HandleFunc("GET /api/me/transactions/{reference}/qr.svg", s.requireAuth(s.transactionQRCodeSVG))
+	mux.HandleFunc("GET /verify/transaction/{reference}", s.verifyTransactionPage)
 	mux.HandleFunc("GET /api/admin/transactions/{reference}", s.requireAuth(s.adminTransactionByReference))
 	mux.HandleFunc("GET /verify/invoice/{number}/{token}", s.verifyInvoicePage)
 	mux.HandleFunc("GET /api/me/invoices/{id}/qr.svg", s.requireAuth(s.invoiceQRCodeSVG))
@@ -174,6 +176,15 @@ type txnDetail struct {
 	MyAmountKobo *int64           `json:"myAmountKobo,omitempty"`
 	Entries      []txnDetailEntry `json:"entries"`
 	TestMode     bool             `json:"testMode"`
+	// Detail-card fields (owner view; contract parties only when the
+	// caller is one of them).
+	Status            string `json:"status"`
+	MyBalanceAfterKobo *int64 `json:"myBalanceAfterKobo,omitempty"`
+	ContractTitle     string `json:"contractTitle,omitempty"`
+	ContractStatus    string `json:"contractStatus,omitempty"`
+	ClientName        string `json:"clientName,omitempty"`
+	FreelancerName    string `json:"freelancerName,omitempty"`
+	VerifyURL         string `json:"verifyUrl,omitempty"`
 }
 
 // transactionByReference loads a transaction and its entries. The
@@ -243,9 +254,31 @@ func (s *Server) myTransactionByReference(w http.ResponseWriter, r *http.Request
 	}
 	d.Entries = visible
 	d.ActorName = "" // actor identity is admin-view detail
+	d.Status = "completed" // ledger rows are posted, append-only
 	if hasMyEntry {
 		d.MyAmountKobo = &myAmount
+		for _, e := range visible {
+			if e.AccountID == mine {
+				bal := e.BalanceAfter
+				d.MyBalanceAfterKobo = &bal
+			}
+		}
 	}
+	if d.ContractID > 0 {
+		var clientID, freelancerID int64
+		if err := s.db.QueryRow(`SELECT c.title,c.status,c.client_id,c.freelancer_id,
+			COALESCE(cu.name,''),COALESCE(fu.name,'')
+			FROM contracts c
+			LEFT JOIN users cu ON cu.id=c.client_id
+			LEFT JOIN users fu ON fu.id=c.freelancer_id
+			WHERE c.id=?`, d.ContractID).
+			Scan(&d.ContractTitle, &d.ContractStatus, &clientID, &freelancerID,
+				&d.ClientName, &d.FreelancerName); err != nil ||
+			(user.ID != clientID && user.ID != freelancerID && !user.IsAdmin) {
+			d.ContractTitle, d.ContractStatus, d.ClientName, d.FreelancerName = "", "", "", ""
+		}
+	}
+	d.VerifyURL = s.baseURL(r) + "/verify/transaction/" + d.Reference
 	writeJSON(w, 200, d)
 }
 
@@ -526,4 +559,92 @@ func qrCodeSVG(content string) (string, error) {
 	}
 	b.WriteString(`"/></svg>`)
 	return b.String(), nil
+}
+
+// --- public transaction verification + QR ---
+// The reference itself is 80 random bits, so the verify URL is
+// unguessable; the owner shares it deliberately (Share/WhatsApp/QR).
+// The page shows only reference, kind, gross, fee, status and date —
+// never parties, memo, balance or account details.
+
+func (s *Server) verifyTransactionPage(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Cache-Control", "private, no-store")
+	h.Set("X-Robots-Tag", "noindex, nofollow")
+	h.Set("Referrer-Policy", "no-referrer")
+	if !s.rateLimitAuth("txn-verify:"+s.clientIP(r), 60, time.Minute) {
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(invoiceVerifyHTML("Too many requests",
+			"<p>Please wait a minute and try again.</p>")))
+		return
+	}
+	ref := normalizeTxnReference(r.PathValue("reference"))
+	var kind, createdAt string
+	var gross, fee int64
+	found := false
+	if ref != "" {
+		err := s.db.QueryRow(`SELECT kind,gross_kobo,fee_kobo,created_at
+			FROM ledger_transactions WHERE reference=?`, ref).
+			Scan(&kind, &gross, &fee, &createdAt)
+		found = err == nil
+	}
+	if !found {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(invoiceVerifyHTML("Transaction not found",
+			"<p>This transaction could not be verified. The reference or link may be incorrect.</p>")))
+		return
+	}
+	date := createdAt
+	if len(date) >= 10 {
+		date = date[:10]
+	}
+	esc := html.EscapeString
+	body := `<p class="ok">✓ Genuine KudiCircle transaction</p><dl>` +
+		`<dt>Reference</dt><dd>` + esc(ref) + `</dd>` +
+		`<dt>Type</dt><dd>` + esc(strings.ReplaceAll(kind, "_", " ")) + `</dd>` +
+		`<dt>Amount</dt><dd>` + esc(formatNaira(gross)) + `</dd>` +
+		`<dt>Fee</dt><dd>` + esc(formatNaira(fee)) + `</dd>` +
+		`<dt>Status</dt><dd>completed</dd>` +
+		`<dt>Date</dt><dd>` + esc(date) + `</dd></dl>` +
+		`<p class="note">KudiCircle wallet money is currently in test mode; ` +
+		`this page only confirms the transaction exists with the details above.</p>`
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(invoiceVerifyHTML("Transaction verified", body)))
+}
+
+// transactionQRCodeSVG returns an owner-only SVG QR encoding the
+// public verify URL for one of the caller's transactions.
+func (s *Server) transactionQRCodeSVG(w http.ResponseWriter, r *http.Request, user *User) {
+	ref := normalizeTxnReference(r.PathValue("reference"))
+	if ref == "" {
+		fail(w, 404, "transaction not found")
+		return
+	}
+	d, err := s.transactionByReference(ref)
+	if err != nil {
+		fail(w, 404, "transaction not found")
+		return
+	}
+	owner := d.ActorID == user.ID
+	for _, e := range d.Entries {
+		if e.AccountID == userAccount(user.ID) {
+			owner = true
+		}
+	}
+	if !owner && !user.IsAdmin {
+		fail(w, 404, "transaction not found")
+		return
+	}
+	svg, err := qrCodeSVG(s.baseURL(r) + "/verify/transaction/" + ref)
+	if err != nil {
+		fail(w, 500, "could not generate QR code")
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "image/svg+xml")
+	h.Set("Cache-Control", "private, no-store")
+	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	h.Set("Content-Disposition", `inline; filename="transaction-qr.svg"`)
+	_, _ = w.Write([]byte(svg))
 }

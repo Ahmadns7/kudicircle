@@ -102,7 +102,7 @@ func (s *Server) adminLatestBackup(w http.ResponseWriter, r *http.Request, user 
 		return
 	}
 
-	s.recordAdminAudit(user.ID, "backup.download_latest", "backup", 0, filepath.Base(path))
+	s.recordAdminAudit(user.ID, "backup.download_latest", "backup", 0, filepath.Base(path), r)
 
 	contentType := "application/octet-stream"
 	if strings.HasSuffix(path, ".gz") {

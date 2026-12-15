@@ -69,6 +69,7 @@ func TestStoryReactReplyMuteHighlight(t *testing.T) {
 	s, ts := newTestServer(t)
 	author := signup(t, ts, "st2-author@test.chat", "Author Two")
 	viewer := signup(t, ts, "st2-viewer@test.chat", "Viewer Two")
+	befriend(author, viewer)
 	id := postStory(t, author, "public")
 	path := "/api/stories/" + itoa(id)
 

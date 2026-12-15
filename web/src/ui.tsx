@@ -592,3 +592,164 @@ export function PullIndicator({ pull, refreshing, threshold }: {
     </div>
   )
 }
+
+// --- Search-as-you-type user picker ---
+// Replaces all-users <select> lists: type 2+ characters, debounced
+// server search (/api/users/search — demo/test/banned excluded there),
+// results dropdown, selected person shown as a removable chip.
+
+export type PickerUser = {
+  id: number; name: string; username: string; avatarUrl: string
+  headline?: string; online?: boolean; verified?: boolean
+  friendStatus?: 'none' | 'pending_out' | 'pending_in' | 'accepted'
+}
+
+export function UserPicker({ label, placeholder, selected, onSelect, excludeIds, friendGate }: {
+  label: string
+  placeholder?: string
+  selected: PickerUser | null
+  onSelect: (user: PickerUser | null) => void
+  excludeIds?: number[]
+  /** Messaging pickers: only accepted friends can be chosen; others
+   *  get Add Friend / Accept / Request-sent instead (server enforces
+   *  the same rule on send). */
+  friendGate?: boolean
+}) {
+  const [friendBusy, setFriendBusy] = useState<number | null>(null)
+  const friendAction = async (u: PickerUser) => {
+    setFriendBusy(u.id)
+    try {
+      if (u.friendStatus === 'pending_in') {
+        await api(`/api/friends/${u.id}/accept`, { method: 'POST' })
+        toast(`You and ${u.name} are now friends — you can message each other`, 'success')
+        setResults((rows) => rows.map((r) => r.id === u.id ? { ...r, friendStatus: 'accepted' as const } : r))
+      } else {
+        await api(`/api/friends/${u.id}`, { method: 'POST' })
+        toast(`Friend request sent to ${u.name} — you can message once they accept`, 'success')
+        setResults((rows) => rows.map((r) => r.id === u.id ? { ...r, friendStatus: 'pending_out' as const } : r))
+      }
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Something went wrong', 'error')
+    } finally { setFriendBusy(null) }
+  }
+  const [query, setQuery] = useState('')
+  const [results, setResults] = useState<PickerUser[]>([])
+  const [open, setOpen] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [searched, setSearched] = useState(false)
+  const [highlight, setHighlight] = useState(0)
+  const seq = useRef(0)
+  const boxRef = useRef<HTMLDivElement>(null)
+  const listId = useRef(`user-picker-${Math.random().toString(36).slice(2, 9)}`).current
+
+  useEffect(() => {
+    const q = query.trim()
+    if (q.length < 2) { setResults([]); setSearched(false); setLoading(false); return }
+    setLoading(true)
+    const mine = ++seq.current
+    const t = window.setTimeout(() => {
+      api<PickerUser[]>(`/api/users/search?q=${encodeURIComponent(q)}`)
+        .then((rows) => {
+          if (seq.current !== mine) return
+          const excluded = new Set(excludeIds ?? [])
+          setResults((rows ?? []).filter((r) => !excluded.has(r.id)))
+          setHighlight(0); setSearched(true); setOpen(true)
+        })
+        .catch(() => { if (seq.current === mine) { setResults([]); setSearched(true) } })
+        .finally(() => { if (seq.current === mine) setLoading(false) })
+    }, 300)
+    return () => window.clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query])
+
+  useEffect(() => {
+    const onDown = (e: MouseEvent | TouchEvent) => {
+      if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('touchstart', onDown)
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('touchstart', onDown) }
+  }, [])
+
+  const choose = (u: PickerUser) => {
+    if (friendGate && u.friendStatus !== 'accepted') {
+      if (u.friendStatus !== 'pending_out' && friendBusy !== u.id) void friendAction(u)
+      return
+    }
+    onSelect(u); setQuery(''); setResults([]); setOpen(false); setSearched(false)
+  }
+
+  if (selected) {
+    return (
+      <div>
+        <span className="block text-sm font-semibold">{label}</span>
+        <span className="mt-1 flex min-h-11 items-center gap-2.5 rounded-2xl border border-amber-300 bg-amber-50 py-1.5 pl-2 pr-1.5 dark:border-amber-800 dark:bg-amber-950/40">
+          {selected.avatarUrl
+            ? <img src={selected.avatarUrl} alt="" className="h-8 w-8 shrink-0 rounded-full object-cover" />
+            : <span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-amber-100 font-extrabold text-amber-700 dark:bg-amber-950">{selected.name.charAt(0).toUpperCase()}</span>}
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-bold">{selected.name}{selected.verified ? ' ✓' : ''}</span>
+            <span className="block truncate text-xs text-slate-500">@{selected.username}</span>
+          </span>
+          <button type="button" aria-label={`Clear ${selected.name}`}
+            className="grid h-11 w-11 shrink-0 touch-manipulation place-items-center rounded-full text-lg font-bold text-slate-500 active:bg-amber-100 dark:active:bg-amber-900"
+            onClick={() => onSelect(null)}>×</button>
+        </span>
+      </div>
+    )
+  }
+
+  const showHint = query.trim().length === 1
+  const showEmpty = open && searched && !loading && results.length === 0 && query.trim().length >= 2
+
+  return (
+    <div ref={boxRef} className="relative">
+      <label className="block text-sm font-semibold">{label}
+        <input className={`${input} mt-1`} type="search" autoComplete="off" autoCorrect="off"
+          autoCapitalize="none" spellCheck={false} enterKeyHint="search"
+          role="combobox" aria-expanded={open && results.length > 0} aria-controls={listId}
+          aria-autocomplete="list" aria-label={label}
+          placeholder={placeholder ?? 'Search by name or @username…'}
+          value={query}
+          onChange={(e) => { setQuery(e.target.value); setOpen(true) }}
+          onFocus={() => { if (results.length > 0) setOpen(true) }}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown') { e.preventDefault(); setHighlight((h) => Math.min(h + 1, results.length - 1)) }
+            else if (e.key === 'ArrowUp') { e.preventDefault(); setHighlight((h) => Math.max(h - 1, 0)) }
+            else if (e.key === 'Enter' && open && results[highlight]) { e.preventDefault(); choose(results[highlight]) }
+            else if (e.key === 'Escape') setOpen(false)
+          }} />
+      </label>
+      {friendGate && <p className="mt-1 text-xs text-slate-500">You can only message friends. Search anyone — non-friends get an Add Friend option.</p>}
+      {showHint && <p className="mt-1 text-xs text-slate-500">Type at least 2 characters to search.</p>}
+      {loading && <p role="status" className="mt-1 text-xs text-slate-500">Searching…</p>}
+      {showEmpty && <p className="mt-1 text-xs text-slate-500">No people match “{query.trim()}”.</p>}
+      {open && results.length > 0 && (
+        <ul id={listId} role="listbox" aria-label={`${label} results`}
+          className="absolute inset-x-0 top-full z-30 mt-1 max-h-72 overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white p-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+          {results.map((u, i) => (
+            <li key={u.id} role="option" aria-selected={i === highlight}>
+              <button type="button"
+                className={`flex min-h-14 w-full touch-manipulation items-center gap-3 rounded-xl px-2.5 py-2 text-left ${i === highlight ? 'bg-amber-50 dark:bg-amber-950/40' : ''} active:bg-amber-100 dark:active:bg-amber-900`}
+                onMouseEnter={() => setHighlight(i)}
+                onClick={() => choose(u)}>
+                {u.avatarUrl
+                  ? <img src={u.avatarUrl} alt="" className="h-10 w-10 shrink-0 rounded-full object-cover" />
+                  : <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-amber-100 font-extrabold text-amber-700 dark:bg-amber-950">{u.name.charAt(0).toUpperCase()}</span>}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-semibold">{u.name}{u.verified ? ' ✓' : ''}</span>
+                  <span className="block truncate text-xs text-slate-500">@{u.username}{u.headline ? ` · ${u.headline}` : ''}{u.online ? ' · online' : ''}</span>
+                </span>
+                {friendGate && u.friendStatus !== 'accepted' && (
+                  <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-extrabold text-slate-500 dark:bg-slate-800 dark:text-slate-300">
+                    {u.friendStatus === 'pending_out' ? 'Request sent' : u.friendStatus === 'pending_in' ? 'Accept request' : 'Add Friend'}
+                  </span>
+                )}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}

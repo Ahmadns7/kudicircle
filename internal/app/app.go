@@ -435,7 +435,7 @@ CREATE TABLE IF NOT EXISTS shouts(
 	if err := s.migrateGrowth(); err != nil {
 		return err
 	}
-	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migrateGroups, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage, s.migrateProfile, s.migrateStories, s.migrateVideo, s.migratePerf, s.migrateAbuse, s.migrateTxnRefs, s.migrateEscrowAdmin} {
+	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migrateGroups, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage, s.migrateProfile, s.migrateStories, s.migrateVideo, s.migratePerf, s.migrateAbuse, s.migrateTxnRefs, s.migrateEscrowAdmin, s.migrateBadges} {
 		if err := m(); err != nil {
 			return err
 		}
@@ -565,6 +565,8 @@ func (s *Server) Handler() http.Handler {
 	s.registerAuditLogRoutes(mux)    // admin audit log + session devices (auditlog.go)
 	s.registerTxnRefRoutes(mux)      // txn references + invoice verify/QR (txnref.go)
 	s.registerEscrowAdminRoutes(mux) // admin escrow dashboard (escrow_admin.go)
+	s.registerUserPickerRoutes(mux)  // search-as-you-type user picker (userpicker.go)
+	s.registerBadgeRoutes(mux)       // badges + profile README (badges.go)
 	mux.HandleFunc("GET /uploads/", s.serveUpload)
 	mux.Handle("/", s.static())
 	return s.securityHeaders(s.apiGuard(mux))
@@ -1321,6 +1323,49 @@ ORDER BY id LIMIT 200`, user.ID, other, other, user.ID)
 	writeJSON(w, 200, messages)
 }
 
+// canMessage reports whether sender may DM recipient, and why not.
+// Friends-only for new conversations (Lee's rule): accepted friends may
+// message; an existing thread or a contract relationship (client <-->
+// freelancer) may continue so work chats are not cut off. Blocks always
+// win, and a recipient whose message policy is "none" receives no DMs.
+func (s *Server) canMessage(senderID, recipientID int64) (bool, string) {
+	if recipientID <= 0 || senderID == recipientID {
+		return false, "you cannot message this user"
+	}
+	var banned int
+	var deactivated string
+	if err := s.db.QueryRow(`SELECT is_banned,deactivated_at FROM users WHERE id=?`, recipientID).
+		Scan(&banned, &deactivated); err != nil {
+		return false, "user not found"
+	}
+	if banned == 1 || deactivated != "" {
+		return false, "you cannot message this user"
+	}
+	if s.eitherBlocked(senderID, recipientID) {
+		return false, "you cannot message this user"
+	}
+	if s.privacyOf(recipientID).MessagePolicy == "none" {
+		return false, "this person is not accepting messages"
+	}
+	if s.friendStatus(senderID, recipientID) == "accepted" {
+		return true, ""
+	}
+	var n int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM messages
+		WHERE (from_id=? AND to_id=?) OR (from_id=? AND to_id=?)`,
+		senderID, recipientID, recipientID, senderID).Scan(&n)
+	if n > 0 {
+		return true, "" // existing conversation continues
+	}
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM contracts
+		WHERE (client_id=? AND freelancer_id=?) OR (client_id=? AND freelancer_id=?)`,
+		senderID, recipientID, recipientID, senderID).Scan(&n)
+	if n > 0 {
+		return true, "" // contract parties can always coordinate work
+	}
+	return false, "you can only message friends — send a friend request first"
+}
+
 func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request, user *User) {
 	other, _ := strconv.ParseInt(r.PathValue("userId"), 10, 64)
 	var in struct{ Body string }
@@ -1328,8 +1373,8 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request, user *User)
 		fail(w, 400, "message must be 1-2000 characters")
 		return
 	}
-	if s.eitherBlocked(user.ID, other) {
-		fail(w, 403, "you cannot message this user")
+	if ok, why := s.canMessage(user.ID, other); !ok {
+		fail(w, 403, why)
 		return
 	}
 	if !s.checkContentGuards(w, r, user, "message", in.Body) {
