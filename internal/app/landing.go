@@ -7,9 +7,43 @@ package app
 // It reuses the same freelancer/service projections as the authenticated
 // directory (freelancerSelect/scanFreelancer, serviceSelect/queryServices),
 // which never select email addresses, so nothing private can leak here.
-// Banned users are excluded from every count and list.
+// Banned, deactivated and test accounts (users.is_test=1 — verification
+// throwaways, auto-flagged for reserved example domains at signup and
+// backfilled in migrate) are excluded from every count and list, so the
+// public numbers never include test leftovers. Labelled Demo profiles
+// are not test accounts and stay visible.
 
-import "net/http"
+import (
+	"net/http"
+	"strings"
+)
+
+// isTestEmail reports whether an email uses a reserved example domain
+// (RFC 2606), which can never belong to a real user.
+func isTestEmail(email string) bool {
+	at := strings.LastIndex(email, "@")
+	if at < 0 {
+		return false
+	}
+	domain := strings.ToLower(strings.TrimSpace(email[at+1:]))
+	switch domain {
+	case "example.com", "example.org", "example.net":
+		return true
+	}
+	return strings.HasSuffix(domain, ".example") ||
+		strings.HasSuffix(domain, ".invalid") ||
+		strings.HasSuffix(domain, ".test")
+}
+
+func boolToInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// publicUser is the landing visibility rule for a users row aliased u.
+const publicUser = `u.is_banned=0 AND u.is_test=0 AND u.deactivated_at=''`
 
 type landingStats struct {
 	Users       int `json:"users"`
@@ -30,20 +64,20 @@ func (s *Server) publicLanding(w http.ResponseWriter, r *http.Request) {
 	var stats landingStats
 	// Each count is a single indexed-ish aggregate; if one fails the zero
 	// value is served rather than failing the whole landing page.
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM users WHERE is_banned=0`).Scan(&stats.Users)
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM users u WHERE ` + publicUser).Scan(&stats.Users)
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM freelancer_profiles fp
-		JOIN users u ON u.id=fp.user_id WHERE u.is_banned=0`).Scan(&stats.Freelancers)
+		JOIN users u ON u.id=fp.user_id WHERE ` + publicUser).Scan(&stats.Freelancers)
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM services sv
 		JOIN users u ON u.id=sv.freelancer_id
-		WHERE sv.status='active' AND u.is_banned=0`).Scan(&stats.Services)
+		WHERE sv.status='active' AND ` + publicUser).Scan(&stats.Services)
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM jobs j
 		JOIN users u ON u.id=j.client_id
-		WHERE j.status='open' AND u.is_banned=0`).Scan(&stats.OpenJobs)
+		WHERE j.status='open' AND ` + publicUser).Scan(&stats.OpenJobs)
 
 	// Recommended ordering, identical to recommendedFreelancers: featured
 	// first, then completed contracts, rating, and recent activity.
 	freelancers := []freelancer{}
-	rows, err := s.db.Query(freelancerSelect+`WHERE u.is_banned=0
+	rows, err := s.db.Query(freelancerSelect+`WHERE `+publicUser+`
 		ORDER BY EXISTS(SELECT 1 FROM services sv WHERE sv.freelancer_id=fp.user_id AND sv.status='active' AND sv.featured_until>datetime('now')) DESC,
 		 (SELECT COUNT(*) FROM contracts c WHERE c.freelancer_id=fp.user_id AND c.status IN ('completed','resolved')) DESC,
 		 COALESCE((SELECT AVG(stars) FROM contract_reviews r WHERE r.reviewee_id=fp.user_id),0) DESC,
@@ -66,7 +100,7 @@ func (s *Server) publicLanding(w http.ResponseWriter, r *http.Request) {
 	// queryServices does not dereference its *User argument (it is kept in
 	// the signature for the authenticated callers), so nil is safe here.
 	// It already orders featured-first, then newest; trim to the limit.
-	services := s.queryServices(nil, `WHERE sv.status='active' AND u.is_banned=0`)
+	services := s.queryServices(nil, `WHERE sv.status='active' AND `+publicUser)
 	if len(services) > landingLimit {
 		services = services[:landingLimit]
 	}

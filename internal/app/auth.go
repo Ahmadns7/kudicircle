@@ -810,9 +810,9 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 	// signups cannot both observe an empty users table and both become
 	// admin (SQLite serialises the write; the subquery is evaluated as
 	// part of that same statement).
-	res, err := s.db.Exec(`INSERT INTO users(email,name,password_hash,is_admin,username,last_seen,email_verified)
-SELECT ?,?,?,(SELECT CASE WHEN COUNT(*)=0 THEN 1 ELSE 0 END FROM users),?,datetime('now'),0`,
-		in.Email, in.Name, string(hash), username)
+	res, err := s.db.Exec(`INSERT INTO users(email,name,password_hash,is_admin,username,last_seen,email_verified,is_test)
+SELECT ?,?,?,(SELECT CASE WHEN COUNT(*)=0 THEN 1 ELSE 0 END FROM users),?,datetime('now'),0,?`,
+		in.Email, in.Name, string(hash), username, boolToInt(isTestEmail(in.Email)))
 	if err != nil {
 		// Generic: do not confirm whether the email is registered.
 		fail(w, 409, "could not create account with those details — try signing in, or use a different email or username")

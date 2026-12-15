@@ -390,6 +390,14 @@ CREATE TABLE IF NOT EXISTS shouts(
 	s.addColumn("users", "last_seen", "TEXT NOT NULL DEFAULT ''")
 	s.addColumn("users", "is_admin", "INTEGER NOT NULL DEFAULT 0")
 	s.addColumn("users", "is_banned", "INTEGER NOT NULL DEFAULT 0")
+	s.addColumn("users", "is_test", "INTEGER NOT NULL DEFAULT 0")
+	// Reserved example domains can never be real users: accounts created
+	// for verification runs with them are test accounts and stay out of
+	// public stats/showcases (see landing.go). Idempotent backfill.
+	_, _ = s.db.Exec(`UPDATE users SET is_test=1 WHERE is_test=0 AND (
+		lower(email) LIKE '%@example.com' OR lower(email) LIKE '%@example.org'
+		OR lower(email) LIKE '%@example.net' OR lower(email) LIKE '%.example'
+		OR lower(email) LIKE '%.invalid' OR lower(email) LIKE '%.test')`)
 	s.addColumn("posts", "title", "TEXT NOT NULL DEFAULT ''")
 	s.addColumn("posts", "type", "TEXT NOT NULL DEFAULT 'post'")
 	s.addColumn("posts", "image_url", "TEXT NOT NULL DEFAULT ''")
