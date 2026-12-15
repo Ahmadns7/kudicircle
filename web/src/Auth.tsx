@@ -251,6 +251,13 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
           <LanguageToggle compact />
         </div>
         <h1 className="mt-3 text-3xl font-extrabold text-slate-900 dark:text-white">KudiCircle</h1>
+        <p className="mt-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
+          by{' '}
+          <a href="https://mercurealtechsolutions.gt.tc" target="_blank" rel="noreferrer"
+            className="text-amber-700 underline-offset-2 hover:underline dark:text-amber-400">
+            MercuReal Tech Solutions
+          </a>
+        </p>
         <p className="mt-2 text-sm">
           {mode === 'login' && t('auth.welcomeBack')}
           {mode === 'signup' && t('auth.createIntro')}

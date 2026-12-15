@@ -381,6 +381,14 @@ export default function Landing({ onSignup, onLogin }: { onSignup: () => void; o
                 <li>✓ Escrow on every order</li>
                 <li>✓ Works on any phone</li>
               </ul>
+              <p className="mt-5 text-sm text-slate-500 dark:text-slate-400">
+                Built by{' '}
+                <a href="https://mercurealtechsolutions.gt.tc" target="_blank" rel="noreferrer"
+                  className="font-bold text-amber-700 underline-offset-2 hover:underline dark:text-amber-400">
+                  MercuReal Tech Solutions
+                </a>
+                {' '}in Nigeria.
+              </p>
             </div>
 
             {/* Hero art: composed mock cards, inline SVG/CSS only. */}
@@ -594,8 +602,12 @@ export default function Landing({ onSignup, onLogin }: { onSignup: () => void; o
               <Logo size="h-8 w-8" /> KudiCircle
             </p>
             <p className="mt-3 text-sm leading-relaxed">
-              Social + freelancing + wallet/escrow, by MercuReal Tech Solutions.
-              Currently in test mode — no real money moves yet.
+              <a href="https://mercurealtechsolutions.gt.tc" target="_blank" rel="noreferrer"
+                className="font-bold text-amber-700 underline-offset-2 hover:underline dark:text-amber-400">
+                KudiCircle by MercuReal Tech Solutions
+              </a>
+              {' '}— social + freelancing + wallet/escrow. Currently in test
+              mode — no real money moves yet.
             </p>
           </div>
           <nav aria-label="Explore">

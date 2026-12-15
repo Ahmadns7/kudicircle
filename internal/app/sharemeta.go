@@ -300,7 +300,7 @@ func injectShareMeta(index string, meta shareMeta) string {
 	b.WriteString(`<meta name="description" content="` + esc(meta.Description) + `" />` + "\n")
 	b.WriteString(`<link rel="canonical" href="` + esc(meta.URL) + `" />` + "\n")
 	b.WriteString(`<meta property="og:type" content="website" />` + "\n")
-	b.WriteString(`<meta property="og:site_name" content="KudiCircle" />` + "\n")
+	b.WriteString(`<meta property="og:site_name" content="KudiCircle by MercuReal Tech Solutions" />` + "\n")
 	b.WriteString(`<meta property="og:locale" content="en_NG" />` + "\n")
 	b.WriteString(`<meta property="og:title" content="` + esc(meta.Title) + `" />` + "\n")
 	b.WriteString(`<meta property="og:description" content="` + esc(meta.Description) + `" />` + "\n")

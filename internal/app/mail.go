@@ -91,7 +91,7 @@ func buildAuthMessage(from, to, subject, link string) ([]byte, error) {
 		"Use this link to continue:\r\n\r\n" +
 		link + "\r\n\r\n" +
 		"If you did not request this, you can ignore this email.\r\n\r\n" +
-		"— KudiCircle\r\n"
+		"— KudiCircle by MercuReal Tech Solutions\r\nhttps://mercurealtechsolutions.gt.tc\r\n"
 	msg := "From: " + clean(fromAddr.String()) + "\r\n" +
 		"To: " + clean(toAddr.String()) + "\r\n" +
 		"Subject: " + clean(subject) + "\r\n" +
@@ -139,6 +139,7 @@ func buildPlainMessage(from, to, subject, body string, extra map[string]string) 
 	b.WriteString("Content-Type: text/plain; charset=UTF-8\r\n")
 	b.WriteString("\r\n")
 	b.WriteString(strings.ReplaceAll(strings.ReplaceAll(body, "\r\n", "\n"), "\n", "\r\n"))
+	b.WriteString("\r\n— KudiCircle by MercuReal Tech Solutions\r\nhttps://mercurealtechsolutions.gt.tc\r\n")
 	if !strings.HasSuffix(body, "\n") {
 		b.WriteString("\r\n")
 	}

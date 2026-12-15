@@ -827,7 +827,7 @@ function AppInner() {
                   bottom nav. */}
               <button onClick={() => go({ kind: 'people' })} {...prefetchProps({ kind: 'people' })}
                 className="min-h-11 rounded-full border border-slate-200/80 bg-white px-4 py-2 text-sm font-bold text-slate-600 transition hover:bg-slate-100 active:scale-[0.98] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800">{t('nav.people')}</button>
-              {([['discover','Discover'],['work','Work'],['social','Social'],['security','Security'],['verified','Verified ✓'],['settings','Settings']] as [string,string][]).map(([tab,label]) => (
+              {([['discover','Discover'],['work','Work'],['social','Social'],['security','Security'],['verified','Verified ✓'],['about','About'],['settings','Settings']] as [string,string][]).map(([tab,label]) => (
                 <button key={tab} onClick={() => go({ kind: 'more', tab })} {...prefetchProps({ kind: 'more', tab })} aria-current={view.tab === tab ? 'page' : undefined}
                   className={`min-h-11 rounded-full px-4 py-2 text-sm font-bold transition active:scale-[0.98] ${view.tab === tab ? 'bg-amber-700 text-white' : 'border border-slate-200/80 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'}`}>{NAV_KEYS[label] ? t(NAV_KEYS[label]) : label}</button>
               ))}
@@ -839,6 +839,7 @@ function AppInner() {
                 {view.tab === 'social' && <SocialHub user={me} />}
                 {view.tab === 'security' && <SecurityCenter user={me} />}
                 {view.tab === 'verified' && <VerifiedBadgePage />}
+                {view.tab === 'about' && <AboutKudiCircle />}
                 {view.tab === 'settings' && <PlatformHub user={me} />}
               </Suspense>
             </ErrorBoundary></>
@@ -901,10 +902,47 @@ function AppInner() {
           </section>
 
           <Shoutbox shouts={shouts} refresh={refreshSide} goProfile={goProfile} />
+          <p className="px-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+            <a href="https://mercurealtechsolutions.gt.tc" target="_blank" rel="noreferrer"
+              className="font-bold text-amber-700 underline-offset-2 hover:underline dark:text-amber-400">
+              KudiCircle by MercuReal Tech Solutions
+            </a>
+            {' '}· © {new Date().getFullYear()} · Test mode — practice funds only.
+          </p>
 
         </aside>
       </main>
       <MobileNav view={view} meId={me.id} meUsername={me.username} go={go} msgUnread={msgUnread} />
+    </div>
+  )
+}
+
+function AboutKudiCircle() {
+  return (
+    <div className={card}>
+      <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white">About KudiCircle</h1>
+      <p className="mt-3 text-sm leading-relaxed">
+        KudiCircle brings your social circle and your hustle together: post, join
+        groups and message friends, hire freelancers or sell services, and pay
+        through a wallet with escrow — in English or Hausa.
+      </p>
+      <h2 className="mt-6 text-base font-extrabold text-slate-900 dark:text-white">Who builds it</h2>
+      <p className="mt-2 text-sm leading-relaxed">
+        KudiCircle is built by{' '}
+        <a href="https://mercurealtechsolutions.gt.tc" target="_blank" rel="noreferrer"
+          className="font-bold text-amber-700 underline-offset-2 hover:underline dark:text-amber-400">
+          MercuReal Tech Solutions
+        </a>
+        , founded by Ahmad Nasir Sadiq in Kano, Nigeria. MercuReal builds landing
+        pages, web apps and AI tools for startups.
+      </p>
+      <p className="mt-4 text-sm leading-relaxed">
+        KudiCircle is currently in test mode: wallet balances and escrow are
+        practice funds until real payments launch through a licensed provider.
+      </p>
+      <p className="mt-6 border-t border-slate-200 pt-4 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+        © {new Date().getFullYear()} MercuReal Tech Solutions
+      </p>
     </div>
   )
 }
