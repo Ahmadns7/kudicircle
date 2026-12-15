@@ -145,6 +145,69 @@ img, video { max-width: 100%; }
 .animate-fade-up { animation: fade-up .7s ease-out both; }
 .animate-marquee { animation: marquee 28s linear infinite; }
 
+
+/* ---- Motion system (lightweight: transform/opacity only) ----
+   Press feedback on every button, view entrances, sheet/modal
+   slide-ins, list stagger, reaction pop. All disabled by the
+   prefers-reduced-motion / kc-reduce-motion rules below. */
+button {
+  transition: transform 0.12s ease-out, background-color 0.15s ease-out,
+    color 0.15s ease-out, opacity 0.15s ease-out;
+}
+button:active:not(:disabled) { transform: scale(0.97); }
+/* Full-width list rows: subtler press, no layout shift. */
+.kc-row:active:not(:disabled) { transform: scale(0.995); }
+a { transition: color 0.15s ease-out, opacity 0.15s ease-out; }
+input, textarea, select {
+  transition: border-color 0.15s ease-out, box-shadow 0.15s ease-out;
+}
+
+@keyframes view-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.view-in { animation: view-in 0.25s ease-out both; }
+
+@keyframes sheet-in {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.sheet-in, [role="dialog"] { animation: sheet-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+@keyframes thread-in {
+  from { opacity: 0; transform: translateX(24px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@media (max-width: 767px) {
+  .thread-in { animation: thread-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) both; }
+}
+
+@keyframes pop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.35); }
+  100% { transform: scale(1); }
+}
+.pop { animation: pop 0.32s ease-out both; }
+
+@keyframes msg-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.msg-in { animation: msg-in 0.2s ease-out both; }
+
+@keyframes list-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.list-in { animation: list-in 0.3s ease-out both; }
+/* Gentle stagger for the first few items only (cheap on low-end phones). */
+.list-stagger > *:nth-child(1) { animation-delay: 0ms; }
+.list-stagger > *:nth-child(2) { animation-delay: 40ms; }
+.list-stagger > *:nth-child(3) { animation-delay: 80ms; }
+.list-stagger > *:nth-child(4) { animation-delay: 120ms; }
+.list-stagger > *:nth-child(5) { animation-delay: 160ms; }
+.list-stagger > *:nth-child(n+6) { animation-delay: 200ms; }
+
 /* Slim, theme-aware scrollbars for overflow panels (chat, notifications…). */
 * { scrollbar-width: thin; scrollbar-color: var(--kc-border) transparent; }
 *::-webkit-scrollbar { width: 8px; height: 8px; }

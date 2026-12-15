@@ -95,6 +95,12 @@ CREATE TABLE IF NOT EXISTS work2_message_reads(
   user_id INTEGER NOT NULL REFERENCES users(id),
   read_at TEXT NOT NULL DEFAULT (datetime('now')),
   PRIMARY KEY(message_id,user_id));
+CREATE TABLE IF NOT EXISTS work2_conversation_reads(
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  peer_id INTEGER NOT NULL REFERENCES users(id),
+  last_read_message_id INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY(user_id,peer_id));
 CREATE TABLE IF NOT EXISTS work2_pinned_messages(
   message_id INTEGER PRIMARY KEY REFERENCES messages(id),
   pinned_by INTEGER NOT NULL REFERENCES users(id),
@@ -155,6 +161,7 @@ func (s *Server) registerWork2Routes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/contracts/{id}/notes/{noteId}", s.requireAuth(s.w2DeleteNote))
 	mux.HandleFunc("GET /api/contracts/{id}/delivery-versions", s.requireAuth(s.w2DeliveryVersions))
 	// 53-58 messaging
+	mux.HandleFunc("GET /api/conversations", s.requireAuth(s.w2ConversationList))
 	mux.HandleFunc("GET /api/conversations/{userId}/messages", s.requireAuth(s.w2Conversation))
 	mux.HandleFunc("POST /api/messages/item/{id}/reactions", s.requireAuth(s.w2ReactMessage))
 	mux.HandleFunc("PATCH /api/messages/item/{id}", s.requireAuth(s.w2EditMessage))
@@ -1411,6 +1418,68 @@ func (s *Server) w2ScanMessages(rows *sql.Rows, viewerID int64) []w2Message {
 	return out
 }
 
+// w2ConversationList powers the dedicated Messages page: one row per
+// peer the caller has exchanged messages with, newest first, with the
+// last visible message and the caller's unread count for that thread.
+// Only the caller's own threads are ever returned; moderation-hidden
+// and deleted bodies never leak into the preview.
+func (s *Server) w2ConversationList(w http.ResponseWriter, r *http.Request, user *User) {
+	type conversation struct {
+		PeerID        int64  `json:"peerId"`
+		PeerName      string `json:"peerName"`
+		PeerUsername  string `json:"peerUsername"`
+		PeerAvatar    string `json:"peerAvatar"`
+		PeerStatus    string `json:"peerStatus"`
+		PeerOnline    bool   `json:"peerOnline"`
+		LastMessageID int64  `json:"lastMessageId"`
+		LastFromID    int64  `json:"lastFromId"`
+		LastBody      string `json:"lastBody"`
+		LastDeleted   bool   `json:"lastDeleted"`
+		LastAt        string `json:"lastAt"`
+		Unread        int    `json:"unread"`
+	}
+	rows, err := s.db.Query(`
+SELECT peer.id,peer.name,peer.username,peer.avatar_url,peer.status,
+ (peer.last_seen<>'' AND peer.last_seen>datetime('now','-5 minutes')),
+ m.id,m.from_id,
+ CASE WHEN COALESCE(m.deleted_at,'')<>'' THEN '' ELSE m.body END,
+ COALESCE(m.deleted_at,'')<>'',m.created_at,
+ (SELECT COUNT(*) FROM messages u
+   WHERE u.from_id=peer.id AND u.to_id=? AND u.moderation_hidden=0
+     AND COALESCE(u.deleted_at,'')=''
+     AND u.id>COALESCE((SELECT cr.last_read_message_id FROM work2_conversation_reads cr
+       WHERE cr.user_id=? AND cr.peer_id=peer.id),0)
+     AND NOT EXISTS(SELECT 1 FROM work2_message_reads rd
+       WHERE rd.message_id=u.id AND rd.user_id=?))
+FROM messages m
+JOIN users peer ON peer.id=CASE WHEN m.from_id=? THEN m.to_id ELSE m.from_id END
+WHERE (m.from_id=? OR m.to_id=?) AND m.moderation_hidden=0 AND peer.id<>?
+  AND m.id=(SELECT MAX(m2.id) FROM messages m2
+    WHERE ((m2.from_id=? AND m2.to_id=peer.id) OR (m2.from_id=peer.id AND m2.to_id=?))
+      AND m2.moderation_hidden=0)
+ORDER BY m.id DESC LIMIT 100`,
+		user.ID, user.ID, user.ID, user.ID, user.ID, user.ID, user.ID, user.ID, user.ID)
+	if err != nil {
+		fail(w, 500, "could not load conversations")
+		return
+	}
+	defer rows.Close()
+	out := []conversation{}
+	for rows.Next() {
+		var c conversation
+		var online, deleted int
+		if rows.Scan(&c.PeerID, &c.PeerName, &c.PeerUsername, &c.PeerAvatar, &c.PeerStatus,
+			&online, &c.LastMessageID, &c.LastFromID, &c.LastBody, &deleted, &c.LastAt,
+			&c.Unread) != nil {
+			continue
+		}
+		c.PeerOnline = online == 1
+		c.LastDeleted = deleted == 1
+		out = append(out, c)
+	}
+	writeJSON(w, 200, out)
+}
+
 func (s *Server) w2Conversation(w http.ResponseWriter, r *http.Request, user *User) {
 	peer := pathID(r, "userId")
 	if peer == user.ID || !s.w2UserExists(peer) {
@@ -1627,6 +1696,13 @@ func (s *Server) w2MarkRead(w http.ResponseWriter, r *http.Request, user *User) 
 		fail(w, 404, "user not found")
 		return
 	}
+	// The caller's own unread badge always clears, even with read
+	// receipts off — this marker is private and never shown to the peer.
+	_, _ = s.db.Exec(`INSERT INTO work2_conversation_reads(user_id,peer_id,last_read_message_id,updated_at)
+VALUES(?,?,COALESCE((SELECT MAX(id) FROM messages WHERE from_id=? AND to_id=?),0),datetime('now'))
+ON CONFLICT(user_id,peer_id) DO UPDATE SET
+  last_read_message_id=MAX(last_read_message_id,excluded.last_read_message_id),
+  updated_at=datetime('now')`, user.ID, peer, peer, user.ID)
 	if !s.w2ReceiptsOn(user.ID) {
 		writeJSON(w, 200, map[string]any{"ok": true, "recorded": false})
 		return

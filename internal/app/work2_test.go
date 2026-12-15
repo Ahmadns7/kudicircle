@@ -449,3 +449,54 @@ func TestWork2Messaging(t *testing.T) {
 		t.Fatalf("delete quick reply = %d", status)
 	}
 }
+
+func TestWork2ConversationList(t *testing.T) {
+	_, ts, wts := w2Setup(t)
+	signup(t, ts, "admin@w2list.chat", "Admin")
+	alice := signup(t, ts, "alice@w2list.chat", "Alice")
+	bob := signup(t, ts, "bob@w2list.chat", "Bob")
+	cara := signup(t, ts, "cara@w2list.chat", "Cara")
+	wAlice, wBob, wCara := w2Wrap(alice, wts), w2Wrap(bob, wts), w2Wrap(cara, wts)
+
+	bob.do("POST", fmt.Sprintf("/api/messages/%d", alice.userID), map[string]any{"body": "Hi Alice"}, "")
+	bob.do("POST", fmt.Sprintf("/api/messages/%d", alice.userID), map[string]any{"body": "About the job"}, "")
+	alice.do("POST", fmt.Sprintf("/api/messages/%d", cara.userID), map[string]any{"body": "Hello Cara"}, "")
+
+	_, list := wAlice.doList("GET", "/api/conversations")
+	if len(list) != 2 {
+		t.Fatalf("alice conversations = %v, want 2", list)
+	}
+	// Newest first: Cara thread was touched last.
+	first := list[0].(map[string]any)
+	second := list[1].(map[string]any)
+	if int64(first["peerId"].(float64)) != cara.userID || first["lastBody"] != "Hello Cara" || first["unread"].(float64) != 0 {
+		t.Fatalf("first conversation = %v", first)
+	}
+	if int64(second["peerId"].(float64)) != bob.userID || second["lastBody"] != "About the job" || second["unread"].(float64) != 2 {
+		t.Fatalf("second conversation = %v", second)
+	}
+	// Outsider with no threads sees an empty list, never others' threads.
+	outsider := signup(t, ts, "out@w2list.chat", "Outsider")
+	if _, l := w2Wrap(outsider, wts).doList("GET", "/api/conversations"); len(l) != 0 {
+		t.Fatalf("outsider conversations = %v, want empty", l)
+	}
+	// Marking read clears Alice's unread even with receipts off, and
+	// does not create a receipt Bob can see.
+	if status, _ := wAlice.do("PUT", "/api/me/message-prefs", map[string]any{"readReceipts": false}, ""); status != 200 {
+		t.Fatalf("prefs = %d", status)
+	}
+	if status, body := wAlice.do("POST", fmt.Sprintf("/api/conversations/%d/read", bob.userID), nil, ""); status != 200 || body["recorded"] != false {
+		t.Fatalf("mark read receipts-off: %d %v", status, body)
+	}
+	_, list = wAlice.doList("GET", "/api/conversations")
+	for _, item := range list {
+		if item.(map[string]any)["unread"].(float64) != 0 {
+			t.Fatalf("unread not cleared: %v", list)
+		}
+	}
+	_, msgs := wBob.doList("GET", fmt.Sprintf("/api/conversations/%d/messages", alice.userID))
+	if msgs[0].(map[string]any)["readByPeer"] != false {
+		t.Fatalf("receipt leaked despite toggle: %v", msgs[0])
+	}
+	_ = wCara
+}

@@ -14,7 +14,7 @@ const STORAGE_KEY = 'kc-language'
 
 const en = {
   // nav
-  'nav.feed': 'Feed', 'nav.groups': 'Groups', 'nav.saved': 'Saved',
+  'nav.feed': 'Feed', 'nav.messages': 'Messages', 'nav.chats': 'Chats', 'nav.jobs': 'Jobs', 'nav.groups': 'Groups', 'nav.saved': 'Saved',
   'nav.events': 'Events', 'nav.marketplace': 'Marketplace',
   'nav.freelance': 'Freelance', 'nav.wallet': 'Wallet',
   'nav.discover': 'Discover', 'nav.work': 'Work', 'nav.social': 'Social',
@@ -116,7 +116,7 @@ const en = {
 export type I18nKey = keyof typeof en
 
 const ha: Partial<Record<I18nKey, string>> = {
-  'nav.feed': 'Labarai', 'nav.groups': 'Ƙungiyoyi', 'nav.saved': 'An Ajiye',
+  'nav.feed': 'Labarai', 'nav.messages': 'Saƙonni', 'nav.chats': 'Hira', 'nav.jobs': 'Ayyuka', 'nav.groups': 'Ƙungiyoyi', 'nav.saved': 'An Ajiye',
   'nav.events': 'Taro', 'nav.marketplace': 'Kasuwa',
   'nav.freelance': 'Aiki mai zaman kansa', 'nav.wallet': 'Jakar kuɗi',
   'nav.discover': 'Gano', 'nav.work': 'Aiki', 'nav.social': 'Zamantakewa',

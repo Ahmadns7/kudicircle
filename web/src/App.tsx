@@ -4,6 +4,7 @@ import { LanguageProvider, LanguageToggle, syncLanguageFromServer, useI18n, type
 import { GuidedEmptyState, OnboardingChecklist, undismissOnboarding, type FreelanceTarget, type OnboardingTarget } from './Onboarding'
 import { ShareButtons } from './Share'
 import { ReportBlockMenu, VerifiedBadgePage } from './Trust'
+import type { ChatPeer } from './Messages'
 
 // Code-split: Freelance (+ Market, which it imports), Wallet and Auth are
 // separate chunks, fetched only when those views are first opened.
@@ -26,6 +27,7 @@ const AnnouncementBanner = lazy(() => import('./Platform').then((m) => ({ defaul
 const MaintenanceNotice = lazy(() => import('./Platform').then((m) => ({ default: m.MaintenanceNotice })))
 const OnlineIndicator = lazy(() => import('./Platform').then((m) => ({ default: m.OnlineIndicator })))
 const KeyboardShortcutsHelp = lazy(() => import('./Platform').then((m) => ({ default: m.KeyboardShortcutsHelp })))
+const MessagesPage = lazy(() => import('./Messages'))
 
 type User = { id: number; email?: string; emailVerified?: boolean; name: string; username: string; bio: string; location: string; status: string; avatarUrl: string; online: boolean; isAdmin: boolean; friendStatus?: string; followers: number; following: number; isFollowing: boolean }
 type PollOption = { id: number; label: string; votes: number; percent: number }
@@ -35,7 +37,6 @@ type Comment = { id: number; authorId: number; author: string; authorAvatar: str
 type Story = { id: number; authorId: number; author: string; authorAvatar: string; username: string; body: string; imageUrl: string; createdAt: string; expiresAt: string; viewed: boolean; views: number }
 type EventItem = { id: number; creatorId: number; creator: string; title: string; description: string; location: string; startsAt: string; going: number; interested: number; myRsvp: string }
 type Listing = { id: number; sellerId: number; seller: string; sellerAvatar: string; username: string; title: string; description: string; priceNaira: number; category: string; imageUrl: string; sold: boolean; createdAt: string }
-type Message = { id: number; fromId: number; toId: number; body: string; createdAt: string }
 type Group = { id: number; name: string; description: string; ownerId: number; owner: string; members: number; joined: boolean; createdAt: string }
 type Notif = { id: number; kind: string; text: string; actorId: number; actor: string; refId: number; read: boolean; createdAt: string }
 type Shout = { id: number; authorId: number; author: string; body: string; createdAt: string }
@@ -85,7 +86,7 @@ function clearShareTarget() {
   }
 }
 
-type View = { kind: 'home' } | { kind: 'groups' } | { kind: 'group'; group: Group } | { kind: 'profile'; userId: number } | { kind: 'saved' } | { kind: 'search'; q: string } | { kind: 'events' } | { kind: 'marketplace' } | { kind: 'freelance' } | { kind: 'wallet' } | { kind: 'admin' } | { kind: 'fees' } | { kind: 'more'; tab: string }
+type View = { kind: 'home' } | { kind: 'messages' } | { kind: 'groups' } | { kind: 'group'; group: Group } | { kind: 'profile'; userId: number } | { kind: 'saved' } | { kind: 'search'; q: string } | { kind: 'events' } | { kind: 'marketplace' } | { kind: 'freelance' } | { kind: 'wallet' } | { kind: 'admin' } | { kind: 'fees' } | { kind: 'more'; tab: string }
 
 async function upload(file: File): Promise<string> {
   const form = new FormData()
@@ -135,7 +136,7 @@ export default function App() {
 // Item 11: desktop nav labels -> i18n keys (unknown labels, e.g. new
 // sections from other batches, fall back to their English label).
 const NAV_KEYS: Record<string, I18nKey> = {
-  Feed: 'nav.feed', Groups: 'nav.groups', Saved: 'nav.saved',
+  Feed: 'nav.feed', Messages: 'nav.messages', Groups: 'nav.groups', Saved: 'nav.saved',
   Events: 'nav.events', Marketplace: 'nav.marketplace',
   Freelance: 'nav.freelance', Wallet: 'nav.wallet',
   Discover: 'nav.discover', Work: 'nav.work', Social: 'nav.social',
@@ -155,8 +156,8 @@ function AppInner() {
   const [notifs, setNotifs] = useState<Notif[]>([])
   const [unread, setUnread] = useState(0)
   const [showNotifs, setShowNotifs] = useState(false)
-  const [chatWith, setChatWith] = useState<User | null>(null)
-  const [messages, setMessages] = useState<Message[]>([])
+  const [initialPeer, setInitialPeer] = useState<ChatPeer | null>(null)
+  const [msgUnread, setMsgUnread] = useState(0)
   const [searchQ, setSearchQ] = useState('')
   const [freelanceTarget, setFreelanceTarget] = useState<FreelanceTarget | null>(null)
   const [shareTarget] = useState<ShareTarget | null>(() => captureShareTarget())
@@ -287,6 +288,19 @@ function AppInner() {
     }
   }, [showNotifs])
 
+  // Unread-message badge for the nav, refreshed while signed in.
+  useEffect(() => {
+    if (!me) return
+    const load = () => {
+      api<{ unread: number }[]>('/api/conversations')
+        .then((list) => setMsgUnread(list.reduce((sum, c) => sum + c.unread, 0)))
+        .catch(() => {})
+    }
+    load()
+    const t = window.setInterval(load, 30000)
+    return () => window.clearInterval(t)
+  }, [me])
+
   // Live-ish feed: poll every 30s for newer posts while on the home feed.
   useEffect(() => {
     if (!me || view.kind !== 'home') return
@@ -310,12 +324,17 @@ function AppInner() {
     void refreshSide()
   }
 
-  async function openChat(person: User) {
-    setChatWith(person)
-    await act(async () => {
-      setMessages(await api<Message[]>(`/api/messages/${person.id}`))
-    }, 'Could not load messages')
+  // Chat lives on its own Messages page; "Message" buttons anywhere in
+  // the app land there with that conversation already open.
+  function openChat(person: User) {
+    setInitialPeer({
+      id: person.id, name: person.name, username: person.username,
+      avatarUrl: person.avatarUrl, online: person.online, status: person.status,
+    })
+    void go({ kind: 'messages' })
   }
+  const consumeInitialPeer = useCallback(() => setInitialPeer(null), [])
+  const onMsgUnreadTotal = useCallback((total: number) => setMsgUnread(total), [])
 
   if (loading) return (
     <div className="min-h-dvh bg-slate-50 px-5 py-8 dark:bg-slate-950">
@@ -364,7 +383,7 @@ function AppInner() {
           </button>
           <nav aria-label="Primary" className="hidden gap-1 text-sm font-semibold md:order-2 md:flex">
             {([
-              ['Feed', { kind: 'home' }], ['Groups', { kind: 'groups' }], ['Saved', { kind: 'saved' }],
+              ['Feed', { kind: 'home' }], ['Messages', { kind: 'messages' }], ['Groups', { kind: 'groups' }], ['Saved', { kind: 'saved' }],
               ['Events', { kind: 'events' }], ['Marketplace', { kind: 'marketplace' }],
               ['Freelance', { kind: 'freelance' }], ['Wallet', { kind: 'wallet' }], ['Fees', { kind: 'fees' }], ['Discover', { kind: 'more', tab: 'discover' }], ['Work', { kind: 'more', tab: 'work' }], ['Social', { kind: 'more', tab: 'social' }], ['Security', { kind: 'more', tab: 'security' }], ['Settings', { kind: 'more', tab: 'settings' }],
               ['My profile', { kind: 'profile', userId: me.id }],
@@ -375,6 +394,9 @@ function AppInner() {
                 <button key={label} onClick={() => go(target)} aria-current={active ? 'page' : undefined}
                   className={`min-h-11 rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 ${active ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200' : ''}`}>
                   {NAV_KEYS[label] ? t(NAV_KEYS[label]) : label}
+                  {label === 'Messages' && msgUnread > 0 && (
+                    <span aria-label={`${msgUnread} unread messages`} className="ml-1.5 inline-grid h-5 min-w-5 place-items-center rounded-full bg-red-500 px-1 align-middle text-[11px] font-bold text-white">{msgUnread > 99 ? '99+' : msgUnread}</span>
+                  )}
                 </button>
               )
             })}
@@ -404,7 +426,7 @@ function AppInner() {
               /* Mobile: full-width sheet anchored to the header container
                  (the bell wrapper is static below md), so it can never
                  spill off-screen. Desktop: original bell dropdown. */
-              <div role="dialog" aria-label={t('nav.notifications')} className="absolute inset-x-3 top-full z-40 mt-2 max-h-[min(32rem,calc(100dvh-11rem))] overflow-y-auto overscroll-contain rounded-3xl border border-slate-200 bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl sm:inset-x-5 md:inset-x-auto md:right-0 md:max-h-96 md:w-80 md:pb-4 dark:border-slate-800 dark:bg-slate-900">
+              <div role="dialog" aria-label={t('nav.notifications')} className="sheet-in absolute inset-x-3 top-full z-40 mt-2 max-h-[min(32rem,calc(100dvh-11rem))] overflow-y-auto overscroll-contain rounded-3xl border border-slate-200 bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl sm:inset-x-5 md:inset-x-auto md:right-0 md:max-h-96 md:w-80 md:pb-4 dark:border-slate-800 dark:bg-slate-900">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="font-extrabold text-slate-900 dark:text-white">{t('nav.notifications')}</h2>
                   <button aria-label={t('nav.closeNotifications')} onClick={() => setShowNotifs(false)} className="touch-target -my-2 -mr-2 shrink-0 rounded-full text-slate-500 dark:text-slate-400">✕</button>
@@ -455,8 +477,8 @@ function AppInner() {
           <button className={chip} onClick={async () => { try { const r = await api<{ message: string }>('/api/auth/resend-verification', { method: 'POST' }); toast(r.message, 'success') } catch (e) { toast(e instanceof Error ? e.message : 'Could not resend', 'error') } }}>Resend link</button>
         </div>
       )}
-      <main id="main-content" tabIndex={-1} className="mx-auto grid max-w-6xl gap-6 px-5 pt-8 pb-[calc(6.75rem+env(safe-area-inset-bottom))] outline-none md:pb-8 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <section className="min-w-0">
+      <main id="main-content" tabIndex={-1} className={`mx-auto grid max-w-6xl gap-6 px-3 pt-4 pb-[calc(6.75rem+env(safe-area-inset-bottom))] outline-none sm:px-5 md:pb-8 md:pt-8 ${view.kind === 'messages' ? 'lg:grid-cols-[minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1fr)_320px]'}`}>
+        <section key={`${view.kind}-${view.kind === 'more' ? view.tab : view.kind === 'profile' ? view.userId : view.kind === 'group' ? view.group.id : ''}`} className="view-in min-w-0">
           {view.kind === 'home' && (
             <OnboardingChecklist onNavigate={(target: OnboardingTarget) =>
               goFreelance({ tab: target === 'freelance:jobs' ? 'jobs' : 'mine' })} />
@@ -468,6 +490,7 @@ function AppInner() {
               ↑ {newCount} new post{newCount === 1 ? '' : 's'} — tap to refresh
             </button>
           )}
+          {view.kind === 'messages' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading messages…" />}><MessagesPage me={me} people={people} initialPeer={initialPeer} onInitialPeerConsumed={consumeInitialPeer} goProfile={(id) => go({ kind: 'profile', userId: id })} onUnreadTotal={onMsgUnreadTotal} /></Suspense></ErrorBoundary>}
           {view.kind === 'events' && <EventsView me={me} />}
           {view.kind === 'marketplace' && <MarketplaceView me={me} openChat={openChat} goProfile={(id) => go({ kind: 'profile', userId: id })} />}
           {view.kind === 'freelance' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading freelance…" />}><FreelanceView me={me} target={freelanceTarget} onTargetConsumed={clearFreelanceTarget} goProfile={(id) => go({ kind: 'profile', userId: id })} openChat={(u) => openChat(u as User)} /></Suspense></ErrorBoundary>}
@@ -511,10 +534,10 @@ function AppInner() {
             <Composer me={me} groupId={view.kind === 'group' ? view.group.id : 0} onPosted={async () => { await loadPosts(view) }} />
           )}
 
-          {postsLoading && view.kind !== 'groups' && view.kind !== 'events' && view.kind !== 'marketplace' && view.kind !== 'freelance' && view.kind !== 'wallet' && view.kind !== 'admin' && view.kind !== 'fees'
+          {postsLoading && view.kind !== 'groups' && view.kind !== 'events' && view.kind !== 'marketplace' && view.kind !== 'freelance' && view.kind !== 'wallet' && view.kind !== 'admin' && view.kind !== 'fees' && view.kind !== 'messages'
             ? <ViewSkeleton label="Loading posts…" />
             : <>
-              {view.kind !== 'groups' && view.kind !== 'search' && view.kind !== 'events' && view.kind !== 'marketplace' && view.kind !== 'freelance' && view.kind !== 'wallet' && view.kind !== 'admin' && view.kind !== 'fees' && (
+              {view.kind !== 'groups' && view.kind !== 'search' && view.kind !== 'events' && view.kind !== 'marketplace' && view.kind !== 'freelance' && view.kind !== 'wallet' && view.kind !== 'admin' && view.kind !== 'fees' && view.kind !== 'messages' && (
                 <PostList me={me} posts={posts} reload={async () => { await loadPosts(view); await refreshSide() }} goProfile={(id) => go({ kind: 'profile', userId: id })}
                   empty={view.kind === 'home' ? (
                     <GuidedEmptyState icon="👋" title="Your feed is quiet — start something"
@@ -551,7 +574,7 @@ function AppInner() {
             </>}
         </section>
 
-        <aside aria-label="People, shoutbox and chat" className="min-w-0 space-y-6">
+        <aside aria-label="People and shoutbox" className={`min-w-0 space-y-6 ${view.kind === 'messages' ? 'hidden' : ''}`}>
           <section className={card}>
             <h2 className="font-extrabold text-slate-900 dark:text-white">People</h2>
             {people.length === 0 && (
@@ -576,19 +599,19 @@ function AppInner() {
 
           <Shoutbox shouts={shouts} refresh={refreshSide} goProfile={(id) => go({ kind: 'profile', userId: id })} />
 
-          {chatWith && <ChatPanel me={me} person={chatWith} messages={messages} reload={() => openChat(chatWith)} />}
         </aside>
       </main>
-      <MobileNav view={view} meId={me.id} go={go} />
+      <MobileNav view={view} meId={me.id} go={go} msgUnread={msgUnread} />
     </div>
   )
 }
 
-function MobileNav({ view, meId, go }: { view: View; meId: number; go: (v: View) => Promise<void> }) {
+function MobileNav({ view, meId, go, msgUnread }: { view: View; meId: number; go: (v: View) => Promise<void>; msgUnread: number }) {
   const { t } = useI18n()
-  const items: { label: string; icon: string; target: View; active: boolean }[] = [
+  const items: { label: string; icon: string; target: View; active: boolean; badge?: number }[] = [
     { label: t('nav.feed'), icon: '🏠', target: { kind: 'home' }, active: view.kind === 'home' },
-    { label: t('nav.freelance'), icon: '💼', target: { kind: 'freelance' }, active: view.kind === 'freelance' },
+    { label: t('nav.chats'), icon: '💬', target: { kind: 'messages' }, active: view.kind === 'messages', badge: msgUnread },
+    { label: t('nav.jobs'), icon: '💼', target: { kind: 'freelance' }, active: view.kind === 'freelance' },
     { label: t('nav.wallet'), icon: '👛', target: { kind: 'wallet' }, active: view.kind === 'wallet' },
     { label: t('nav.market'), icon: '🛍️', target: { kind: 'marketplace' }, active: view.kind === 'marketplace' },
     { label: t('nav.more'), icon: '✦', target: { kind: 'more', tab: 'discover' }, active: view.kind === 'more' },
@@ -596,17 +619,21 @@ function MobileNav({ view, meId, go }: { view: View; meId: number; go: (v: View)
   ]
   return (
     <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden dark:border-slate-800 dark:bg-slate-950/95">
-      <ul className="mx-auto grid max-w-lg grid-cols-6">
+      <ul className="mx-auto grid max-w-lg grid-cols-7">
         {items.map((item) => (
           <li key={item.label}>
             <button
               onClick={() => go(item.target)}
-              aria-label={item.label}
+              aria-label={item.badge ? `${item.label}, ${item.badge} unread` : item.label}
               aria-current={item.active ? 'page' : undefined}
               className={`flex min-h-14 w-full flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-semibold ${item.active ? 'text-amber-700 dark:text-amber-300' : 'text-slate-500 dark:text-slate-400'}`}
             >
-              <span aria-hidden="true" className={`grid h-7 w-12 place-items-center rounded-full text-base leading-none ${item.active ? 'bg-amber-100 dark:bg-amber-950' : ''}`}>{item.icon}</span>
-              {item.label}
+              <span aria-hidden="true" className={`relative grid h-7 w-11 place-items-center rounded-full text-base leading-none ${item.active ? 'bg-amber-100 dark:bg-amber-950' : ''}`}>{item.icon}
+                {!!item.badge && item.badge > 0 && (
+                  <span className="absolute -right-0.5 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-red-500 px-1 text-[11px] font-bold text-white">{item.badge > 99 ? '99+' : item.badge}</span>
+                )}
+              </span>
+              <span className="w-full truncate text-center">{item.label}</span>
             </button>
           </li>
         ))}
@@ -709,12 +736,12 @@ function PostList({ me, posts, reload, goProfile, empty }: { me: User; posts: Po
   const repliesOf = (id: number) => comments.filter((c) => c.parentId === id)
 
   return (
-    <div className="space-y-4">
+    <div className="list-stagger space-y-4">
       {posts.map((p) => {
         const totalReactions = Object.values(p.reactions ?? {}).reduce((a, b) => a + b, 0)
         const topReactions = REACTIONS.filter(([kind]) => (p.reactions?.[kind] ?? 0) > 0)
         return (
-        <article key={p.id} className={card}>
+        <article key={p.id} className={`${card} list-in`}>
           <div className="flex items-center gap-3">
             <button aria-label={`View ${p.author}'s profile`} onClick={() => goProfile(p.authorId)}><Avatar user={{ name: p.author, avatarUrl: p.authorAvatar }} /></button>
             <div className="min-w-0">
@@ -749,8 +776,8 @@ function PostList({ me, posts, reload, goProfile, empty }: { me: User; posts: Po
             </p>
           )}
           <div className="relative mt-3 flex flex-wrap gap-2">
-            <button onClick={() => setPickerFor(pickerFor === p.id ? null : p.id)}
-              className={`rounded-full px-4 py-1.5 text-sm font-semibold ${p.myReaction ? 'bg-amber-500 text-white' : 'bg-slate-100 dark:bg-slate-800'}`}>
+            <button key={p.myReaction ?? 'none'} onClick={() => setPickerFor(pickerFor === p.id ? null : p.id)}
+              className={`min-h-11 rounded-full px-4 py-1.5 text-sm font-semibold ${p.myReaction ? 'pop bg-amber-500 text-white' : 'bg-slate-100 dark:bg-slate-800'}`}>
               {p.myReaction ? `${REACTIONS.find(([k]) => k === p.myReaction)?.[1]} ${p.myReaction}` : '👍 React'} · {totalReactions}
             </button>
             {pickerFor === p.id && (
@@ -1096,53 +1123,6 @@ function Shoutbox({ shouts, refresh, goProfile }: { shouts: Shout[]; refresh: ()
         <input value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void send() }} aria-label="Shout something" placeholder="Shout something…" className="min-w-0 flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
         <button onClick={() => void send()} className="rounded-full bg-amber-500 px-4 py-2 text-sm font-bold text-white">Shout</button>
       </div>
-    </section>
-  )
-}
-
-function ChatPanel({ me, person, messages, reload }: { me: User; person: User; messages: Message[]; reload: () => Promise<void> }) {
-  const [draft, setDraft] = useState('')
-  const inputRef = useRef<HTMLInputElement>(null)
-  async function send() {
-    if (!draft.trim()) return
-    await act(async () => {
-      await api(`/api/messages/${person.id}`, { method: 'POST', body: JSON.stringify({ body: draft }) })
-      setDraft('')
-      await reload()
-    }, 'Could not send message')
-  }
-  return (
-    <section className={card} aria-live="polite">
-      <div className="flex items-center gap-2">
-        <h2 className="font-extrabold text-slate-900 dark:text-white">Chat with {person.name}</h2>
-        <span className="ml-auto"><ReportBlockMenu targetType="user" targetId={person.id} ownerId={person.id} meId={me.id} ownerName={person.name} /></span>
-      </div>
-      <div className="mt-4 max-h-72 space-y-2 overflow-y-auto">
-        {messages.length === 0 && (
-          <div className="rounded-2xl border border-dashed border-slate-300 p-4 text-center dark:border-slate-700">
-            <p aria-hidden="true" className="text-2xl">💬</p>
-            <p className="mt-1 text-sm font-bold text-slate-900 dark:text-white">No messages with {person.name.split(' ')[0]} yet</p>
-            <p className="mt-0.5 text-xs text-slate-500">A short hello and what you need (or offer) gets replies fastest.</p>
-            <button className={`${btn} mt-3`} onClick={() => {
-              setDraft(`Hi ${person.name.split(' ')[0]}! `)
-              inputRef.current?.focus()
-            }}>👋 Start with a hello</button>
-          </div>
-        )}
-        {messages.map((m) => (
-          <div key={m.id} className={m.fromId === me.id ? 'flex justify-end' : 'flex items-start gap-1'}>
-            <p className={`max-w-[85%] break-words rounded-2xl px-3.5 py-2 text-sm ${m.fromId === me.id ? 'bg-amber-500 text-white' : 'bg-slate-100 dark:bg-slate-800'}`}>{m.body}</p>
-            {m.fromId !== me.id && (
-              <ReportBlockMenu targetType="message" targetId={m.id} ownerId={m.fromId} meId={me.id} ownerName={person.name} />
-            )}
-          </div>
-        ))}
-      </div>
-      <div className="mt-4 flex gap-2">
-        <input ref={inputRef} value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} aria-label={`Message ${person.name}`} placeholder="Message…" className="min-w-0 flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
-        <button onClick={send} className="rounded-full bg-amber-500 px-4 py-2 text-sm font-bold text-white">Send</button>
-      </div>
-      <button onClick={reload} className="mt-3 text-xs font-semibold text-slate-500">Refresh messages</button>
     </section>
   )
 }
