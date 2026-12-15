@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { InfiniteSentinel, ViewSkeleton, act, api, btn, btnGhost, card, chip, input, responsiveImg, toast, useInfiniteList } from './ui'
 import { GuidedEmptyState } from './Onboarding'
 import type { ChatPeer } from './Messages'
+import { BadgeChips } from './Badges'
 
 // Dedicated Find People page (/people). App owns routing; this module
 // owns the directory list, search/filter, and the friend/follow/message
@@ -323,6 +324,7 @@ export default function PeoplePage({ me, openChat, goProfile, refreshSide }: {
                         )}
                       </button>
 
+                      <div className="mt-1"><BadgeChips userId={person.id} max={3} /></div>
                       {snippet && (
                         <p className={`mt-1 line-clamp-2 break-words text-sm ${person.headline
                           ? 'font-semibold text-slate-800 dark:text-slate-100'

@@ -1,0 +1,1175 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { act, api, btn, btnGhost, card, chip, EmptyState, input, toast, ViewSkeleton } from './ui'
+
+// Badges (catalog / gallery / admin awarding) + profile README.
+//
+// The README markdown renderer below builds React elements only — it
+// never uses dangerouslySetInnerHTML and never interprets raw HTML, so
+// markup in a README shows up as literal text. Links are limited to
+// http/https/mailto and images to https or same-origin /uploads/.
+
+export type Badge = {
+  key: string
+  name: string
+  icon: string
+  description: string
+  criteria: string
+  category: 'admin' | 'user' | 'work' | 'community'
+  tier: 'bronze' | 'silver' | 'gold' | 'platinum' | 'special'
+  earned?: boolean
+  awardedAt?: string
+  source?: string
+  note?: string
+  progress?: { current: number; target: number; label: string }
+  holders?: number
+  manual?: boolean
+}
+
+type UserBadgesResponse = { userId: number; username: string; badges: Badge[] }
+type CatalogResponse = { catalog: Badge[]; mine: Badge[] }
+type ReadmeResponse = { markdown: string; updatedAt?: string }
+
+const CATEGORIES: { key: Badge['category']; label: string; hint: string }[] = [
+  { key: 'admin', label: 'Admin', hint: 'Roles and honours granted by the KudiCircle team.' },
+  { key: 'user', label: 'User', hint: 'Milestones for showing up and building your profile.' },
+  { key: 'work', label: 'Work', hint: 'Earned through jobs, hiring and getting paid.' },
+  { key: 'community', label: 'Community', hint: 'Earned by helping other people in the circle.' },
+]
+
+const TIER_LABEL: Record<Badge['tier'], string> = {
+  bronze: 'Bronze', silver: 'Silver', gold: 'Gold', platinum: 'Platinum', special: 'Special',
+}
+
+/** Founder/Admin (and any admin-category) badges get the gold treatment. */
+function isStandout(b: Badge): boolean {
+  return b.category === 'admin' || /founder|admin/i.test(`${b.key} ${b.name}`)
+}
+
+function tierClasses(b: Badge): string {
+  if (isStandout(b)) {
+    return 'border-amber-400/70 bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-400 text-amber-950 shadow-[0_1px_6px_rgb(245_158_11/0.45)] dark:border-amber-500/60 dark:from-amber-500 dark:via-yellow-400 dark:to-amber-600 dark:text-amber-950'
+  }
+  switch (b.tier) {
+    case 'gold':
+      return 'border-yellow-400/70 bg-gradient-to-r from-yellow-100 to-amber-200 text-amber-900 dark:border-yellow-600/60 dark:from-yellow-900/70 dark:to-amber-900/70 dark:text-yellow-100'
+    case 'platinum':
+      return 'border-cyan-300/80 bg-gradient-to-r from-slate-100 via-cyan-50 to-slate-200 text-slate-800 dark:border-cyan-700/60 dark:from-slate-800 dark:via-cyan-950 dark:to-slate-800 dark:text-cyan-100'
+    case 'special':
+      return 'border-violet-300/80 bg-gradient-to-r from-violet-100 to-fuchsia-100 text-violet-900 dark:border-violet-700/60 dark:from-violet-950 dark:to-fuchsia-950 dark:text-violet-100'
+    case 'silver':
+      return 'border-slate-300 bg-gradient-to-r from-slate-50 to-slate-200 text-slate-700 dark:border-slate-600 dark:from-slate-800 dark:to-slate-700 dark:text-slate-100'
+    default: // bronze
+      return 'border-orange-300/80 bg-gradient-to-r from-orange-50 to-amber-100 text-orange-900 dark:border-orange-800/70 dark:from-orange-950/70 dark:to-amber-950/70 dark:text-orange-100'
+  }
+}
+
+function badgeTitle(b: Badge): string {
+  const parts = [b.name, b.description || b.criteria]
+  if (b.awardedAt) parts.push(`Awarded ${formatDate(b.awardedAt)}`)
+  if (b.note) parts.push(b.note)
+  return parts.filter(Boolean).join(' — ')
+}
+
+function formatDate(value?: string): string {
+  if (!value) return ''
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return ''
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
+function sortBadges(badges: Badge[]): Badge[] {
+  const rank = (b: Badge) =>
+    (isStandout(b) ? 0 : 1) * 10 +
+    ({ special: 0, platinum: 1, gold: 2, silver: 3, bronze: 4 } as const)[b.tier]
+  return [...badges].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
+}
+
+// --- Per-user badge cache (module-level, in-flight deduped) ---
+// BadgeChips mounts in many places at once (feed, comments, people);
+// without this every avatar row would refetch the same user's badges.
+
+const badgeCache = new Map<number, Badge[]>()
+const badgeInflight = new Map<number, Promise<Badge[]>>()
+
+function fetchUserBadges(userId: number): Promise<Badge[]> {
+  const cached = badgeCache.get(userId)
+  if (cached) return Promise.resolve(cached)
+  const pending = badgeInflight.get(userId)
+  if (pending) return pending
+  const req = api<UserBadgesResponse>(`/api/users/${userId}/badges`)
+    .then((res) => {
+      const badges = Array.isArray(res?.badges) ? res.badges : []
+      badgeCache.set(userId, badges)
+      return badges
+    })
+    .finally(() => { badgeInflight.delete(userId) })
+  badgeInflight.set(userId, req)
+  return req
+}
+
+/** Drop cached chips after an award/revoke (or all of them). */
+export function invalidateBadgeCache(userId?: number) {
+  if (userId === undefined) badgeCache.clear()
+  else badgeCache.delete(userId)
+}
+
+export function BadgeChips({ userId, max = 4, size = 'sm' }: {
+  userId: number
+  max?: number
+  size?: 'sm' | 'md'
+}) {
+  const [badges, setBadges] = useState<Badge[] | null>(() => badgeCache.get(userId) ?? null)
+
+  useEffect(() => {
+    let live = true
+    setBadges(badgeCache.get(userId) ?? null)
+    fetchUserBadges(userId)
+      .then((rows) => { if (live) setBadges(rows) })
+      .catch(() => { if (live) setBadges([]) }) // chips are decoration: fail silent
+    return () => { live = false }
+  }, [userId])
+
+  if (!badges || badges.length === 0) return null
+  const shown = sortBadges(badges).slice(0, Math.max(0, max))
+  const extra = badges.length - shown.length
+  const sizeCls = size === 'md'
+    ? 'min-h-8 gap-1.5 px-3 py-1 text-xs'
+    : 'min-h-6 gap-1 px-2 py-0.5 text-[11px]'
+
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5 align-middle">
+      {shown.map((b) => (
+        <span
+          key={b.key}
+          title={badgeTitle(b)}
+          aria-label={`${b.name} badge${b.description ? `: ${b.description}` : ''}`}
+          className={`inline-flex items-center rounded-full border font-extrabold leading-none ${sizeCls} ${tierClasses(b)}`}
+        >
+          <span aria-hidden="true">{b.icon || '🏅'}</span>
+          <span>{b.name}</span>
+        </span>
+      ))}
+      {extra > 0 && (
+        <span
+          title={sortBadges(badges).slice(shown.length).map((b) => b.name).join(', ')}
+          className={`inline-flex items-center rounded-full border border-slate-300 bg-slate-100 font-extrabold leading-none text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 ${sizeCls}`}
+        >
+          +{extra}
+        </span>
+      )}
+    </span>
+  )
+}
+
+// --- Badge gallery ---
+
+function ProgressBar({ progress }: { progress: NonNullable<Badge['progress']> }) {
+  const pct = progress.target > 0
+    ? Math.min(100, Math.max(0, (progress.current / progress.target) * 100))
+    : 0
+  return (
+    <div className="mt-3">
+      <div
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={progress.target}
+        aria-valuenow={Math.min(progress.current, progress.target)}
+        aria-label={progress.label}
+        className="h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800"
+      >
+        <div className="h-full rounded-full bg-amber-500 transition-[width]" style={{ width: `${pct}%` }} />
+      </div>
+      <p className="mt-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
+        {progress.label} · {progress.current}/{progress.target}
+      </p>
+    </div>
+  )
+}
+
+function GalleryCard({ badge }: { badge: Badge }) {
+  const earned = badge.earned === true
+  return (
+    <article
+      className={`${card} ${earned ? 'border-amber-300 dark:border-amber-800' : 'border-dashed'}`}
+      aria-label={`${badge.name} badge, ${earned ? 'earned' : 'not earned yet'}`}
+    >
+      <div className="flex items-start gap-3">
+        <span
+          aria-hidden="true"
+          className={`grid h-12 w-12 shrink-0 place-items-center rounded-2xl border text-2xl ${tierClasses(badge)} ${earned ? '' : 'opacity-50 grayscale'}`}
+        >
+          {badge.icon || '🏅'}
+        </span>
+        <div className="min-w-0 flex-1">
+          <h3 className="flex flex-wrap items-center gap-2 font-extrabold text-slate-900 dark:text-white">
+            <span className="min-w-0 break-words">{badge.name}</span>
+            <span className={`rounded-full border px-2 py-0.5 text-[11px] font-extrabold leading-none ${tierClasses(badge)}`}>
+              {TIER_LABEL[badge.tier]}
+            </span>
+            {earned && (
+              <span className="rounded-full bg-green-100 px-2 py-0.5 text-[11px] font-extrabold leading-none text-green-800 dark:bg-green-950 dark:text-green-200">
+                ✓ Earned
+              </span>
+            )}
+          </h3>
+          {badge.description && (
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{badge.description}</p>
+          )}
+        </div>
+      </div>
+
+      {badge.criteria && (
+        <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">
+          <span className="font-bold text-slate-700 dark:text-slate-200">How to earn: </span>
+          {badge.criteria}
+        </p>
+      )}
+      {badge.manual !== undefined && (
+        <p className="mt-1 text-xs font-semibold text-slate-400 dark:text-slate-500">
+          {badge.manual ? 'Awarded by an admin' : 'Earned automatically'}
+        </p>
+      )}
+
+      {!earned && badge.progress && <ProgressBar progress={badge.progress} />}
+
+      <p className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs font-semibold text-slate-400 dark:text-slate-500">
+        {badge.holders !== undefined && (
+          <span>{badge.holders === 0 ? 'No holders yet' : badge.holders === 1 ? '1 holder' : `${badge.holders} holders`}</span>
+        )}
+        {earned && badge.awardedAt && <span>Awarded {formatDate(badge.awardedAt)}</span>}
+        {earned && badge.source && <span>Source: {badge.source}</span>}
+      </p>
+      {earned && badge.note && (
+        <p className="mt-2 rounded-2xl bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+          “{badge.note}”
+        </p>
+      )}
+    </article>
+  )
+}
+
+export function BadgeGalleryPage({ meId, isAdmin }: { meId: number; isAdmin?: boolean }) {
+  const [data, setData] = useState<CatalogResponse | null>(null)
+  const [error, setError] = useState('')
+  const [filter, setFilter] = useState<'all' | 'earned' | 'todo'>('all')
+
+  const load = useCallback(async () => {
+    setError('')
+    try {
+      const res = await api<CatalogResponse>('/api/badges')
+      setData({ catalog: res?.catalog ?? [], mine: res?.mine ?? [] })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load badges')
+    }
+  }, [])
+
+  useEffect(() => { void load() }, [load])
+
+  if (!data && !error) return <ViewSkeleton label="Loading badges…" />
+  if (!data) {
+    return (
+      <div className="space-y-4">
+        <EmptyState title="Badges could not load" hint={error} />
+        <div className="text-center">
+          <button type="button" className={btn} onClick={() => void load()}>Try again</button>
+        </div>
+      </div>
+    )
+  }
+
+  const earnedKeys = new Set(data.mine.map((b) => b.key))
+  // Trust catalog.earned, but backfill from `mine` in case the catalog
+  // rows arrive without the viewer fields.
+  const catalog = data.catalog.map((b) => ({ ...b, earned: b.earned ?? earnedKeys.has(b.key) }))
+  const earnedCount = catalog.filter((b) => b.earned).length
+  const visible = (b: Badge) => filter === 'all' || (filter === 'earned') === (b.earned === true)
+
+  return (
+    <div className="space-y-6">
+      <section className={card}>
+        <h2 className="text-xl font-extrabold text-slate-900 dark:text-white">🏅 Badges</h2>
+        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+          You have earned {earnedCount} of {catalog.length} badges.
+          {isAdmin ? ' As an admin you can award manual badges from any profile.' : ''}
+        </p>
+        <div className="mt-3">
+          {data.mine.length > 0
+            ? <BadgeChips userId={meId} max={12} size="md" />
+            : <p className="text-sm text-slate-500 dark:text-slate-400">No badges yet — your first one is closer than you think.</p>}
+        </div>
+        <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Filter badges">
+          {([['all', 'All'], ['earned', 'Earned'], ['todo', 'Not yet']] as const).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={filter === key}
+              className={`${chip} ${filter === key ? 'bg-amber-700 text-white enabled:hover:bg-amber-800 dark:bg-amber-700 dark:enabled:hover:bg-amber-600' : ''}`}
+              onClick={() => setFilter(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {catalog.length === 0 && <EmptyState title="No badges yet" hint="The badge catalog is empty for now." />}
+
+      {CATEGORIES.map(({ key, label, hint }) => {
+        const rows = catalog.filter((b) => b.category === key && visible(b))
+        if (rows.length === 0) return null
+        return (
+          <section key={key} aria-label={`${label} badges`}>
+            <h3 className="text-base font-extrabold text-slate-900 dark:text-white">{label}</h3>
+            <p className="mb-3 text-sm text-slate-500 dark:text-slate-400">{hint}</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {rows.map((b) => <GalleryCard key={b.key} badge={b} />)}
+            </div>
+          </section>
+        )
+      })}
+    </div>
+  )
+}
+
+// --- Admin award / revoke panel (shown on a profile) ---
+
+export function AdminBadgePanel({ userId, userName }: { userId: number; userName: string }) {
+  const [catalog, setCatalog] = useState<Badge[] | null>(null)
+  const [current, setCurrent] = useState<Badge[] | null>(null)
+  const [error, setError] = useState('')
+  const [note, setNote] = useState('')
+  const [busyKey, setBusyKey] = useState('')
+
+  const load = useCallback(async () => {
+    setError('')
+    try {
+      const [cat, mine] = await Promise.all([
+        api<CatalogResponse>('/api/badges'),
+        api<UserBadgesResponse>(`/api/users/${userId}/badges`),
+      ])
+      setCatalog(cat?.catalog ?? [])
+      setCurrent(mine?.badges ?? [])
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load badges')
+    }
+  }, [userId])
+
+  useEffect(() => { void load() }, [load])
+
+  const award = async (badge: Badge) => {
+    setBusyKey(badge.key)
+    const ok = await act(async () => {
+      await api(`/api/admin/users/${userId}/badges`, {
+        method: 'POST',
+        body: JSON.stringify({ key: badge.key, note: note.trim() || undefined }),
+      })
+    }, 'Could not award that badge')
+    setBusyKey('')
+    if (!ok) return
+    toast(`${badge.name} awarded to ${userName}`, 'success')
+    setNote('')
+    invalidateBadgeCache(userId)
+    void load()
+  }
+
+  const revoke = async (badge: Badge) => {
+    if (!window.confirm(`Revoke the ${badge.name} badge from ${userName}?`)) return
+    setBusyKey(badge.key)
+    const ok = await act(async () => {
+      await api(`/api/admin/users/${userId}/badges/${encodeURIComponent(badge.key)}`, { method: 'DELETE' })
+    }, 'Could not revoke that badge')
+    setBusyKey('')
+    if (!ok) return
+    toast(`${badge.name} revoked from ${userName}`, 'success')
+    invalidateBadgeCache(userId)
+    void load()
+  }
+
+  if (!catalog || !current) {
+    if (error) {
+      return (
+        <section className={card} aria-label={`Admin badges for ${userName}`}>
+          <EmptyState title="Badge panel could not load" hint={error} />
+          <div className="mt-3 text-center">
+            <button type="button" className={btnGhost} onClick={() => void load()}>Try again</button>
+          </div>
+        </section>
+      )
+    }
+    return <ViewSkeleton label="Loading badge panel…" />
+  }
+
+  const held = new Map(current.map((b) => [b.key, b]))
+  const flaggedManual = catalog.filter((b) => b.manual)
+  // If the backend does not flag manual badges yet, offer the whole
+  // catalog rather than an empty panel; the server still has final say.
+  const awardable = flaggedManual.length > 0 ? flaggedManual : catalog
+
+  return (
+    <section className={card} aria-label={`Admin badges for ${userName}`}>
+      <h3 className="font-extrabold text-slate-900 dark:text-white">🛡️ Admin badges — {userName}</h3>
+      <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+        Award or revoke manual badges. Automatic badges are earned by activity and cannot be revoked here.
+      </p>
+
+      <h4 className="mt-4 text-sm font-extrabold text-slate-700 dark:text-slate-200">
+        Current badges ({current.length})
+      </h4>
+      {current.length === 0 ? (
+        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{userName} has no badges yet.</p>
+      ) : (
+        <ul className="mt-2 space-y-2">
+          {sortBadges(current).map((b) => (
+            <li key={b.key} className="flex flex-wrap items-center gap-2 rounded-2xl bg-slate-50 px-3 py-2 dark:bg-slate-800/60">
+              <span aria-hidden="true">{b.icon || '🏅'}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-bold text-slate-900 dark:text-white">{b.name}</span>
+                <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
+                  {[b.source ? `Source: ${b.source}` : '', b.awardedAt ? formatDate(b.awardedAt) : '', b.note ?? '']
+                    .filter(Boolean).join(' · ') || '—'}
+                </span>
+              </span>
+              {b.manual ? (
+                <button
+                  type="button"
+                  className={btnGhost}
+                  disabled={busyKey === b.key}
+                  onClick={() => void revoke(b)}
+                >
+                  {busyKey === b.key ? 'Revoking…' : 'Revoke'}
+                </button>
+              ) : (
+                <span className="rounded-full bg-slate-200 px-2.5 py-1 text-[11px] font-extrabold text-slate-500 dark:bg-slate-700 dark:text-slate-300">
+                  Automatic
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <label className="mt-4 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+        Note (optional, shown with the badge)
+        <input
+          className={`${input} mt-1`}
+          value={note}
+          maxLength={200}
+          placeholder="e.g. Helped launch the community in December"
+          onChange={(e) => setNote(e.target.value)}
+        />
+      </label>
+
+      <h4 className="mt-4 text-sm font-extrabold text-slate-700 dark:text-slate-200">Award a badge</h4>
+      {awardable.length === 0 ? (
+        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">No manual badges in the catalog yet.</p>
+      ) : (
+        <ul className="mt-2 space-y-2">
+          {awardable.map((b) => {
+            const already = held.has(b.key)
+            return (
+              <li key={b.key} className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200/80 px-3 py-2 dark:border-slate-800">
+                <span aria-hidden="true" className="text-lg">{b.icon || '🏅'}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-bold text-slate-900 dark:text-white">
+                    {b.name} <span className="font-semibold text-slate-400">· {TIER_LABEL[b.tier]}</span>
+                  </span>
+                  <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
+                    {b.description || b.criteria}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  className={already ? btnGhost : btn}
+                  disabled={already || busyKey === b.key}
+                  onClick={() => void award(b)}
+                >
+                  {already ? 'Held' : busyKey === b.key ? 'Awarding…' : 'Award'}
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+// --- Safe markdown renderer (React elements only, no raw HTML) ---
+
+const LINK_SCHEMES = ['https:', 'http:', 'mailto:']
+
+/** Returns the URL if it is safe to put in an <a href>, else null. */
+function safeLinkUrl(raw: string): string | null {
+  const url = raw.trim()
+  // oxlint-disable-next-line no-control-regex -- rejecting control chars in URLs is the point
+  if (!url || /[\s<>"'`\\]/.test(url) || /[\u0000-\u001f\u007f]/.test(url)) return null
+  try {
+    const parsed = new URL(url)
+    return LINK_SCHEMES.includes(parsed.protocol) ? url : null
+  } catch {
+    return null // relative / protocol-relative / malformed: not allowed
+  }
+}
+
+/** Images: https anywhere, or same-origin /uploads/ paths only. */
+function safeImageUrl(raw: string): string | null {
+  const url = raw.trim()
+  // oxlint-disable-next-line no-control-regex -- rejecting control chars in URLs is the point
+  if (!url || /[\s<>"'`\\]/.test(url) || /[\u0000-\u001f\u007f]/.test(url)) return null
+  if (url.startsWith('/uploads/')) {
+    // No traversal or protocol-relative tricks inside the upload path.
+    return url.split('/').includes('..') ? null : url
+  }
+  try {
+    return new URL(url).protocol === 'https:' ? url : null
+  } catch {
+    return null
+  }
+}
+
+type KeyGen = { next: () => string }
+function keyGen(prefix: string): KeyGen {
+  let n = 0
+  return { next: () => `${prefix}-${n++}` }
+}
+
+const LINK_CLS = 'font-semibold text-amber-700 underline decoration-amber-300 underline-offset-2 hover:text-amber-800 dark:text-amber-400 dark:decoration-amber-700 dark:hover:text-amber-300'
+
+/** Inline markdown: code, images, links, bold/italic/strike, autolinks.
+ *  Anything else — including raw HTML tags — stays literal text. */
+function renderInline(text: string, kg: KeyGen): ReactNode[] {
+  const out: ReactNode[] = []
+  let buf = ''
+  const flush = () => { if (buf) { out.push(buf); buf = '' } }
+  let i = 0
+
+  while (i < text.length) {
+    const rest = text.slice(i)
+    let m: RegExpExecArray | null
+
+    // Backslash escape: \* \# etc. render the literal character.
+    if (text[i] === '\\' && i + 1 < text.length && /[\\`*_{}[\]()#+\-.!|~<>]/.test(text[i + 1])) {
+      buf += text[i + 1]
+      i += 2
+      continue
+    }
+
+    // Inline code (single or multi backtick run).
+    if ((m = /^(`+)([\s\S]*?)\1/.exec(rest)) && m[2] !== undefined) {
+      flush()
+      out.push(
+        <code key={kg.next()} className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[0.85em] text-slate-800 dark:bg-slate-800 dark:text-slate-100">
+          {m[2].replace(/^ | $/g, '')}
+        </code>,
+      )
+      i += m[0].length
+      continue
+    }
+
+    // Image ![alt](url) — unsafe URLs degrade to their alt text.
+    if ((m = /^!\[([^\]]*)\]\(\s*((?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"]*")?\s*\)/.exec(rest))) {
+      const src = safeImageUrl(m[2])
+      flush()
+      out.push(src ? (
+        <img
+          key={kg.next()}
+          src={src}
+          alt={m[1]}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          className="my-2 block h-auto max-w-full rounded-2xl"
+        />
+      ) : (m[1] || ''))
+      i += m[0].length
+      continue
+    }
+
+    // Link [text](url) — unsafe URLs degrade to plain link text.
+    if ((m = /^\[([^\]]+)\]\(\s*((?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"]*")?\s*\)/.exec(rest))) {
+      const href = safeLinkUrl(m[2])
+      flush()
+      out.push(href ? (
+        <a key={kg.next()} href={href} target="_blank" rel="noopener noreferrer nofollow" className={LINK_CLS}>
+          {renderInline(m[1], kg)}
+        </a>
+      ) : renderInline(m[1], kg))
+      i += m[0].length
+      continue
+    }
+
+    // Autolink <https://…> / <mailto:…>
+    if ((m = /^<((?:https?|mailto):[^>\s]+)>/i.exec(rest))) {
+      const href = safeLinkUrl(m[1])
+      if (href) {
+        flush()
+        out.push(
+          <a key={kg.next()} href={href} target="_blank" rel="noopener noreferrer nofollow" className={`${LINK_CLS} break-all`}>
+            {m[1].replace(/^mailto:/i, '')}
+          </a>,
+        )
+        i += m[0].length
+        continue
+      }
+    }
+
+    // Bold **…** / __…__
+    if ((m = /^(\*\*|__)(?=\S)([\s\S]*?\S)\1/.exec(rest))) {
+      flush()
+      out.push(<strong key={kg.next()} className="font-extrabold">{renderInline(m[2], kg)}</strong>)
+      i += m[0].length
+      continue
+    }
+
+    // Strikethrough ~~…~~
+    if ((m = /^~~(?=\S)([\s\S]*?\S)~~/.exec(rest))) {
+      flush()
+      out.push(<del key={kg.next()}>{renderInline(m[1], kg)}</del>)
+      i += m[0].length
+      continue
+    }
+
+    // Italic *…* / _…_ (underscores only at word boundaries, so
+    // snake_case_names stay literal).
+    if ((m = /^\*(?=\S)([^*\n]*?\S)\*/.exec(rest)) ||
+        (m = /^_(?=\S)([^_\n]*?\S)_(?![A-Za-z0-9])/.exec(rest)) && !(i > 0 && /[A-Za-z0-9]/.test(text[i - 1]))) {
+      flush()
+      out.push(<em key={kg.next()}>{renderInline(m[1], kg)}</em>)
+      i += m[0].length
+      continue
+    }
+
+    // Bare URL https://… (trailing sentence punctuation stays text).
+    if ((m = /^https?:\/\/[^\s<>"']+/.exec(rest))) {
+      const trimmed = m[0].replace(/[.,;:!?)\]]+$/, '')
+      const href = safeLinkUrl(trimmed)
+      if (href) {
+        flush()
+        out.push(
+          <a key={kg.next()} href={href} target="_blank" rel="noopener noreferrer nofollow" className={`${LINK_CLS} break-all`}>
+            {trimmed}
+          </a>,
+        )
+        i += trimmed.length
+        continue
+      }
+    }
+
+    buf += text[i]
+    i += 1
+  }
+  flush()
+  return out
+}
+
+const HEADING_CLS = [
+  'mt-5 text-2xl font-extrabold text-slate-900 first:mt-0 dark:text-white',
+  'mt-5 text-xl font-extrabold text-slate-900 first:mt-0 dark:text-white',
+  'mt-4 text-lg font-extrabold text-slate-900 first:mt-0 dark:text-white',
+  'mt-4 text-base font-extrabold text-slate-900 first:mt-0 dark:text-white',
+  'mt-3 text-sm font-extrabold uppercase tracking-wide text-slate-700 first:mt-0 dark:text-slate-200',
+  'mt-3 text-sm font-extrabold text-slate-500 first:mt-0 dark:text-slate-400',
+]
+
+function splitTableRow(line: string): string[] {
+  return line.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim())
+}
+
+function isTableSeparator(line: string): boolean {
+  const cells = splitTableRow(line)
+  return cells.length > 0 && cells.every((c) => /^:?-{1,}:?$/.test(c))
+}
+
+type ListItem = { indent: number; ordered: boolean; task: boolean | null; text: string }
+
+function parseListItem(line: string): ListItem | null {
+  const m = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/.exec(line)
+  if (!m) return null
+  const task = /^\[([ xX])\]\s+(.*)$/.exec(m[3])
+  return {
+    indent: m[1].replace(/\t/g, '  ').length,
+    ordered: /\d/.test(m[2]),
+    task: task ? task[1].toLowerCase() === 'x' : null,
+    text: task ? task[2] : m[3],
+  }
+}
+
+/** Render a run of list items, nesting by indentation. */
+function renderList(items: ListItem[], start: number, baseIndent: number, kg: KeyGen): { node: ReactNode; next: number } {
+  const ordered = items[start].ordered
+  const rows: ReactNode[] = []
+  let i = start
+  while (i < items.length && items[i].indent >= baseIndent) {
+    if (items[i].indent > baseIndent) break // handled as a child below
+    const item = items[i]
+    i += 1
+    let child: ReactNode = null
+    if (i < items.length && items[i].indent > baseIndent) {
+      const sub = renderList(items, i, items[i].indent, kg)
+      child = sub.node
+      i = sub.next
+    }
+    rows.push(
+      <li key={kg.next()} className={item.task !== null ? 'flex items-start gap-2' : undefined}>
+        {item.task !== null && (
+          <input
+            type="checkbox"
+            checked={item.task}
+            disabled
+            aria-label={item.task ? 'Done' : 'Not done'}
+            className="mt-1 h-4 w-4 shrink-0 accent-amber-600"
+          />
+        )}
+        <span className="min-w-0">
+          <span className={item.task ? 'text-slate-400 line-through dark:text-slate-500' : undefined}>
+            {renderInline(item.text, kg)}
+          </span>
+          {child}
+        </span>
+      </li>,
+    )
+  }
+  const cls = ordered
+    ? 'my-2 list-decimal space-y-1 pl-6 marker:font-bold marker:text-amber-600'
+    : 'my-2 list-disc space-y-1 pl-6 marker:text-amber-600'
+  return {
+    node: ordered
+      ? <ol key={kg.next()} className={cls}>{rows}</ol>
+      : <ul key={kg.next()} className={cls}>{rows}</ul>,
+    next: i,
+  }
+}
+
+/** Block-level markdown -> React elements. Exported for reuse/preview. */
+export function ReadmeMarkdown({ markdown }: { markdown: string }) {
+  const kg = keyGen('md')
+  const lines = markdown.replace(/\r\n?/g, '\n').split('\n')
+  const blocks: ReactNode[] = []
+  let i = 0
+
+  const isBlockStart = (idx: number): boolean => {
+    const line = lines[idx]
+    return /^\s*```/.test(line) || /^#{1,6}\s/.test(line) || /^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line) ||
+      /^\s*>/.test(line) || parseListItem(line) !== null ||
+      (line.includes('|') && idx + 1 < lines.length && isTableSeparator(lines[idx + 1]))
+  }
+
+  while (i < lines.length) {
+    const line = lines[i]
+    if (!line.trim()) { i += 1; continue }
+    let m: RegExpExecArray | null
+
+    // Fenced code block ``` … ```
+    if (/^\s*```/.test(line)) {
+      const body: string[] = []
+      i += 1
+      while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) { body.push(lines[i]); i += 1 }
+      i += 1 // closing fence (or EOF)
+      blocks.push(
+        <pre key={kg.next()} className="my-3 overflow-x-auto rounded-2xl bg-slate-900 p-4 font-mono text-[13px] leading-relaxed text-slate-100 dark:bg-slate-950 dark:ring-1 dark:ring-slate-800">
+          <code>{body.join('\n')}</code>
+        </pre>,
+      )
+      continue
+    }
+
+    // Heading # … ######
+    if ((m = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line))) {
+      const level = m[1].length
+      const Tag = `h${level}` as 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6'
+      blocks.push(<Tag key={kg.next()} className={HEADING_CLS[level - 1]}>{renderInline(m[2], kg)}</Tag>)
+      i += 1
+      continue
+    }
+
+    // Horizontal rule
+    if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+      blocks.push(<hr key={kg.next()} className="my-5 border-slate-200 dark:border-slate-800" />)
+      i += 1
+      continue
+    }
+
+    // Blockquote (consecutive > lines, rendered recursively)
+    if (/^\s*>/.test(line)) {
+      const inner: string[] = []
+      while (i < lines.length && /^\s*>/.test(lines[i])) {
+        inner.push(lines[i].replace(/^\s*>\s?/, ''))
+        i += 1
+      }
+      blocks.push(
+        <blockquote key={kg.next()} className="my-3 border-l-4 border-amber-400 bg-amber-50/60 py-1 pl-4 pr-3 text-slate-600 dark:bg-amber-950/20 dark:text-slate-300">
+          <ReadmeMarkdown markdown={inner.join('\n')} />
+        </blockquote>,
+      )
+      continue
+    }
+
+    // Pipe table: header row + --- separator + body rows
+    if (line.includes('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
+      const head = splitTableRow(line)
+      const aligns = splitTableRow(lines[i + 1]).map((c) =>
+        c.startsWith(':') && c.endsWith(':') ? 'text-center' : c.endsWith(':') ? 'text-right' : 'text-left')
+      i += 2
+      const bodyRows: string[][] = []
+      while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
+        bodyRows.push(splitTableRow(lines[i]))
+        i += 1
+      }
+      blocks.push(
+        <div key={kg.next()} className="my-3 overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
+          <table className="w-full min-w-[320px] border-collapse text-left text-sm">
+            <thead>
+              <tr className="bg-slate-50 dark:bg-slate-800/60">
+                {head.map((cell, c) => (
+                  <th key={c} className={`px-3 py-2 font-extrabold text-slate-800 dark:text-slate-100 ${aligns[c] ?? ''}`}>
+                    {renderInline(cell, kg)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {bodyRows.map((row, r) => (
+                <tr key={r} className="border-t border-slate-100 dark:border-slate-800">
+                  {head.map((_, c) => (
+                    <td key={c} className={`px-3 py-2 align-top text-slate-600 dark:text-slate-300 ${aligns[c] ?? ''}`}>
+                      {renderInline(row[c] ?? '', kg)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>,
+      )
+      continue
+    }
+
+    // List (possibly nested / task list)
+    if (parseListItem(line)) {
+      const items: ListItem[] = []
+      while (i < lines.length) {
+        const item = parseListItem(lines[i])
+        if (!item) break
+        items.push(item)
+        i += 1
+      }
+      blocks.push(renderList(items, 0, items[0].indent, kg).node)
+      continue
+    }
+
+    // Paragraph: consecutive plain lines, soft breaks preserved.
+    const para: string[] = [line.trim()]
+    i += 1
+    while (i < lines.length && lines[i].trim() && !isBlockStart(i)) {
+      para.push(lines[i].trim())
+      i += 1
+    }
+    blocks.push(
+      <p key={kg.next()} className="my-2 leading-relaxed text-slate-700 first:mt-0 dark:text-slate-200">
+        {para.map((part, idx) => (
+          <span key={idx}>
+            {idx > 0 && <br />}
+            {renderInline(part, kg)}
+          </span>
+        ))}
+      </p>,
+    )
+  }
+
+  return <div className="min-w-0 break-words text-[15px]">{blocks}</div>
+}
+
+// --- Profile README ---
+
+const README_LIMIT = 10000
+
+function readmeTemplates(username: string): { key: string; label: string; text: string }[] {
+  const name = username ? `@${username}` : 'there'
+  return [
+    {
+      key: 'freelancer',
+      label: 'Freelancer',
+      text: [
+        `# Hi, I'm ${name} 👋`,
+        '',
+        'I help **startups and small businesses** ship fast, clean work.',
+        '',
+        '## What I do',
+        '- Landing pages that convert',
+        '- Web apps and dashboards',
+        '- Fixes, polish and performance',
+        '',
+        '## Why hire me',
+        '- [x] Fast replies and clear updates',
+        '- [x] Fixed-price test project first',
+        '- [ ] Your project here',
+        '',
+        '> Tell me what you are building — I will reply with a plan and a price.',
+      ].join('\n'),
+    },
+    {
+      key: 'developer',
+      label: 'Developer',
+      text: [
+        `# ${name} — developer`,
+        '',
+        'I build with **React, TypeScript and Node**.',
+        '',
+        '## Stack',
+        '',
+        '| Area | Tools |',
+        '| --- | --- |',
+        '| Frontend | React · TypeScript · Tailwind |',
+        '| Backend | Node · Go · PostgreSQL |',
+        '',
+        '## Currently',
+        '- 🔭 Building something new',
+        '- 🌱 Learning every week',
+        '- 💬 Ask me about web apps',
+        '',
+        '```ts',
+        "const hireMe = () => 'send me a message'",
+        '```',
+      ].join('\n'),
+    },
+    {
+      key: 'business',
+      label: 'Business',
+      text: [
+        `# Welcome to ${name}`,
+        '',
+        'We help customers **get results without the stress**.',
+        '',
+        '## Our services',
+        '1. Consultation — free first chat',
+        '2. Delivery — on time, every time',
+        '3. Support — we stay after launch',
+        '',
+        '## Opening hours',
+        '- Mon–Sat: 8am – 8pm',
+        '- Sunday: closed',
+        '',
+        '---',
+        '',
+        '> Message us today for a quote.',
+      ].join('\n'),
+    },
+    {
+      key: 'minimal',
+      label: 'Minimal',
+      text: [
+        `# ${name}`,
+        '',
+        'One line about what you do and who you help.',
+        '',
+        '- Skill one',
+        '- Skill two',
+        '- Skill three',
+      ].join('\n'),
+    },
+  ]
+}
+
+export function ProfileReadme({ userId, username, isMe }: {
+  userId: number
+  username: string
+  isMe?: boolean
+}) {
+  const [markdown, setMarkdown] = useState<string | null>(null)
+  const [updatedAt, setUpdatedAt] = useState('')
+  const [error, setError] = useState('')
+  const [editing, setEditing] = useState(false)
+  const [tab, setTab] = useState<'write' | 'preview'>('write')
+  const [draft, setDraft] = useState('')
+  const [saving, setSaving] = useState(false)
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+
+  const load = useCallback(async () => {
+    setError('')
+    try {
+      const res = await api<ReadmeResponse>(`/api/users/${userId}/readme`)
+      setMarkdown(res?.markdown ?? '')
+      setUpdatedAt(res?.updatedAt ?? '')
+    } catch (e) {
+      // A missing README is just an empty one, not an error state.
+      if ((e as { status?: number })?.status === 404) { setMarkdown(''); return }
+      setError(e instanceof Error ? e.message : 'Could not load this README')
+      setMarkdown('')
+    }
+  }, [userId])
+
+  useEffect(() => { setEditing(false); void load() }, [load])
+
+  const startEditing = () => {
+    setDraft(markdown ?? '')
+    setTab('write')
+    setEditing(true)
+    window.setTimeout(() => textareaRef.current?.focus(), 50)
+  }
+
+  const insertTemplate = (key: string) => {
+    const tpl = readmeTemplates(username).find((t) => t.key === key)
+    if (!tpl) return
+    if (!draft.trim()) {
+      setDraft(tpl.text)
+    } else if (window.confirm('Replace your current draft with this template? Cancel appends it instead.')) {
+      setDraft(tpl.text)
+    } else {
+      setDraft(`${draft.replace(/\n+$/, '')}\n\n${tpl.text}`)
+    }
+    setTab('write')
+  }
+
+  const save = async () => {
+    if (draft.length > README_LIMIT) return
+    setSaving(true)
+    const ok = await act(async () => {
+      const res = await api<ReadmeResponse>('/api/me/readme', {
+        method: 'PUT',
+        body: JSON.stringify({ markdown: draft }),
+      })
+      setMarkdown(res?.markdown ?? draft)
+      setUpdatedAt(res?.updatedAt ?? new Date().toISOString())
+    }, 'Could not save your README')
+    setSaving(false)
+    if (!ok) return
+    toast('README saved', 'success')
+    setEditing(false)
+  }
+
+  if (markdown === null) {
+    // Keep the profile from jumping: a slim placeholder, not a full page.
+    return (
+      <section className={card} aria-label="Profile README" aria-busy="true">
+        <div className="h-4 w-32 animate-pulse rounded-full bg-slate-200 dark:bg-slate-800" />
+        <div className="mt-3 h-3.5 w-full animate-pulse rounded-full bg-slate-100 dark:bg-slate-800/70" />
+        <div className="mt-2 h-3.5 w-2/3 animate-pulse rounded-full bg-slate-100 dark:bg-slate-800/70" />
+      </section>
+    )
+  }
+
+  if (editing && isMe) {
+    const over = draft.length > README_LIMIT
+    return (
+      <section className={card} aria-label="Edit your profile README">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="min-w-0 flex-1 font-extrabold text-slate-900 dark:text-white">📄 Edit README</h3>
+          <label className="text-sm font-semibold text-slate-600 dark:text-slate-300">
+            <span className="sr-only">Insert a template</span>
+            <select
+              className="min-h-11 rounded-full border border-slate-300/80 bg-white px-3 py-2 text-sm font-semibold text-slate-700 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              value=""
+              onChange={(e) => { if (e.target.value) insertTemplate(e.target.value) }}
+            >
+              <option value="">Insert template…</option>
+              {readmeTemplates(username).map((t) => (
+                <option key={t.key} value={t.key}>{t.label}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <div className="mt-3 flex gap-2" role="tablist" aria-label="README editor">
+          {([['write', 'Write'], ['preview', 'Preview']] as const).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={tab === key}
+              className={`${chip} ${tab === key ? 'bg-amber-700 text-white enabled:hover:bg-amber-800 dark:bg-amber-700 dark:enabled:hover:bg-amber-600' : ''}`}
+              onClick={() => setTab(key)}
+            >
+              {label}
+            </button>
+          ))}
+          <span
+            aria-live="polite"
+            className={`ml-auto self-center text-xs font-bold ${over ? 'text-red-600 dark:text-red-400' : 'text-slate-400'}`}
+          >
+            {draft.length.toLocaleString()}/{README_LIMIT.toLocaleString()}
+          </span>
+        </div>
+
+        {tab === 'write' ? (
+          <textarea
+            ref={textareaRef}
+            className={`${input} mt-3 min-h-72 resize-y font-mono text-sm leading-relaxed`}
+            value={draft}
+            aria-label="README markdown"
+            placeholder={'# Hi, I’m …\n\nTell people what you do, your skills, and how to work with you.'}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+        ) : (
+          <div className="mt-3 min-h-72 rounded-2xl border border-slate-200/80 p-4 dark:border-slate-800">
+            {draft.trim()
+              ? <ReadmeMarkdown markdown={draft} />
+              : <p className="text-sm text-slate-500">Nothing to preview yet — write something first.</p>}
+          </div>
+        )}
+
+        {over && (
+          <p role="alert" className="mt-2 text-sm font-semibold text-red-600 dark:text-red-400">
+            Your README is {(draft.length - README_LIMIT).toLocaleString()} characters over the limit.
+          </p>
+        )}
+
+        <details className="mt-3 text-sm text-slate-500 dark:text-slate-400">
+          <summary className="min-h-11 cursor-pointer py-2 font-bold text-slate-700 dark:text-slate-200">
+            Markdown help
+          </summary>
+          <ul className="list-disc space-y-1 pl-5">
+            <li><code># Heading</code>, <code>## Smaller heading</code></li>
+            <li><code>**bold**</code>, <code>*italic*</code>, <code>~~strike~~</code>, <code>`code`</code></li>
+            <li><code>- item</code> lists, <code>1. item</code> numbered, <code>- [x] done</code> checklists</li>
+            <li><code>[text](https://example.com)</code> links and <code>![alt](https://…/image.png)</code> images</li>
+            <li><code>&gt; quote</code>, <code>---</code> divider, <code>| a | b |</code> tables, triple-backtick code blocks</li>
+            <li>Raw HTML is never run — tags show as plain text, and only safe links/images are kept.</li>
+          </ul>
+        </details>
+
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button type="button" className={btn} disabled={saving || over} onClick={() => void save()}>
+            {saving ? 'Saving…' : 'Save README'}
+          </button>
+          <button type="button" className={btnGhost} disabled={saving} onClick={() => setEditing(false)}>
+            Cancel
+          </button>
+        </div>
+      </section>
+    )
+  }
+
+  if (!markdown.trim()) {
+    if (!isMe) return null // empty README stays invisible to visitors
+    return (
+      <section className={card} aria-label="Profile README">
+        <EmptyState
+          title="📄 Add a profile README"
+          hint="Introduce yourself like a GitHub profile: what you do, your skills, and why people should hire or follow you."
+        />
+        <div className="mt-4 text-center">
+          <button type="button" className={btn} onClick={startEditing}>Write your README</button>
+          {error && (
+            <button type="button" className={`${btnGhost} ml-2`} onClick={() => void load()}>Retry load</button>
+          )}
+        </div>
+      </section>
+    )
+  }
+
+  return (
+    <section className={card} aria-label={`${username ? `@${username}` : 'Profile'} README`}>
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <h3 className="min-w-0 flex-1 truncate text-sm font-extrabold uppercase tracking-wide text-slate-400 dark:text-slate-500">
+          📄 README{username ? ` · @${username}` : ''}
+        </h3>
+        {updatedAt && (
+          <span className="text-xs font-semibold text-slate-400">Updated {formatDate(updatedAt)}</span>
+        )}
+        {isMe && (
+          <button type="button" className={btnGhost} onClick={startEditing}>✏️ Edit</button>
+        )}
+      </div>
+      <ReadmeMarkdown markdown={markdown} />
+    </section>
+  )
+}

@@ -11,6 +11,7 @@ import { ShareButtons } from './Share'
 import { ReportBlockMenu } from './Trust'
 import { HighlightsRow } from './Stories'
 import { VideoPlayer } from './Video'
+import { AdminBadgePanel, BadgeChips, ProfileReadme } from './Badges'
 
 // Dedicated full profile page (/@username). App owns routing, the post
 // composer/list (passed in as `postsContent`, shown on the Posts tab)
@@ -1080,6 +1081,7 @@ export function ProfilePage({ me, userId, username, postsContent, manageContent,
               {profile.pronouns ? ` · ${profile.pronouns}` : ''}
               {profile.online ? ' · online now' : ''}
             </p>
+            <div className="mt-2"><BadgeChips userId={profile.id} max={6} size="md" /></div>
           </div>
 
           {profile.headline && (
@@ -1233,6 +1235,8 @@ export function ProfilePage({ me, userId, username, postsContent, manageContent,
 
             {activeTab === 'about' && (
               <div className="space-y-4">
+                <ProfileReadme userId={profile.id} username={profile.username} isMe={isMe} />
+                {!isMe && me.isAdmin && <AdminBadgePanel userId={profile.id} userName={profile.name} />}
                 <section className={card} aria-label="About">
                   <h2 className="font-extrabold text-slate-900 dark:text-white">About</h2>
                   {hidden.has('about') && !profile.bio && !profile.headline
