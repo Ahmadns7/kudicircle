@@ -284,3 +284,27 @@ a:active { opacity: 0.75; }
   [role="dialog"] { position: absolute !important; inset: 0 auto auto 0 !important; background: #fff !important; }
   @page { margin: 14mm; }
 }
+
+/* ---- Responsive audit guards (320–1024px, all devices) ---- */
+/* Nothing may force horizontal scrolling: media, tables, code and
+   form controls shrink to their container instead of overflowing. */
+img, video, iframe, canvas, svg, table { max-width: 100%; }
+pre, code { max-width: 100%; overflow-x: auto; overflow-wrap: anywhere; }
+input, select, textarea { max-width: 100%; min-width: 0; }
+a, button { overflow-wrap: anywhere; }
+/* Long unbroken strings (URLs, refs, emails) wrap inside cards. */
+p, li, td, th, dd, dt { overflow-wrap: anywhere; }
+/* iOS Safari zooms into inputs under 16px — keep form text 16px on
+   phones (desktop keeps the smaller design size). */
+@media (max-width: 639px) {
+  input, select, textarea { font-size: 16px; }
+}
+/* Touch devices: every tappable control is at least 44px tall. */
+@media (pointer: coarse) {
+  button, select, [role="button"], summary { min-height: 44px; }
+  input[type="checkbox"], input[type="radio"] { min-width: 24px; min-height: 24px; }
+}
+/* Very small phones: reclaim padding so content keeps breathing room. */
+@media (max-width: 360px) {
+  body { font-size: 14.5px; }
+}

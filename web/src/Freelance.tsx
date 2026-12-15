@@ -1095,9 +1095,9 @@ function FreelancersTab({ goProfile, me, goMine }: { goProfile: (id: number) => 
       <h2 className="mb-3 text-lg font-extrabold text-slate-900 dark:text-white">All freelancers</h2>
       <div className="mb-4 flex flex-wrap gap-2">
         <input aria-label="Search freelancers" value={q} onChange={(e) => setQ(e.target.value)}
-          placeholder="Search keyword…" className="min-w-44 flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
+          placeholder="Search keyword…" className="min-w-0 flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
         <input aria-label="Filter by skill" value={skill} onChange={(e) => setSkill(e.target.value)}
-          placeholder="Exact skill (e.g. React)" className="w-48 rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
+          placeholder="Exact skill (e.g. React)" className="max-w-full w-48 rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         {list.length === 0 && (
@@ -1224,8 +1224,8 @@ function JobsTab({ me, goProfile, openChat, goMine, openJobId }: {
         <input aria-label="Job title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder={t('jobs.jobTitle')} className={`${input} mt-3`} />
         <textarea aria-label="Job description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder={t('jobs.describeWork')} rows={3} className={`${input} mt-2`} />
         <div className="mt-2 flex flex-wrap gap-2">
-          <input aria-label="Skills" value={form.skills} onChange={(e) => setForm({ ...form, skills: e.target.value })} placeholder={t('jobs.skills')} className="min-w-44 flex-1 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
-          <input aria-label="Budget in naira" inputMode="decimal" value={form.budget} onChange={(e) => setForm({ ...form, budget: e.target.value })} placeholder={t('jobs.budget')} className="w-36 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
+          <input aria-label="Skills" value={form.skills} onChange={(e) => setForm({ ...form, skills: e.target.value })} placeholder={t('jobs.skills')} className="min-w-0 flex-1 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
+          <input aria-label="Budget in naira" inputMode="decimal" value={form.budget} onChange={(e) => setForm({ ...form, budget: e.target.value })} placeholder={t('jobs.budget')} className="max-w-full w-36 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
           <input aria-label="Deadline" type="date" value={form.deadline} onChange={(e) => setForm({ ...form, deadline: e.target.value })} className="rounded-2xl border border-slate-300 px-4 py-2.5 dark:border-slate-700 dark:bg-slate-800" />
         </div>
         <button disabled={!form.title.trim() || !form.budget} className={`${btn} mt-3`} onClick={async () => {
@@ -1370,10 +1370,10 @@ function JobDetail({ me, job, close, reload, openChat, goMine }: {
               <div className="mt-2 flex flex-wrap gap-2">
                 <input aria-label="Your price in naira" inputMode="decimal" value={form.price}
                   onChange={(e) => setForm({ ...form, price: e.target.value })} placeholder="Your price (₦)"
-                  className="w-40 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
+                  className="max-w-full w-40 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
                 <input aria-label="Delivery days" type="number" min="1" max="90" value={form.deliveryDays}
                   onChange={(e) => setForm({ ...form, deliveryDays: Number(e.target.value) })}
-                  className="w-32 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
+                  className="max-w-full w-32 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
                 <button className={btn} disabled={!form.price || sending} onClick={async () => {
@@ -1436,7 +1436,7 @@ function InviteForm({ jobId }: { jobId: number }) {
           selected={freelancer} onSelect={setFreelancer} />
         <div className="flex flex-wrap gap-2">
           <input aria-label="Invite message" value={message} onChange={(e) => setMessage(e.target.value)}
-            placeholder="Message (optional)" className="min-h-11 min-w-44 flex-1 rounded-2xl border border-slate-300 px-3 py-2 text-base sm:text-sm dark:border-slate-700 dark:bg-slate-800" />
+            placeholder="Message (optional)" className="min-h-11 min-w-0 flex-1 rounded-2xl border border-slate-300 px-3 py-2 text-base sm:text-sm dark:border-slate-700 dark:bg-slate-800" />
           <button className={btn} disabled={!freelancer} onClick={async () => {
             if (!freelancer) return
             try {
@@ -1683,7 +1683,7 @@ function MyFreelanceTab({ me }: { me: Me }) {
           placeholder="About you…" rows={3} className={`${input} mt-2`} />
         <div className="mt-2 flex flex-wrap gap-2">
           <input aria-label="Skills" value={form.skills} onChange={(e) => setForm({ ...form, skills: e.target.value })}
-            placeholder="Skills (comma separated, max 10)" className="min-w-44 flex-1 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
+            placeholder="Skills (comma separated, max 10)" className="min-w-0 flex-1 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
           <select aria-label="Availability" value={form.availability} onChange={(e) => setForm({ ...form, availability: e.target.value })}
             className="rounded-2xl border border-slate-300 px-4 py-2.5 capitalize dark:border-slate-700 dark:bg-slate-800">
             <option value="available">Available</option><option value="busy">Busy</option><option value="unavailable">Unavailable</option>
@@ -1694,10 +1694,10 @@ function MyFreelanceTab({ me }: { me: Me }) {
           <div key={i} className="mt-2 flex flex-wrap gap-2">
             <input aria-label="Portfolio title" value={p.title} placeholder="Title"
               onChange={(e) => setPortfolio(portfolio.map((x, j) => j === i ? { ...x, title: e.target.value } : x))}
-              className="min-w-36 flex-1 rounded-2xl border border-slate-300 px-4 py-2 outline-none dark:border-slate-700 dark:bg-slate-800" />
+              className="min-w-0 flex-1 rounded-2xl border border-slate-300 px-4 py-2 outline-none dark:border-slate-700 dark:bg-slate-800" />
             <input aria-label="Portfolio link" value={p.linkUrl} placeholder="https://…"
               onChange={(e) => setPortfolio(portfolio.map((x, j) => j === i ? { ...x, linkUrl: e.target.value } : x))}
-              className="min-w-36 flex-1 rounded-2xl border border-slate-300 px-4 py-2 outline-none dark:border-slate-700 dark:bg-slate-800" />
+              className="min-w-0 flex-1 rounded-2xl border border-slate-300 px-4 py-2 outline-none dark:border-slate-700 dark:bg-slate-800" />
             {p.imageUrl && <img loading="lazy" decoding="async" src={p.imageUrl} alt="" width={40} height={40} className="h-10 w-10 rounded-xl object-cover" />}
             <button className={chip} onClick={() => setPortfolio(portfolio.filter((_, j) => j !== i))}>Remove</button>
           </div>
@@ -1748,12 +1748,12 @@ function MyFreelanceTab({ me }: { me: Me }) {
           placeholder="What the client gets…" rows={3} className={`${input} mt-2`} />
         <div className="mt-2 flex flex-wrap gap-2">
           <input aria-label="Service skills" value={svc.skills} onChange={(e) => setSvc({ ...svc, skills: e.target.value })}
-            placeholder="Skills (comma separated)" className="min-w-40 flex-1 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none dark:border-slate-700 dark:bg-slate-800" />
+            placeholder="Skills (comma separated)" className="min-w-0 flex-1 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none dark:border-slate-700 dark:bg-slate-800" />
           <input aria-label="Service price in naira" inputMode="decimal" value={svc.price} onChange={(e) => setSvc({ ...svc, price: e.target.value })}
-            placeholder="Price (₦500–₦1,000,000)" className="w-48 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none dark:border-slate-700 dark:bg-slate-800" />
+            placeholder="Price (₦500–₦1,000,000)" className="max-w-full w-48 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none dark:border-slate-700 dark:bg-slate-800" />
           <input aria-label="Delivery days" type="number" min="1" max="90" value={svc.deliveryDays}
             onChange={(e) => setSvc({ ...svc, deliveryDays: Number(e.target.value) })}
-            className="w-32 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none dark:border-slate-700 dark:bg-slate-800" />
+            className="max-w-full w-32 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none dark:border-slate-700 dark:bg-slate-800" />
           <select aria-label="Service status" value={svc.status} onChange={(e) => setSvc({ ...svc, status: e.target.value })}
             className="rounded-2xl border border-slate-300 px-4 py-2.5 capitalize dark:border-slate-700 dark:bg-slate-800">
             <option value="active">Active</option><option value="paused">Paused</option>

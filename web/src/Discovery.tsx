@@ -318,7 +318,7 @@ export default function DiscoveryHub({ user }: { user: any }) {
                     <li key={`${s.type}-${s.text}-${i}`}>
                       <button className="flex min-h-11 w-full items-center justify-between px-4 text-left text-sm hover:bg-slate-50 dark:hover:bg-slate-800"
                         onClick={() => { setQ(s.text.replace(/^@/, '')); setSuggestions([]); runSearch({ q: s.text.replace(/^@/, '') }).catch(err) }}>
-                        <span>{s.text}</span><span className="text-xs capitalize text-slate-500">{s.type}</span>
+                        <span className="min-w-0 truncate">{s.text}</span><span className="shrink-0 text-xs capitalize text-slate-500">{s.type}</span>
                       </button>
                     </li>
                   ))}
@@ -577,9 +577,9 @@ export default function DiscoveryHub({ user }: { user: any }) {
               )}
 
               {compared.length >= 2 && (
-                <div className={`${card} overflow-x-auto`} aria-label="Freelancer comparison">
+                <div className={`${card} min-w-0 overflow-x-auto`} aria-label="Freelancer comparison">
                   <h2 className="font-extrabold text-slate-900 dark:text-white">Compare freelancers</h2>
-                  <table className="mt-3 w-full min-w-[560px] text-left text-sm">
+                  <table className="mt-3 hidden w-full min-w-[560px] text-left text-sm sm:table">
                     <thead><tr>
                       <th className="p-2 text-slate-500"> </th>
                       {compared.map((f) => (
@@ -614,6 +614,37 @@ export default function DiscoveryHub({ user }: { user: any }) {
                       ))}
                     </tbody>
                   </table>
+                  <div className="mt-3 space-y-3 sm:hidden">
+                    {compared.map((f) => (
+                      <div key={f.userId} className="rounded-2xl border border-slate-200 p-3 dark:border-slate-800">
+                        <button className="font-extrabold hover:underline" onClick={() => openProfile(f.userId)}>{f.name}</button>
+                        <span className="block text-xs font-semibold text-slate-500">@{f.username}</span>
+                        <dl className="mt-2 space-y-1 text-sm">
+                          {([
+                            ['Headline', f.headline || '—'],
+                            ['Rating', f.ratingCount ? `★ ${f.ratingAvg.toFixed(1)} (${f.ratingCount})` : 'No ratings'],
+                            ['Completed', String(f.completedCount)],
+                            ['Repeat clients', `${f.repeatClientRate}%`],
+                            ['Response', f.responseLabel],
+                            ['Availability', (AVAILABILITY_LABEL[f.availability] ?? f.availability ?? '—') + (f.nextAvailable ? ` · next ${f.nextAvailable}` : '')],
+                            ['Languages', f.languages.join(', ') || '—'],
+                            ['Timezone', f.timezone || '—'],
+                            ['Skills', f.skills.join(', ') || '—'],
+                            ['Endorsements', String(f.endorsements)],
+                            ['Recommendations', String(f.recommendations)],
+                            ['Profile views', String(f.profileViews)],
+                            ['Profile completeness', `${f.completeness}%`],
+                            ['Services from', f.minPriceKobo ? naira(f.minPriceKobo) : '—'],
+                          ] as [string, string][]).map(([label, value]) => (
+                            <div key={label} className="flex gap-2">
+                              <dt className="w-32 shrink-0 font-semibold text-slate-500">{label}</dt>
+                              <dd className="min-w-0 flex-1 break-words">{value}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </div>
+                    ))}
+                  </div>
                   <button className={`${chip} mt-3`} onClick={() => { setCompared([]); setCompareIds([]) }}>Clear comparison</button>
                 </div>
               )}

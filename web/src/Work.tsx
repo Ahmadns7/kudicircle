@@ -350,7 +350,7 @@ function ContractsPanel({ user }: { user: any }) {
                 <input className={`${input} w-32`} inputMode="decimal" value={tip.amount}
                   placeholder="₦ amount" aria-label="Tip amount in naira"
                   onChange={(e) => setTip({ ...tip, amount: e.target.value })} />
-                <input className={`${input} min-w-40 flex-1`} value={tip.note} maxLength={500}
+                <input className={`${input} min-w-0 flex-1`} value={tip.note} maxLength={500}
                   placeholder="Note (optional)" aria-label="Tip note"
                   onChange={(e) => setTip({ ...tip, note: e.target.value })} />
                 <button className={btn} onClick={() => void act(

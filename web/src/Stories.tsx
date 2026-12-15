@@ -168,7 +168,7 @@ export function StoryViewer({ groups, startAuthor, meId, goProfile, onClose, onC
         <span className="relative">
           <button aria-label="Story options" onClick={() => setMenu(!menu)} className="grid h-11 w-11 place-items-center rounded-full text-xl">⋯</button>
           {menu && (
-            <span className="absolute right-0 top-12 z-10 block w-56 rounded-2xl bg-slate-900 p-2 shadow-xl ring-1 ring-white/10">
+            <span className="absolute right-0 top-12 z-10 block w-56 max-w-[calc(100vw-2rem)] rounded-2xl bg-slate-900 p-2 shadow-xl ring-1 ring-white/10">
               {!isMine && (
                 <button className="block w-full rounded-xl px-3 py-2.5 text-left text-sm font-semibold hover:bg-white/10"
                   onClick={() => void act(async () => {

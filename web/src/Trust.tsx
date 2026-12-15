@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ViewSkeleton, api, btn, btnDanger, btnGhost, card, input, toast } from './ui'
+import { ActionSheet, ViewSkeleton, api, btn, btnDanger, btnGhost, card, input, toast } from './ui'
 
 // Items 5, 7, 8 (frontend): shared report/block menu surfaced on posts,
 // comments, profiles, messages, jobs, services and marketplace listings;
@@ -75,22 +75,23 @@ export function ReportBlockMenu({ targetType, targetId, ownerId, meId, ownerName
   }
 
   return (
-    <span className="relative inline-block">
-      <button type="button" aria-haspopup="menu" aria-expanded={open}
+    <span className="inline-block">
+      <button type="button" aria-haspopup="dialog" aria-expanded={open}
         aria-label={`Report or block this ${label}`}
-        onClick={() => { setOpen(!open); setMode('menu') }}
+        onClick={() => { setOpen(true); setMode('menu') }}
         className="touch-target rounded-full px-2 py-1 text-sm font-bold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
         •••
       </button>
       {open && (
-        <span role="menu" aria-label={`Actions for this ${label}`}
-          className="absolute right-0 z-30 mt-1 block w-72 max-w-[calc(100vw-2.5rem)] rounded-3xl border border-slate-200 bg-white p-4 text-left shadow-xl dark:border-slate-700 dark:bg-slate-900">
+        <ActionSheet label={`Actions for this ${label}`}
+          title={`${label[0].toUpperCase()}${label.slice(1)} options`}
+          onClose={() => { setOpen(false); setMode('menu') }}>
           {mode === 'menu' && (
             <span className="flex flex-col gap-2">
-              <button type="button" role="menuitem" className={btnGhost} onClick={() => setMode('report')}>
+              <button type="button" className={`${btnGhost} w-full justify-start whitespace-normal text-left`} onClick={() => setMode('report')}>
                 🚩 Report this {label}
               </button>
-              <button type="button" role="menuitem" className={btnGhost} onClick={() => setMode('block')}>
+              <button type="button" className={`${btnGhost} w-full justify-start whitespace-normal text-left break-words`} onClick={() => setMode('block')}>
                 🚫 Block {ownerName ?? 'this user'}
               </button>
             </span>
@@ -107,7 +108,7 @@ export function ReportBlockMenu({ targetType, targetId, ownerId, meId, ownerName
               <textarea aria-label="Report details (optional)" className={input} rows={3} maxLength={1000}
                 placeholder="Details (optional)" value={details}
                 onChange={(e) => setDetails(e.target.value)} />
-              <span className="flex gap-2">
+              <span className="flex flex-wrap gap-2">
                 <button type="button" className={btn} disabled={busy} onClick={() => void submitReport()}>
                   Submit report
                 </button>
@@ -121,12 +122,12 @@ export function ReportBlockMenu({ targetType, targetId, ownerId, meId, ownerName
           )}
           {mode === 'block' && (
             <span className="flex flex-col gap-2">
-              <span className="text-sm">
+              <span className="break-words text-sm">
                 Block <strong>{ownerName ?? 'this user'}</strong>? They will not be able to
                 message or interact with you, and you will stop seeing each other.
                 You can unblock any time in Security settings.
               </span>
-              <span className="flex gap-2">
+              <span className="flex flex-wrap gap-2">
                 <button type="button" className={btnDanger} disabled={busy} onClick={() => void submitBlock()}>
                   Block
                 </button>
@@ -135,7 +136,7 @@ export function ReportBlockMenu({ targetType, targetId, ownerId, meId, ownerName
               </span>
             </span>
           )}
-        </span>
+        </ActionSheet>
       )}
     </span>
   )

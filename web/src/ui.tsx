@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { Component, useCallback, useEffect, useRef, useState, type ErrorInfo, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react'
 
 // Shared UI primitives: api client, toasts, skeletons, empty states,
@@ -751,5 +752,49 @@ export function UserPicker({ label, placeholder, selected, onSelect, excludeIds,
         </ul>
       )}
     </div>
+  )
+}
+
+
+/**
+ * Mobile-safe action menu: portalled to <body> so no transformed /
+ * overflow ancestor can trap or clip it. On phones it is a bottom
+ * sheet spanning the viewport width (never anchored to the trigger,
+ * so a trigger at the left edge cannot push it off-screen); on
+ * sm:+ it is a centred dialog. Backdrop tap / Escape / ✕ closes,
+ * body scroll locks while open.
+ */
+export function ActionSheet({ label, title, onClose, children }: {
+  label: string
+  title?: string
+  onClose: () => void
+  children: ReactNode
+}) {
+  useEffect(() => {
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.body.style.overflow = prev
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [onClose])
+  return createPortal(
+    <div className="fixed inset-0 z-[80] flex items-end justify-center bg-slate-950/55 sm:items-center sm:p-4"
+      onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label={label}
+        onClick={(e) => e.stopPropagation()}
+        className="sheet-in max-h-[calc(100dvh-1rem)] w-full max-w-full overflow-y-auto overscroll-contain rounded-t-3xl border border-slate-200 bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-left shadow-xl sm:max-w-md sm:rounded-3xl sm:pb-4 dark:border-slate-700 dark:bg-slate-900">
+        <div className="mb-3 flex items-center gap-2">
+          <span aria-hidden="true" className="mx-auto h-1.5 w-10 shrink-0 rounded-full bg-slate-300 sm:hidden dark:bg-slate-700" />
+          {title && <h2 className="min-w-0 flex-1 truncate text-base font-extrabold text-slate-900 dark:text-white">{title}</h2>}
+          <button type="button" aria-label="Close menu" onClick={onClose}
+            className="touch-target ml-auto shrink-0 rounded-full text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">✕</button>
+        </div>
+        {children}
+      </div>
+    </div>,
+    document.body,
   )
 }

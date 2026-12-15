@@ -816,7 +816,7 @@ export function ReadmeMarkdown({ markdown }: { markdown: string }) {
       }
       blocks.push(
         <div key={kg.next()} className="my-3 overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
-          <table className="w-full min-w-[320px] border-collapse text-left text-sm">
+          <table className="w-full min-w-[260px] border-collapse text-left text-sm">
             <thead>
               <tr className="bg-slate-50 dark:bg-slate-800/60">
                 {head.map((cell, c) => (

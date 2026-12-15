@@ -1258,7 +1258,7 @@ function PostList({ me, posts, reload, goProfile, empty, listKey = '', groupCont
               {p.myReaction ? `${REACTIONS.find(([k]) => k === p.myReaction)?.[1]} ${p.myReaction}` : '👍 React'} · {totalReactions}
             </button>
             {pickerFor === p.id && (
-              <span role="group" aria-label="Choose a reaction" className="absolute -top-11 left-0 z-10 flex gap-1 rounded-full border border-slate-200 bg-white px-2 py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+              <span role="group" aria-label="Choose a reaction" className="absolute -top-11 left-0 z-10 flex max-w-[calc(100vw-2.5rem)] flex-wrap gap-1 rounded-3xl sm:rounded-full border border-slate-200 bg-white px-2 py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
                 {REACTIONS.map(([kind, emoji]) => (
                   <button key={kind} title={kind} aria-label={`React ${kind}`}
                     aria-pressed={p.myReaction === kind}
@@ -1778,7 +1778,7 @@ function EventsView({ me }: { me: User }) {
         <input aria-label="Event title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Event title" className={`${input} mt-3`} />
         <input aria-label="Event description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Description" className={`${input} mt-2`} />
         <div className="mt-2 flex flex-wrap gap-2">
-          <input aria-label="Location" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} placeholder="Location" className={`${input} min-w-40 flex-1`} />
+          <input aria-label="Location" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} placeholder="Location" className={`${input} min-w-0 flex-1`} />
           <input aria-label="Starts at" type="datetime-local" value={form.startsAt} onChange={(e) => setForm({ ...form, startsAt: e.target.value })} className="rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
         </div>
         <button disabled={!form.title.trim() || !form.startsAt} onClick={async () => {
@@ -1834,7 +1834,7 @@ function MarketplaceView({ me, openChat, goProfile }: { me: User; openChat: (u: 
         <input aria-label="Listing title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="What are you selling?" className={`${input} mt-3`} />
         <input aria-label="Listing description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Description" className={`${input} mt-2`} />
         <div className="mt-2 flex flex-wrap gap-2">
-          <input aria-label="Price in naira" type="number" min="0" step="1" inputMode="numeric" value={form.priceNaira} onChange={(e) => setForm({ ...form, priceNaira: e.target.value.replace(/[^0-9]/g, '') })} placeholder="Price (₦, whole naira)" className="w-44 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
+          <input aria-label="Price in naira" type="number" min="0" step="1" inputMode="numeric" value={form.priceNaira} onChange={(e) => setForm({ ...form, priceNaira: e.target.value.replace(/[^0-9]/g, '') })} placeholder="Price (₦, whole naira)" className="max-w-full w-44 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
           <select aria-label="Category" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className="rounded-2xl border border-slate-300 px-4 py-2.5 capitalize dark:border-slate-700 dark:bg-slate-800">
             {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
@@ -1855,7 +1855,7 @@ function MarketplaceView({ me, openChat, goProfile }: { me: User; openChat: (u: 
         }} className={`${btn} mt-3`}>Publish listing</button>
       </div>
       <div className="mb-4 flex flex-wrap gap-2">
-        <input aria-label="Search listings" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search listings…" className="min-w-44 flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
+        <input aria-label="Search listings" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search listings…" className="min-w-0 flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
         <select aria-label="Filter category" value={category} onChange={(e) => setCategory(e.target.value)} className="rounded-full border border-slate-300 px-4 py-2 text-sm capitalize dark:border-slate-700 dark:bg-slate-800">
           <option value="">All categories</option>
           {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
@@ -1873,8 +1873,8 @@ function MarketplaceView({ me, openChat, goProfile }: { me: User; openChat: (u: 
             {l.description && <p className="mt-1 text-sm">{l.description}</p>}
             <p className="mt-2 text-xs capitalize text-slate-500">{l.category} · {l.createdAt} UTC</p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <button onClick={() => goProfile(l.sellerId)} className="flex items-center gap-2 text-sm font-semibold">
-                <Avatar user={{ name: l.seller, avatarUrl: l.sellerAvatar }} size="h-7 w-7" />{l.seller}
+              <button onClick={() => goProfile(l.sellerId)} className="flex min-w-0 max-w-full items-center gap-2 text-sm font-semibold">
+                <Avatar user={{ name: l.seller, avatarUrl: l.sellerAvatar }} size="h-7 w-7 shrink-0" /><span className="truncate">{l.seller}</span>
               </button>
               {l.sellerId !== me.id && !l.sold && (
                 <button onClick={() => openChat({ id: l.sellerId, name: l.seller, username: l.username, avatarUrl: l.sellerAvatar } as User)} className={`${btn} ml-auto`}>Message seller</button>
