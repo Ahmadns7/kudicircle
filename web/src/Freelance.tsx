@@ -723,24 +723,24 @@ function AdminDispute({ contract, reload }: { contract: Contract; reload: () => 
   const [percent, setPercent] = useState('50')
   const [reason, setReason] = useState('')
   return (
-    <div className="mt-3 rounded-2xl border border-slate-200 p-4 dark:border-slate-800">
+    <div className="mt-3 break-words rounded-2xl border border-slate-200 p-4 dark:border-slate-800">
       <p className="text-sm"><b>{contract.title}</b> · {naira(contract.amountKobo)} · {contract.client} → {contract.freelancer}</p>
       {contract.statements?.map((st) => (
         <p key={st.id} className="mt-1 text-sm text-slate-500"><b>{st.user}</b> ({st.kind.replaceAll('_', ' ')}): {st.body}</p>
       ))}
       <div className="mt-3 flex flex-wrap gap-2">
         <select aria-label="Outcome" value={outcome} onChange={(e) => setOutcome(e.target.value)}
-          className="rounded-full border border-slate-300 px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-800">
+          className="min-h-11 w-full rounded-full border border-slate-300 px-4 py-2 text-sm sm:w-auto dark:border-slate-700 dark:bg-slate-800">
           <option value="release">Release to freelancer</option>
           <option value="refund">Refund client</option>
           <option value="split">Split</option>
         </select>
         {outcome === 'split' && (
           <input aria-label="Freelancer percent" type="number" min="0" max="100" value={percent}
-            onChange={(e) => setPercent(e.target.value)} className="w-28 rounded-full border border-slate-300 px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-800" />
+            onChange={(e) => setPercent(e.target.value)} className="min-h-11 w-24 shrink-0 rounded-full border border-slate-300 px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-800" />
         )}
         <input aria-label="Resolution reason" value={reason} onChange={(e) => setReason(e.target.value)}
-          placeholder="Written reason (required)" className="min-w-48 flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-800" />
+          placeholder="Written reason (required)" className="min-h-11 min-w-0 w-full flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm sm:w-auto dark:border-slate-700 dark:bg-slate-800" />
         <button className={btn} disabled={!reason.trim()} onClick={async () => {
           try {
             await api(`/api/admin/contracts/${contract.id}/resolve`, {
@@ -1377,7 +1377,7 @@ function ContractDetail({ me, contract: c, refresh, openChat }: {
       {isClient && c.status === 'delivered' && (
         <div className="mt-4 flex flex-wrap gap-2">
           <input aria-label="Changes requested" value={statement} onChange={(e) => setStatement(e.target.value)}
-            placeholder="Changes needed…" className="min-w-48 flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-800" />
+            placeholder="Changes needed…" className="min-h-11 min-w-0 w-full flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm sm:w-auto dark:border-slate-700 dark:bg-slate-800" />
           <button className={chip} disabled={!statement.trim()} onClick={() =>
             act(() => api(`/api/contracts/${c.id}/request-changes`, { method: 'POST', body: JSON.stringify({ note: statement }) }))}>
             Request changes
@@ -1389,7 +1389,7 @@ function ContractDetail({ me, contract: c, refresh, openChat }: {
         (!isClient && c.status === 'in_progress')) && (
         <div className="mt-4 flex flex-wrap gap-2">
           <input aria-label="Dispute reason" value={statement} onChange={(e) => setStatement(e.target.value)}
-            placeholder="Dispute reason…" className="min-w-48 flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-800" />
+            placeholder="Dispute reason…" className="min-h-11 min-w-0 w-full flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm sm:w-auto dark:border-slate-700 dark:bg-slate-800" />
           <button className="rounded-full bg-red-100 px-4 py-1.5 text-sm font-semibold text-red-600 dark:bg-red-950"
             disabled={!statement.trim()} onClick={() => {
               if (confirm('Open a dispute? Escrow stays frozen until an admin resolves it.'))
@@ -1401,7 +1401,7 @@ function ContractDetail({ me, contract: c, refresh, openChat }: {
       {c.status === 'disputed' && (
         <div className="mt-4 flex flex-wrap gap-2">
           <input aria-label="Dispute statement" value={statement} onChange={(e) => setStatement(e.target.value)}
-            placeholder="Add your statement…" className="min-w-48 flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-800" />
+            placeholder="Add your statement…" className="min-h-11 min-w-0 w-full flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm sm:w-auto dark:border-slate-700 dark:bg-slate-800" />
           <button className={chip} disabled={!statement.trim()} onClick={() =>
             act(() => api(`/api/contracts/${c.id}/statement`, { method: 'POST', body: JSON.stringify({ body: statement }) }))}>
             Add statement

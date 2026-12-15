@@ -51,7 +51,7 @@ export function FeesPage() {
         <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
           {data.items.map((f) => (
             <li key={f.key} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-3">
-              <span className="min-w-40 font-bold text-slate-900 dark:text-white">{f.label}</span>
+              <span className="min-w-0 flex-1 font-bold text-slate-900 dark:text-white">{f.label}</span>
               <span className="font-extrabold text-amber-700 dark:text-amber-400">
                 {f.percent !== undefined ? `${f.percent.toFixed(2).replace(/\.?0+$/, '')}%` : naira(f.flatKobo ?? 0)}
                 {f.days ? ` / ${f.days} days` : ''}
@@ -138,7 +138,7 @@ export function CashoutQueue() {
     <section className={card} aria-label="Admin cash-out queue">
       <h2 className="font-extrabold text-slate-900 dark:text-white">Cash-out queue (test mode)</h2>
       {summary && (
-        <ul className="mt-3 grid gap-2 text-sm sm:grid-cols-4">
+        <ul className="mt-3 grid grid-cols-2 gap-2 text-sm lg:grid-cols-4">
           {(['pending', 'approved', 'rejected', 'cancelled'] as const).map((s) => (
             <li key={s} className="rounded-2xl bg-slate-50 px-3 py-2 dark:bg-slate-800/60">
               <b className="capitalize text-slate-900 dark:text-white">{s}</b>{' '}
@@ -155,18 +155,18 @@ export function CashoutQueue() {
       )}
       <div className="mt-4 flex flex-wrap gap-2">
         <select aria-label="Cash-out status filter" value={status} onChange={(e) => setStatus(e.target.value)}
-          className="min-h-11 rounded-full border border-slate-300 px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-800">
+          className="min-h-11 w-full rounded-full border border-slate-300 px-4 py-2 text-sm sm:w-auto dark:border-slate-700 dark:bg-slate-800">
           {['pending', 'approved', 'rejected', 'cancelled', 'all'].map((s) => <option key={s} value={s}>{s}</option>)}
         </select>
         <select aria-label="Cash-out sort" value={sort} onChange={(e) => setSort(e.target.value)}
-          className="min-h-11 rounded-full border border-slate-300 px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-800">
+          className="min-h-11 w-full rounded-full border border-slate-300 px-4 py-2 text-sm sm:w-auto dark:border-slate-700 dark:bg-slate-800">
           <option value="oldest">Oldest first</option>
           <option value="newest">Newest first</option>
           <option value="amount_desc">Largest first</option>
           <option value="amount_asc">Smallest first</option>
         </select>
         <input aria-label="Search cash-outs by name, username or email" value={q} onChange={(e) => setQ(e.target.value)}
-          placeholder="Search name, @username or email…" className="min-h-11 min-w-48 flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-800" />
+          placeholder="Search name, @username or email…" className="min-h-11 min-w-0 w-full flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm sm:w-auto dark:border-slate-700 dark:bg-slate-800" />
         <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
           <input type="checkbox" checked={flagged} onChange={(e) => setFlagged(e.target.checked)} /> Risk-flagged only
         </label>
@@ -183,7 +183,7 @@ export function CashoutQueue() {
       {rows.length === 0 ? <div className="mt-4"><EmptyState title="No cash-outs match these filters." /></div> : (
         <ul className="mt-4 space-y-3">
           {rows.map((c) => (
-            <li key={c.id} className="rounded-2xl border border-slate-200 p-4 text-sm dark:border-slate-800">
+            <li key={c.id} className="break-words rounded-2xl border border-slate-200 p-4 text-sm dark:border-slate-800">
               <p>
                 <b className="text-slate-900 dark:text-white">{c.user}</b>{' '}
                 <span className="text-slate-500">@{c.username} · {c.email} · account {c.accountAgeDays.toFixed(1)}d old · {c.emailVerified ? 'email verified' : '⚠ email unverified'}</span>
@@ -274,22 +274,24 @@ function UsersTab() {
       <h2 className="font-extrabold text-slate-900 dark:text-white">Users</h2>
       <form className="mt-3 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); load(q).catch(err) }}>
         <input aria-label="Search users" value={q} onChange={(e) => setQ(e.target.value)}
-          placeholder="Search name, @username or email…" className="min-h-11 min-w-48 flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-800" />
+          placeholder="Search name, @username or email…" className="min-h-11 min-w-0 w-full flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm sm:w-auto dark:border-slate-700 dark:bg-slate-800" />
         <button className={btn} type="submit">Search</button>
       </form>
       {users.length === 0 ? <div className="mt-4"><EmptyState title="No users match." /></div> : (
         <ul className="mt-4 divide-y divide-slate-100 dark:divide-slate-800">
           {users.map((u) => (
-            <li key={u.id} className="flex flex-wrap items-center gap-2 py-3 text-sm">
-              <span className="min-w-48 flex-1">
-                <b className="text-slate-900 dark:text-white">{u.name}</b>{' '}
-                <span className="text-slate-500">@{u.username} · {u.email} · joined {u.createdAt} UTC</span>
+            <li key={u.id} className="flex flex-col gap-2 py-3 text-sm sm:flex-row sm:flex-wrap sm:items-center">
+              <span className="min-w-0 w-full sm:w-auto sm:flex-1">
+                <b className="break-words text-slate-900 dark:text-white">{u.name}</b>{' '}
+                <span className="break-all text-slate-500">@{u.username} · {u.email}</span>
+                <span className="block text-xs text-slate-500">joined {u.createdAt} UTC</span>
                 <span className="block text-xs text-slate-500">
                   {u.isAdmin ? 'admin · ' : ''}{u.isBanned ? 'banned · ' : ''}{u.emailVerified ? 'email verified' : 'email unverified'}{u.identityVerified ? ' · identity verified' : ''}{u.location ? ` · ${u.location}` : ''}
                 </span>
               </span>
+              <span className="flex w-full flex-wrap gap-2 sm:w-auto">
               {!u.isAdmin && (
-                <button className={u.isBanned ? btnGhost : btnDanger}
+                <button className={`${u.isBanned ? btnGhost : btnDanger} whitespace-nowrap`}
                   onClick={() => {
                     if (!u.isBanned && !window.confirm(`Ban ${u.name}? Their sessions are revoked.`)) return
                     void act(() => api(`/api/admin/platform/users/${u.id}/ban`, { method: 'POST', body: JSON.stringify({ banned: !u.isBanned }) }), u.isBanned ? 'User unbanned' : 'User banned')
@@ -297,10 +299,11 @@ function UsersTab() {
                   {u.isBanned ? 'Unban' : 'Ban'}
                 </button>
               )}
-              <button className={btnGhost}
+              <button className={`${btnGhost} whitespace-nowrap`}
                 onClick={() => void act(() => api(`/api/admin/platform/users/${u.id}/verify`, { method: 'POST', body: JSON.stringify({ emailVerified: !u.emailVerified }) }), 'Email verification updated')}>
                 {u.emailVerified ? 'Unverify email' : 'Verify email'}
               </button>
+              </span>
             </li>
           ))}
         </ul>
@@ -320,7 +323,7 @@ function DisputesTab() {
     <section className={card} aria-label="Admin disputes queue">
       <h2 className="font-extrabold text-slate-900 dark:text-white">Disputes queue ({rows.length})</h2>
       {rows.length === 0 ? <div className="mt-4"><EmptyState title="No open disputes. 🎉" /></div> : rows.map((d) => (
-        <div key={d.id} className="mt-3 rounded-2xl border border-slate-200 p-4 text-sm dark:border-slate-800">
+        <div key={d.id} className="mt-3 break-words rounded-2xl border border-slate-200 p-4 text-sm dark:border-slate-800">
           <p><b>{d.title}</b> · {naira(d.amountKobo)} in escrow · {d.client} → {d.freelancer}</p>
           {d.statements?.map((st) => (
             <p key={st.id} className="mt-1 text-slate-500"><b>{st.user}</b> ({pretty(st.kind)}): {st.body}</p>
@@ -328,7 +331,7 @@ function DisputesTab() {
           <div className="mt-3 flex flex-wrap gap-2">
             <select aria-label={`Outcome for dispute ${d.id}`} value={outcome[d.id] ?? 'split'}
               onChange={(e) => setOutcome({ ...outcome, [d.id]: e.target.value })}
-              className="min-h-11 rounded-full border border-slate-300 px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-800">
+              className="min-h-11 w-full rounded-full border border-slate-300 px-4 py-2 text-sm sm:w-auto dark:border-slate-700 dark:bg-slate-800">
               <option value="release">Release to freelancer</option>
               <option value="refund">Refund client</option>
               <option value="split">Split</option>
@@ -336,11 +339,11 @@ function DisputesTab() {
             {(outcome[d.id] ?? 'split') === 'split' && (
               <input aria-label="Freelancer percent" type="number" min="0" max="100" value={percent[d.id] ?? '50'}
                 onChange={(e) => setPercent({ ...percent, [d.id]: e.target.value })}
-                className="min-h-11 w-28 rounded-full border border-slate-300 px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-800" />
+                className="min-h-11 w-24 shrink-0 rounded-full border border-slate-300 px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-800" />
             )}
             <input aria-label="Resolution reason" value={reason[d.id] ?? ''}
               onChange={(e) => setReason({ ...reason, [d.id]: e.target.value })}
-              placeholder="Written reason (required)" className="min-h-11 min-w-48 flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-800" />
+              placeholder="Written reason (required)" className="min-h-11 min-w-0 w-full flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm sm:w-auto dark:border-slate-700 dark:bg-slate-800" />
             <button className={btn} disabled={!(reason[d.id] ?? '').trim()} onClick={async () => {
               try {
                 await api(`/api/admin/contracts/${d.id}/resolve`, {
@@ -380,12 +383,12 @@ function ModerationTab() {
         ))}
         <input aria-label="Moderator note for the next action" value={note} onChange={(e) => setNote(e.target.value)}
           maxLength={1000} placeholder="Note for the next action (optional)"
-          className="min-h-11 min-w-48 flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-800" />
+          className="min-h-11 min-w-0 w-full flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm sm:w-auto dark:border-slate-700 dark:bg-slate-800" />
       </div>
       {rows.length === 0 ? <div className="mt-4"><EmptyState title="No reports with this status." /></div> : (
         <ul className="mt-4 space-y-3">
           {rows.map((r) => (
-            <li key={r.id} className="rounded-2xl border border-slate-200 p-4 text-sm dark:border-slate-800">
+            <li key={r.id} className="break-words rounded-2xl border border-slate-200 p-4 text-sm dark:border-slate-800">
               <p className="font-bold">#{r.id} · {pretty(r.targetType)} #{r.targetId}
                 {r.targetUser && <span className="text-slate-500"> by @{r.targetUser}</span>}</p>
               <p className="text-slate-500">{pretty(r.reason)} · reported by @{r.reporter ?? '?'} · {r.createdAt} UTC · {r.status}</p>
@@ -436,7 +439,7 @@ function FlagsTab() {
         {flags.length === 0 ? <div className="mt-4"><EmptyState title="No open flags. 🎉" /></div> : (
           <ul className="mt-4 space-y-3">
             {flags.map((f) => (
-              <li key={f.id} className="rounded-2xl border border-slate-200 p-4 text-sm dark:border-slate-800">
+              <li key={f.id} className="break-words rounded-2xl border border-slate-200 p-4 text-sm dark:border-slate-800">
                 <p><b>{f.user}</b> <span className="text-slate-500">@{f.username} · {f.email} · {f.createdAt} UTC</span></p>
                 <p className="mt-1"><span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold text-red-700 dark:bg-red-950 dark:text-red-300">{pretty(f.reason)}</span> {f.detail}</p>
                 <div className="mt-3 flex flex-wrap gap-2">
@@ -456,7 +459,7 @@ function FlagsTab() {
         {referrals.length === 0 ? <div className="mt-4"><EmptyState title="No flagged referrals." /></div> : (
           <ul className="mt-4 space-y-3">
             {referrals.map((r) => (
-              <li key={r.id} className="rounded-2xl border border-slate-200 p-4 text-sm dark:border-slate-800">
+              <li key={r.id} className="break-words rounded-2xl border border-slate-200 p-4 text-sm dark:border-slate-800">
                 <p><b>{r.referrer}</b> <span className="text-slate-500">@{r.referrerUsername}</span> → <b>{r.referee}</b> <span className="text-slate-500">@{r.refereeUsername} · {r.status} · {r.createdAt} UTC</span></p>
                 <p className="mt-1 text-slate-500">{r.flagReason}</p>
                 <div className="mt-3 flex flex-wrap gap-2">
@@ -518,7 +521,7 @@ function AuditTab() {
   }, [q, action, targetType, from, to])
   useEffect(() => { load(0).catch(err) }, [load])
 
-  const field = 'min-h-11 rounded-full border border-slate-300 px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-800'
+  const field = 'min-h-11 w-full rounded-full border border-slate-300 px-4 py-2 text-sm sm:w-auto dark:border-slate-700 dark:bg-slate-800'
   return (
     <section className={card} aria-label="Admin audit log">
       <h2 className="font-extrabold text-slate-900 dark:text-white">
@@ -527,7 +530,7 @@ function AuditTab() {
       <p className="mt-1 text-sm text-slate-500">Every recorded admin action, newest first. Times are UTC.</p>
       <form className="mt-3 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); setBusy(true); load(0).catch(err).finally(() => setBusy(false)) }}>
         <input aria-label="Search audit log" value={q} onChange={(e) => setQ(e.target.value)}
-          placeholder="Search action, detail or admin…" className={`${field} min-w-48 flex-1`} />
+          placeholder="Search action, detail or admin…" className={`${field} min-w-0 flex-1`} />
         <input aria-label="Exact action filter" value={action} onChange={(e) => setAction(e.target.value)}
           placeholder="action e.g. user.banned" className={field} />
         <input aria-label="Target type filter" value={targetType} onChange={(e) => setTargetType(e.target.value)}
@@ -585,12 +588,12 @@ export function AdminOpsDashboard() {
   ]
   return (
     <div className="mt-4">
-      <nav aria-label="Admin sections" className="mb-4 flex flex-wrap gap-2">
+      <nav aria-label="Admin sections" className="mb-4 flex gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible">
         {tabs.map(([key, label]) => (
           <button key={key} aria-pressed={tab === key} onClick={() => setTab(key)}
-            className={`min-h-11 rounded-full px-4 py-2 text-sm font-bold ${tab === key ? 'bg-amber-700 text-white' : 'bg-slate-100 dark:bg-slate-800'}`}>{label}</button>
+            className={`min-h-11 shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-sm font-bold ${tab === key ? 'bg-amber-700 text-white' : 'bg-slate-100 dark:bg-slate-800'}`}>{label}</button>
         ))}
-        <button className={`${chip} ml-auto`} onClick={() => load().catch(err)}>↻ Refresh</button>
+        <button className={`${chip} shrink-0 whitespace-nowrap sm:ml-auto`} onClick={() => load().catch(err)}>↻ Refresh</button>
       </nav>
       {tab === 'overview' && (
         data ? (
@@ -598,7 +601,7 @@ export function AdminOpsDashboard() {
             <MaintenanceCard />
             <section className={card} aria-label="Admin queues">
               <h2 className="font-extrabold text-slate-900 dark:text-white">Queues needing attention</h2>
-              <div className="mt-3 grid gap-3 sm:grid-cols-3">
+              <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-3">
                 <Stat label="Disputes open" value={num(q.disputesOpen)} />
                 <Stat label="Cash-outs pending" value={num(q.cashoutsPending)} hint={`${num(q.cashoutsFlagged)} with risk flags`} />
                 <Stat label="Reports open" value={num(q.reportsOpen)} hint={`${num(data.analytics.reportsActioned)} actioned of ${num(data.analytics.reportsTotal)}`} />
@@ -609,7 +612,7 @@ export function AdminOpsDashboard() {
             </section>
             <section className={card} aria-label="Admin analytics">
               <h2 className="font-extrabold text-slate-900 dark:text-white">Analytics</h2>
-              <div className="mt-3 grid gap-3 sm:grid-cols-3">
+              <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-3">
                 <Stat label="Users" value={num(data.analytics.users)} hint={`${num(data.analytics.usersBanned)} banned`} />
                 <Stat label="Signups (7d / 30d)" value={`${num(data.analytics.signups7d)} / ${num(data.analytics.signups30d)}`} />
                 <Stat label="Contracts" value={num(data.analytics.contracts)} hint={`${num(data.analytics.contracts30d)} in the last 30 days`} />
@@ -620,7 +623,7 @@ export function AdminOpsDashboard() {
             </section>
             <section className={card} aria-label="Test-mode volume">
               <h2 className="font-extrabold text-slate-900 dark:text-white">Volume (test mode — no real money)</h2>
-              <div className="mt-3 grid gap-3 sm:grid-cols-3">
+              <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-3">
                 <Stat label="Deposits (all time)" value={naira(data.volumeKobo.deposits ?? 0)} hint={`${naira(data.volumeKobo.deposits30d ?? 0)} in 30 days`} />
                 <Stat label="Contract GMV" value={naira(data.volumeKobo.gmv ?? 0)} />
                 <Stat label="Cash-outs paid" value={naira(data.volumeKobo.cashoutsPaid ?? 0)} hint={`${naira(data.volumeKobo.pendingCashout ?? 0)} pending`} />

@@ -520,7 +520,7 @@ export default function SecurityCenter({ user }: { user: any }) {
       <Section title="Blocked and muted people"
         hint="Blocked people cannot interact with you. Muted people stay hidden from you without knowing.">
         <div className="flex flex-wrap gap-2">
-          <input className={`${input} min-w-48 flex-1`} placeholder="@username to block" value={blockName}
+          <input className={`${input} min-w-0 flex-1`} placeholder="@username to block" value={blockName}
             aria-label="Username to block" onChange={(e) => setBlockName(e.target.value)} />
           <button type="button" className={btnDanger} disabled={busy || !blockName.trim()}
             onClick={() => void run(async () => {
@@ -548,7 +548,7 @@ export default function SecurityCenter({ user }: { user: any }) {
           </ul>
         )}
         <div className="flex flex-wrap gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
-          <input className={`${input} min-w-48 flex-1`} placeholder="@username to mute" value={muteName}
+          <input className={`${input} min-w-0 flex-1`} placeholder="@username to mute" value={muteName}
             aria-label="Username to mute" onChange={(e) => setMuteName(e.target.value)} />
           <button type="button" className={btnGhost} disabled={busy || !muteName.trim()}
             onClick={() => void run(async () => {
@@ -644,7 +644,7 @@ export default function SecurityCenter({ user }: { user: any }) {
           {adminReports.length === 0 ? <EmptyState title="No open reports. 🎉" /> : (
             <ul className="space-y-3">
               {adminReports.map((r) => (
-                <li key={r.id} className="rounded-2xl border border-slate-200 p-4 text-sm dark:border-slate-700">
+                <li key={r.id} className="break-words rounded-2xl border border-slate-200 p-4 text-sm dark:border-slate-700">
                   <p className="font-bold">
                     #{r.id} · {pretty(r.targetType)} #{r.targetId}
                     {r.targetUser && <span className="text-slate-500"> by @{r.targetUser}</span>}
@@ -685,7 +685,7 @@ export default function SecurityCenter({ user }: { user: any }) {
       {/* 19. Username guard check */}
       <Section title="Check a username" hint="Reserved and lookalike usernames (like adm1n) are not allowed, to prevent impersonation.">
         <div className="flex flex-wrap gap-2">
-          <input className={`${input} min-w-48 flex-1`} placeholder="username" value={usernameCheck}
+          <input className={`${input} min-w-0 flex-1`} placeholder="username" value={usernameCheck}
             aria-label="Username to check" onChange={(e) => setUsernameCheck(e.target.value)} />
           <button type="button" className={btnGhost} disabled={busy || !usernameCheck.trim()}
             onClick={() => void run(async () => {

@@ -215,8 +215,23 @@ export function AdminDashboard() {
         {(data.recentSignups ?? []).length === 0
           ? <p className="mt-2 text-sm text-slate-500">No signups yet.</p>
           : (
-            <div className="mt-3 overflow-x-auto">
-              <table className="w-full min-w-[32rem] text-left text-sm">
+            <>
+            {/* Phone: stacked cards, no sideways-scrolling table. */}
+            <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800 sm:hidden">
+              {data.recentSignups.map((u) => (
+                <li key={u.id} className="py-3 text-sm">
+                  <p className="break-words font-semibold text-slate-900 dark:text-white">
+                    {u.name}
+                    {u.isAdmin && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-950">admin</span>}
+                    {u.isBanned && <span className="ml-2 rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold text-red-600 dark:bg-red-950">banned</span>}
+                  </p>
+                  <p className="break-all text-xs text-slate-500">@{u.username} · #{u.id} · {u.email}</p>
+                  <p className="text-xs text-slate-500">Joined {u.createdAt} UTC</p>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-3 hidden overflow-x-auto sm:block">
+              <table className="w-full text-left text-sm">
                 <thead>
                   <tr className="text-xs text-slate-500">
                     <th className="py-2 pr-3 font-semibold">Member</th>
@@ -244,6 +259,7 @@ export function AdminDashboard() {
                 </tbody>
               </table>
             </div>
+            </>
           )}
       </section>
     </div>
