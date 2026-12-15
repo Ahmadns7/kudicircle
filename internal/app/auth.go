@@ -5,10 +5,9 @@ package app
 // verification tokens, login throttling/lockout, and a self-hosted
 // CAPTCHA (no external service or keys; light enough for a ~900MB VM).
 //
-// Email delivery: there is no mail service configured. Reset/verify links
-// are written to the server log via sendAuthEmail (and reset requests are
-// listed for admins). To plug in real email later, implement sendAuthEmail
-// with an SMTP/API client — callers already pass recipient, subject, link.
+// Email delivery: sendAuthEmail (mail.go) sends via SMTP when
+// SMTP_HOST/SMTP_USER/SMTP_PASS are set, otherwise links are written to
+// the server log (and reset requests are listed for admins).
 // Tokens are stored only as SHA-256 hashes, expire, and are single-use.
 
 import (
@@ -20,7 +19,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log"
 	"math/big"
 	"net"
 	"net/http"
@@ -665,12 +663,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request, user *User) {
 
 // --- auth tokens (reset / verify) ---
 
-// sendAuthEmail is the delivery plug-in point. No mail service is
-// configured, so links go to the server log for the admin to pass on.
-// Replace the body with an SMTP/API send when email is available.
-func sendAuthEmail(to, subject, link string) {
-	log.Printf("[auth-email] to=%s subject=%q link=%s", to, subject, link)
-}
+// sendAuthEmail is implemented in mail.go (SMTP via env, log fallback).
 
 func (s *Server) issueAuthToken(userID int64, kind string, ttl time.Duration) (string, error) {
 	raw := make([]byte, 32)

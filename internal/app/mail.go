@@ -1,0 +1,170 @@
+package app
+
+// SMTP email delivery for auth links (reset / verify / email change).
+//
+// Configured entirely by environment:
+//   SMTP_HOST  e.g. smtp.gmail.com
+//   SMTP_PORT  e.g. 587 (STARTTLS) or 465 (implicit TLS)
+//   SMTP_USER  login username, e.g. the Gmail address
+//   SMTP_PASS  password / app password (never logged)
+//   SMTP_FROM  From header, e.g. "KudiCircle <you@gmail.com>" (defaults to SMTP_USER)
+//
+// If SMTP_HOST/USER/PASS are unset, sendAuthEmail keeps the old behaviour:
+// the link is written to the server log for the admin to pass on.
+
+import (
+	"crypto/tls"
+	"fmt"
+	"log"
+	"net"
+	"net/mail"
+	"net/smtp"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type smtpConfig struct {
+	host string
+	port int
+	user string
+	pass string
+	from string
+}
+
+func smtpConfigFromEnv() (smtpConfig, bool) {
+	host := strings.TrimSpace(os.Getenv("SMTP_HOST"))
+	user := strings.TrimSpace(os.Getenv("SMTP_USER"))
+	pass := os.Getenv("SMTP_PASS")
+	if host == "" || user == "" || pass == "" {
+		return smtpConfig{}, false
+	}
+	port := 587
+	if v := strings.TrimSpace(os.Getenv("SMTP_PORT")); v != "" {
+		if p, err := strconv.Atoi(v); err == nil && p > 0 && p < 65536 {
+			port = p
+		}
+	}
+	from := strings.TrimSpace(os.Getenv("SMTP_FROM"))
+	if from == "" {
+		from = user
+	}
+	return smtpConfig{host: host, port: port, user: user, pass: pass, from: from}, true
+}
+
+// sendAuthEmail delivers an auth link by SMTP when configured, otherwise
+// logs it. Sending runs in a goroutine so a slow mail server never blocks
+// the HTTP request; failures are logged without credentials or the link
+// token beyond what the fallback already logged.
+func sendAuthEmail(to, subject, link string) {
+	cfg, ok := smtpConfigFromEnv()
+	if !ok {
+		log.Printf("[auth-email] to=%s subject=%q link=%s", to, subject, link)
+		return
+	}
+	go func() {
+		if err := sendSMTP(cfg, to, subject, link); err != nil {
+			// Fall back to the log so the link is not lost, but never log
+			// the password. The error from net/smtp does not contain it.
+			log.Printf("[auth-email] smtp send to=%s failed: %v; link=%s", to, err, link)
+			return
+		}
+		log.Printf("[auth-email] sent to=%s subject=%q", to, subject)
+	}()
+}
+
+func buildAuthMessage(from, to, subject, link string) ([]byte, error) {
+	toAddr, err := mail.ParseAddress(to)
+	if err != nil {
+		return nil, fmt.Errorf("invalid recipient: %w", err)
+	}
+	fromAddr, err := mail.ParseAddress(from)
+	if err != nil {
+		return nil, fmt.Errorf("invalid from: %w", err)
+	}
+	// Strip CR/LF from header values to prevent header injection.
+	clean := func(s string) string {
+		return strings.NewReplacer("\r", "", "\n", "").Replace(s)
+	}
+	body := "Hello,\r\n\r\n" +
+		"Use this link to continue:\r\n\r\n" +
+		link + "\r\n\r\n" +
+		"If you did not request this, you can ignore this email.\r\n\r\n" +
+		"— KudiCircle\r\n"
+	msg := "From: " + clean(fromAddr.String()) + "\r\n" +
+		"To: " + clean(toAddr.String()) + "\r\n" +
+		"Subject: " + clean(subject) + "\r\n" +
+		"Date: " + time.Now().UTC().Format(time.RFC1123Z) + "\r\n" +
+		"MIME-Version: 1.0\r\n" +
+		"Content-Type: text/plain; charset=UTF-8\r\n" +
+		"\r\n" + body
+	return []byte(msg), nil
+}
+
+func sendSMTP(cfg smtpConfig, to, subject, link string) error {
+	msg, err := buildAuthMessage(cfg.from, to, subject, link)
+	if err != nil {
+		return err
+	}
+	fromAddr, err := mail.ParseAddress(cfg.from)
+	if err != nil {
+		return err
+	}
+	toAddr, err := mail.ParseAddress(to)
+	if err != nil {
+		return err
+	}
+	addr := net.JoinHostPort(cfg.host, strconv.Itoa(cfg.port))
+	dialer := &net.Dialer{Timeout: 15 * time.Second}
+
+	var conn net.Conn
+	if cfg.port == 465 {
+		// Implicit TLS.
+		conn, err = tls.DialWithDialer(dialer, "tcp", addr,
+			&tls.Config{ServerName: cfg.host, MinVersion: tls.VersionTLS12})
+	} else {
+		conn, err = dialer.Dial("tcp", addr)
+	}
+	if err != nil {
+		return fmt.Errorf("dial %s: %w", addr, err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
+
+	client, err := smtp.NewClient(conn, cfg.host)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
+	if cfg.port != 465 {
+		if ok, _ := client.Extension("STARTTLS"); ok {
+			if err := client.StartTLS(&tls.Config{ServerName: cfg.host, MinVersion: tls.VersionTLS12}); err != nil {
+				return fmt.Errorf("starttls: %w", err)
+			}
+		} else {
+			return fmt.Errorf("server %s does not offer STARTTLS; refusing to send credentials in plaintext", cfg.host)
+		}
+	}
+	if err := client.Auth(smtp.PlainAuth("", cfg.user, cfg.pass, cfg.host)); err != nil {
+		return fmt.Errorf("smtp auth: %w", err)
+	}
+	if err := client.Mail(fromAddr.Address); err != nil {
+		return err
+	}
+	if err := client.Rcpt(toAddr.Address); err != nil {
+		return err
+	}
+	w, err := client.Data()
+	if err != nil {
+		return err
+	}
+	if _, err := w.Write(msg); err != nil {
+		return err
+	}
+	if err := w.Close(); err != nil {
+		return err
+	}
+	return client.Quit()
+}
