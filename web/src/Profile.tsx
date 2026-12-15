@@ -556,7 +556,7 @@ function EditProfileSheet({ profile, imageBusy, onClose, onSaved, onImageChange,
                 )}
               </div>
             </div>
-            <div className="-mt-10 flex flex-wrap items-end gap-3 px-2">
+            <div className="relative z-10 -mt-10 flex flex-wrap items-end gap-3 px-2">
               <ProfileAvatar profile={profile} size="h-20 w-20" />
               <div className="flex flex-wrap gap-2 pb-1">
                 <button type="button" className={chip} disabled={!!imageBusy}
@@ -995,8 +995,10 @@ export function ProfilePage({ me, userId, username, postsContent, manageContent,
         </div>
 
         <div className="px-4 pb-5 sm:px-6">
-          <div className="-mt-12 flex flex-wrap items-end gap-3 sm:-mt-14">
-            <span className="relative">
+          {/* Avatar overlaps the cover; identity sits fully below it so a
+              long name/badges can never slide up behind the cover image. */}
+          <div className="relative z-10 -mt-12 sm:-mt-14">
+            <span className="relative inline-block">
               <ProfileAvatar profile={profile} />
               {isMe && (
                 <>
@@ -1014,23 +1016,23 @@ export function ProfilePage({ me, userId, username, postsContent, manageContent,
                 </>
               )}
             </span>
-            <div className="min-w-0 flex-1 pb-1">
-              <h1 className="break-words text-2xl font-extrabold leading-tight text-slate-900 dark:text-white">
-                {profile.name}
-                {profile.verified && <VerifiedBadge />}
-                {profile.isAdmin && (
-                  <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 align-middle text-xs font-bold text-amber-700 dark:bg-amber-950 dark:text-amber-300">admin</span>
-                )}
-                {profile.isFreelancer && (
-                  <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 align-middle text-xs font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">💼 Freelancer</span>
-                )}
-              </h1>
-              <p className="truncate text-sm text-slate-500">
-                @{profile.username}
-                {profile.pronouns ? ` · ${profile.pronouns}` : ''}
-                {profile.online ? ' · online now' : ''}
-              </p>
-            </div>
+          </div>
+          <div className="mt-3 min-w-0">
+            <h1 className="break-words text-2xl font-extrabold leading-tight text-slate-900 dark:text-white">
+              {profile.name}
+              {profile.verified && <VerifiedBadge />}
+              {profile.isAdmin && (
+                <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 align-middle text-xs font-bold text-amber-700 dark:bg-amber-950 dark:text-amber-300">admin</span>
+              )}
+              {profile.isFreelancer && (
+                <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 align-middle text-xs font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">💼 Freelancer</span>
+              )}
+            </h1>
+            <p className="mt-0.5 break-words text-sm text-slate-500">
+              @{profile.username}
+              {profile.pronouns ? ` · ${profile.pronouns}` : ''}
+              {profile.online ? ' · online now' : ''}
+            </p>
           </div>
 
           {profile.headline && (
