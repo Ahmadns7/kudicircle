@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { EmptyState, ViewSkeleton, api, btn, btnDanger, btnGhost, card, chip, input, toast } from './ui'
 import { MaintenanceCard } from './Platform'
+import { EscrowAdmin } from './EscrowAdmin'
 
 // Items 13–16 UI: public fee transparency page (15), admin cash-out
 // queue with filters/totals/audit (14), and the extended admin
@@ -573,12 +574,13 @@ function AuditTab() {
 
 export function AdminOpsDashboard() {
   const [data, setData] = useState<Dashboard | null>(null)
-  const [tab, setTab] = useState<'overview' | 'cashouts' | 'users' | 'disputes' | 'moderation' | 'flags' | 'audit'>('overview')
+  const [tab, setTab] = useState<'overview' | 'escrow' | 'cashouts' | 'users' | 'disputes' | 'moderation' | 'flags' | 'audit'>('overview')
   const load = useCallback(async () => setData(await api<Dashboard>('/api/admin/dashboard')), [])
   useEffect(() => { load().catch(err) }, [load])
   const q = data?.queues ?? {}
   const tabs: [typeof tab, string][] = [
     ['overview', 'Overview'],
+    ['escrow', `Escrow${q.disputesOpen ? ` (${q.disputesOpen} disputed)` : ''}`],
     ['cashouts', `Cash-outs${q.cashoutsPending ? ` (${q.cashoutsPending})` : ''}`],
     ['users', 'Users'],
     ['disputes', `Disputes${q.disputesOpen ? ` (${q.disputesOpen})` : ''}`],
@@ -634,6 +636,7 @@ export function AdminOpsDashboard() {
           </div>
         ) : <ViewSkeleton label="Loading admin overview…" />
       )}
+      {tab === 'escrow' && <EscrowAdmin />}
       {tab === 'cashouts' && <CashoutQueue />}
       {tab === 'users' && <UsersTab />}
       {tab === 'disputes' && <DisputesTab />}

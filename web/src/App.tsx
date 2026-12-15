@@ -60,7 +60,7 @@ type Post = { id: number; authorId: number; author: string; authorAvatar: string
 type Comment = { id: number; authorId: number; author: string; authorAvatar: string; username: string; parentId: number; body: string; createdAt: string; queued?: boolean }
 type EventItem = { id: number; creatorId: number; creator: string; title: string; description: string; location: string; startsAt: string; going: number; interested: number; myRsvp: string }
 type Listing = { id: number; sellerId: number; seller: string; sellerAvatar: string; username: string; title: string; description: string; priceNaira: number; category: string; imageUrl: string; videoUrl: string; videoPosterUrl: string; sold: boolean; createdAt: string }
-type Group = { id: number; name: string; description: string; ownerId: number; owner: string; members: number; joined: boolean; createdAt: string }
+type Group = { id: number; name: string; description: string; ownerId: number; owner: string; members: number; joined: boolean; createdAt: string; joinApproval?: boolean; joinPending?: boolean; myRole?: string }
 type Notif = { id: number; kind: string; text: string; actorId: number; actor: string; refId: number; read: boolean; createdAt: string }
 type Shout = { id: number; authorId: number; author: string; body: string; createdAt: string }
 type ShareTarget =
@@ -591,6 +591,7 @@ function AppInner() {
       : <>
           {!['groups', 'search', 'events', 'marketplace', 'freelance', 'wallet', 'admin', 'fees', 'messages', 'more', 'people'].includes(view.kind) && (
             <PostList me={me} posts={posts}
+              groupContext={view.kind === 'group' ? { groupId: view.group.id, myRole: view.group.myRole ?? '' } : undefined}
               listKey={`${view.kind}-${view.kind === 'group' ? view.group.id : view.kind === 'profile' ? view.userId : ''}`}
               reload={async () => { await loadPosts(view); await refreshSide() }}
               goProfile={goProfile}
@@ -836,7 +837,7 @@ function AppInner() {
               <Suspense fallback={<ViewSkeleton label="Loading…" />}>
                 {view.tab === 'discover' && <DiscoveryHub user={me} />}
                 {view.tab === 'work' && <WorkHub user={me} />}
-                {view.tab === 'social' && <SocialHub user={me} />}
+                {view.tab === 'social' && <SocialHub user={me} onCreateGroup={() => { void go({ kind: 'groups' }) }} />}
                 {view.tab === 'security' && <SecurityCenter user={me} />}
                 {view.tab === 'verified' && <VerifiedBadgePage />}
                 {view.tab === 'about' && <AboutKudiCircle />}
@@ -846,14 +847,45 @@ function AppInner() {
           )}
           {view.kind === 'groups' && <GroupsView groups={groups} refresh={refreshSide} open={(g) => go({ kind: 'group', group: g })} />}
           {view.kind === 'group' && (
+            <>
             <div className={`${card} mb-6`}>
-              <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white">{view.group.name}</h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="min-w-0 break-words text-2xl font-extrabold text-slate-900 dark:text-white">{view.group.name}</h1>
+                {view.group.myRole && (
+                  <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold capitalize text-amber-800 dark:bg-amber-950 dark:text-amber-200">{view.group.myRole}</span>
+                )}
+                {view.group.joinApproval && (
+                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold dark:bg-slate-800">Approval to join</span>
+                )}
+                {view.group.joinPending && (
+                  <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-bold text-red-700 dark:bg-red-950 dark:text-red-200">Request pending</span>
+                )}
+              </div>
               <p className="mt-1 break-words text-sm">{view.group.description}</p>
               <p className="mt-2 text-xs text-slate-500">{view.group.members} members · created by {view.group.owner}</p>
-              <button onClick={() => void act(async () => { await api(`/api/groups/${view.group.id}/${view.group.joined ? 'leave' : 'join'}`, { method: 'POST' }); await refreshSide(); await go({ kind: 'groups' }) }, view.group.joined ? 'Could not leave group' : 'Could not join group')} className={`${btn} mt-3`}>
-                {view.group.joined ? 'Leave group' : 'Join group'}
-              </button>
+              {view.group.myRole !== 'owner' && (
+                <button className={`${view.group.joined || view.group.joinPending ? chip : btn} mt-3`}
+                  onClick={() => void act(async () => {
+                    const res = await api<{ status?: string }>(
+                      `/api/groups/${view.group.id}/${view.group.joined || view.group.joinPending ? 'leave' : 'join'}`,
+                      { method: 'POST' })
+                    if (res.status === 'pending') toast('Join request sent — a moderator will review it', 'success')
+                    const g = await api<Group>(`/api/groups/${view.group.id}`)
+                    setView({ kind: 'group', group: g })
+                    await refreshSide(); await loadPosts({ kind: 'group', group: g })
+                  }, 'Could not update group membership')}>
+                  {view.group.joined ? 'Leave group' : view.group.joinPending ? 'Cancel request' : view.group.joinApproval ? 'Request to join' : 'Join group'}
+                </button>
+              )}
             </div>
+            <GroupManagePanel group={view.group} me={me}
+              onChanged={async () => {
+                const g = await api<Group>(`/api/groups/${view.group.id}`)
+                setView({ kind: 'group', group: g })
+                await refreshSide(); await loadPosts({ kind: 'group', group: g })
+              }}
+              onDeleted={async () => { await refreshSide(); await go({ kind: 'groups' }) }} />
+            </>
           )}
           {view.kind === 'profile' && (
             <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading profile…" />}>
@@ -1061,7 +1093,7 @@ function Composer({ me, groupId, onPosted }: { me: User; groupId: number; onPost
 const REACTIONS: [string, string][] = [['like', '👍'], ['love', '❤️'], ['haha', '😆'], ['wow', '😮'], ['sad', '😢'], ['angry', '😠']]
 const AUDIENCE_LABEL: Record<string, string> = { public: '🌍 Public', friends: '👥 Friends', only_me: '🔒 Only me' }
 
-function PostList({ me, posts, reload, goProfile, empty, listKey = '' }: { me: User; posts: Post[]; reload: () => Promise<void>; goProfile: (id: number) => void; empty?: ReactNode; listKey?: string }) {
+function PostList({ me, posts, reload, goProfile, empty, listKey = '', groupContext }: { me: User; posts: Post[]; reload: () => Promise<void>; goProfile: (id: number) => void; empty?: ReactNode; listKey?: string; groupContext?: { groupId: number; myRole: string } }) {
   const [openComments, setOpenComments] = useState<number | null>(null)
   const [comments, setComments] = useState<Comment[]>([])
   const [commentDraft, setCommentDraft] = useState('')
@@ -1181,7 +1213,16 @@ function PostList({ me, posts, reload, goProfile, empty, listKey = '' }: { me: U
             <span className="ml-auto flex items-center gap-3">
               <ReportBlockMenu targetType="post" targetId={p.id} ownerId={p.authorId} meId={me.id} ownerName={p.author} onBlocked={() => void reload()} />
               {p.authorId === me.id && <button onClick={() => setEditFor(editFor?.id === p.id ? null : p)} className="text-xs font-semibold text-slate-500">Edit</button>}
-              {(p.authorId === me.id || me.isAdmin) && (
+              {groupContext && p.groupId === groupContext.groupId &&
+                (groupRoleRank(groupContext.myRole) >= 2 || me.isAdmin) && (
+                <button onClick={() => void act(async () => { await api(`/api/groups/${groupContext.groupId}/pinned-post`, { method: 'PUT', body: JSON.stringify({ postId: p.id }) }); await reload() }, 'Could not pin post')} className="text-xs font-semibold text-amber-700 dark:text-amber-300">📌 Pin</button>
+              )}
+              {groupContext && p.groupId === groupContext.groupId &&
+                (p.authorId === me.id || groupRoleRank(groupContext.myRole) >= 2 || me.isAdmin) ? (
+                <button onClick={() => void act(async () => { await api(`/api/groups/${groupContext.groupId}/posts/${p.id}`, { method: 'DELETE' }); await reload() }, 'Could not remove post')} className="text-xs font-semibold text-red-600">
+                  {p.authorId === me.id ? 'Delete' : 'Remove post'}
+                </button>
+              ) : (p.authorId === me.id || me.isAdmin) && (
                 <button onClick={() => void act(async () => { await api(`/api/posts/${p.id}`, { method: 'DELETE' }); await reload() }, 'Could not delete post')} className="text-xs font-semibold text-red-600">Delete</button>
               )}
             </span>
@@ -1343,29 +1384,305 @@ function EditPost({ post, done }: { post: Post; done: () => Promise<void> }) {
 function GroupsView({ groups, refresh, open }: { groups: Group[]; refresh: () => Promise<void>; open: (g: Group) => void }) {
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
+  const [joinApproval, setJoinApproval] = useState(false)
+  const [showCreate, setShowCreate] = useState(groups.length === 0)
   return (
     <div>
-      <h1 className="mb-6 text-2xl font-extrabold text-slate-900 dark:text-white">Groups</h1>
-      <div className={`${card} mb-6`}>
-        <h2 className="font-extrabold text-slate-900 dark:text-white">Create a group</h2>
-        <input aria-label="Group name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Group name" className={`${input} mt-3`} />
-        <input aria-label="Group description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What is it about?" className={`${input} mt-2`} />
-        <button disabled={!name.trim()} onClick={() => void act(async () => { await api('/api/groups', { method: 'POST', body: JSON.stringify({ name, description }) }); setName(''); setDescription(''); await refresh() }, 'Could not create group')} className={`${btn} mt-3`}>Create group</button>
+      <div className="mb-6 flex flex-wrap items-center gap-3">
+        <h1 className="flex-1 text-2xl font-extrabold text-slate-900 dark:text-white">Groups</h1>
+        <button aria-expanded={showCreate} onClick={() => setShowCreate(!showCreate)}
+          className={`${btn} min-h-12 px-6 text-base`}>
+          {showCreate ? 'Close' : '+ Create group'}
+        </button>
       </div>
+      {showCreate && (
+        <div className={`${card} mb-6`}>
+          <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">Create a group</h2>
+          <p className="mt-1 text-sm text-slate-500">
+            You will be the owner. You can grant admin/moderator roles, set rules,
+            pin posts and approve members from the group's Manage panel.
+          </p>
+          <label className="mt-3 block text-sm font-semibold" htmlFor="new-group-name">Group name</label>
+          <input id="new-group-name" value={name} maxLength={100}
+            onChange={(e) => setName(e.target.value)} placeholder="e.g. Kano Builders" className={`${input} mt-1`} />
+          <label className="mt-3 block text-sm font-semibold" htmlFor="new-group-description">Description</label>
+          <input id="new-group-description" value={description} maxLength={500}
+            onChange={(e) => setDescription(e.target.value)} placeholder="What is it about?" className={`${input} mt-1`} />
+          <label className="mt-2 flex min-h-11 items-center gap-2 text-sm font-semibold">
+            <input type="checkbox" checked={joinApproval}
+              onChange={(e) => setJoinApproval(e.target.checked)} className="h-5 w-5 shrink-0" />
+            Require approval to join
+          </label>
+          <button disabled={!name.trim()} className={`${btn} mt-2 min-h-12 w-full text-base sm:w-auto`}
+            onClick={() => void act(async () => {
+              const created = await api<{ id: number }>('/api/groups', {
+                method: 'POST', body: JSON.stringify({ name, description, joinApproval }),
+              })
+              setName(''); setDescription(''); setJoinApproval(false); setShowCreate(false)
+              await refresh()
+              open(await api<Group>(`/api/groups/${created.id}`))
+              toast('Group created — you are the owner', 'success')
+            }, 'Could not create group')}>Create group</button>
+        </div>
+      )}
       <div className="space-y-4">
-        {groups.length === 0 && <EmptyState title="No groups yet." hint="Start the first one above." />}
+        {groups.length === 0 && !showCreate && <EmptyState title="No groups yet." hint="Tap Create group to start the first one." />}
         {groups.map((g) => (
           <article key={g.id} className={card}>
-            <button onClick={() => open(g)} className="text-lg font-extrabold text-slate-900 dark:text-white">{g.name}</button>
-            <p className="mt-1 text-sm">{g.description}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <button onClick={() => open(g)} className="min-w-0 break-words text-left text-lg font-extrabold text-slate-900 dark:text-white">{g.name}</button>
+              {g.myRole && (
+                <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold capitalize text-amber-800 dark:bg-amber-950 dark:text-amber-200">{g.myRole}</span>
+              )}
+              {g.joinApproval && (
+                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold dark:bg-slate-800">Approval to join</span>
+              )}
+              {g.joinPending && (
+                <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-bold text-red-700 dark:bg-red-950 dark:text-red-200">Request pending</span>
+              )}
+            </div>
+            <p className="mt-1 break-words text-sm">{g.description}</p>
             <p className="mt-2 text-xs text-slate-500">{g.members} members · by {g.owner}</p>
-            <div className="mt-3 flex gap-2">
+            <div className="mt-3 flex flex-wrap gap-2">
               <button onClick={() => open(g)} className={chip}>Open</button>
-              <button onClick={() => void act(async () => { await api(`/api/groups/${g.id}/${g.joined ? 'leave' : 'join'}`, { method: 'POST' }); await refresh() }, g.joined ? 'Could not leave group' : 'Could not join group')} className={btn}>{g.joined ? 'Leave' : 'Join'}</button>
+              {g.myRole !== 'owner' && (
+                <button className={g.joined || g.joinPending ? chip : btn}
+                  onClick={() => void act(async () => {
+                    const res = await api<{ status?: string }>(
+                      `/api/groups/${g.id}/${g.joined || g.joinPending ? 'leave' : 'join'}`, { method: 'POST' })
+                    if (res.status === 'pending') toast('Join request sent — a moderator will review it', 'success')
+                    await refresh()
+                  }, 'Could not update group membership')}>
+                  {g.joined ? 'Leave' : g.joinPending ? 'Cancel request' : g.joinApproval ? 'Request to join' : 'Join'}
+                </button>
+              )}
             </div>
           </article>
         ))}
       </div>
+    </div>
+  )
+}
+
+type GroupMemberRow = { userId: number; name: string; username: string; avatarUrl: string; role: string }
+type GroupJoinRequest = { userId: number; name: string; username: string; avatarUrl: string; createdAt: string }
+type GroupInfo = { rules: string; pinnedPost: Post | null; myRole: string; pendingRequests: number }
+
+const groupRoleRank = (role: string) =>
+  role === 'owner' ? 4 : role === 'admin' ? 3 : role === 'moderator' ? 2 : role === 'member' ? 1 : 0
+
+/** Per-group manage panel. Controls are shown by role for usability;
+ *  the server re-checks every action (owner > admin > moderator >
+ *  member), so a hidden button is never the only guard. */
+function GroupManagePanel({ group, me, onChanged, onDeleted }: {
+  group: Group; me: User; onChanged: () => Promise<void>; onDeleted: () => Promise<void>
+}) {
+  const [info, setInfo] = useState<GroupInfo | null>(null)
+  const [members, setMembers] = useState<GroupMemberRow[]>([])
+  const [requests, setRequests] = useState<GroupJoinRequest[]>([])
+  const [rules, setRules] = useState('')
+  const [name, setName] = useState(group.name)
+  const [description, setDescription] = useState(group.description)
+  const [joinApproval, setJoinApproval] = useState(!!group.joinApproval)
+  const myRole = info?.myRole ?? group.myRole ?? ''
+  const rank = groupRoleRank(myRole)
+  const canModerate = rank >= 2 || me.isAdmin
+  const canAdmin = rank >= 3 || me.isAdmin
+  const isOwner = myRole === 'owner'
+
+  const load = useCallback(async () => {
+    try {
+      const [i, r] = await Promise.all([
+        api<GroupInfo>(`/api/groups/${group.id}/info`),
+        api<{ members: GroupMemberRow[] }>(`/api/groups/${group.id}/roles`),
+      ])
+      setInfo(i); setRules(i.rules ?? ''); setMembers(r.members ?? [])
+      if (groupRoleRank(i.myRole) >= 2 || me.isAdmin) {
+        const req = await api<{ requests: GroupJoinRequest[] }>(`/api/groups/${group.id}/requests`)
+        setRequests(req.requests ?? [])
+      } else setRequests([])
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not load group tools', 'error')
+    }
+  }, [group.id, me.isAdmin])
+  useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    setName(group.name); setDescription(group.description); setJoinApproval(!!group.joinApproval)
+  }, [group.name, group.description, group.joinApproval])
+
+  const run = (fn: () => Promise<unknown>, fallback: string, okMsg?: string) =>
+    void act(async () => { await fn(); if (okMsg) toast(okMsg, 'success'); await load(); await onChanged() }, fallback)
+
+  if (!group.joined && !me.isAdmin) {
+    return info?.rules ? (
+      <div className={`${card} mb-6`}>
+        <h2 className="font-extrabold text-slate-900 dark:text-white">Group rules</h2>
+        <p className="mt-2 whitespace-pre-wrap break-words text-sm">{info.rules}</p>
+      </div>
+    ) : null
+  }
+
+  return (
+    <div className={`${card} mb-6 space-y-5`} aria-label="Manage group">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">Manage group</h2>
+        <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-200">
+          Your role: {myRole || (me.isAdmin ? 'site admin' : 'member')}
+        </span>
+        {canModerate && requests.length > 0 && (
+          <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-bold text-red-700 dark:bg-red-950 dark:text-red-200">
+            {requests.length} join request{requests.length === 1 ? '' : 's'}
+          </span>
+        )}
+      </div>
+
+      {info?.pinnedPost && (
+        <section aria-label="Pinned post" className="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/60">
+          <p className="text-xs font-bold uppercase tracking-wide text-slate-500">📌 Pinned post</p>
+          <p className="mt-1 break-words text-sm"><strong>{info.pinnedPost.author}</strong>: {info.pinnedPost.body}</p>
+          {canModerate && (
+            <button className={`${chip} mt-2`} onClick={() => run(
+              () => api(`/api/groups/${group.id}/pinned-post`, { method: 'DELETE' }),
+              'Could not unpin post', 'Post unpinned')}>Unpin</button>
+          )}
+        </section>
+      )}
+
+      <section aria-label="Group rules">
+        <h3 className="font-extrabold text-slate-900 dark:text-white">Rules</h3>
+        {canAdmin ? (
+          <>
+            <label className="sr-only" htmlFor="group-rules">Group rules</label>
+            <textarea id="group-rules" rows={4} maxLength={4000} value={rules}
+              onChange={(e) => setRules(e.target.value)}
+              placeholder="e.g. Be kind. No spam. Keep payment in escrow."
+              className={`${input} mt-2`} />
+            <button className={`${btn} mt-2 w-full sm:w-auto`} onClick={() => run(
+              () => api(`/api/groups/${group.id}/rules`, { method: 'PUT', body: JSON.stringify({ rules }) }),
+              'Could not save rules', 'Rules saved')}>Save rules</button>
+          </>
+        ) : (
+          <p className="mt-1 whitespace-pre-wrap break-words text-sm">
+            {info?.rules || 'This group has not set rules yet.'}
+          </p>
+        )}
+        {canModerate && !info?.pinnedPost && (
+          <p className="mt-2 text-xs text-slate-500">Tip: use the Pin button on any group post to pin it here.</p>
+        )}
+      </section>
+
+      {canAdmin && (
+        <section aria-label="Group settings" className="space-y-2">
+          <h3 className="font-extrabold text-slate-900 dark:text-white">Group settings</h3>
+          <label className="block text-sm font-semibold" htmlFor="group-name">Name</label>
+          <input id="group-name" value={name} maxLength={100}
+            onChange={(e) => setName(e.target.value)} className={input} />
+          <label className="block text-sm font-semibold" htmlFor="group-description">Description</label>
+          <input id="group-description" value={description} maxLength={500}
+            onChange={(e) => setDescription(e.target.value)} className={input} />
+          <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
+            <input type="checkbox" checked={joinApproval}
+              onChange={(e) => setJoinApproval(e.target.checked)} className="h-5 w-5 shrink-0" />
+            Require approval to join (moderators approve requests)
+          </label>
+          <button className={`${btn} w-full sm:w-auto`} disabled={!name.trim()} onClick={() => run(
+            () => api(`/api/groups/${group.id}`, {
+              method: 'PUT', body: JSON.stringify({ name, description, joinApproval }),
+            }), 'Could not save group settings', 'Group settings saved')}>Save settings</button>
+        </section>
+      )}
+
+      {canModerate && (
+        <section aria-label="Pending join requests">
+          <h3 className="font-extrabold text-slate-900 dark:text-white">Join requests</h3>
+          {requests.length === 0
+            ? <p className="mt-1 text-sm text-slate-500">No pending requests.</p>
+            : (
+              <ul className="mt-2 space-y-2">
+                {requests.map((req) => (
+                  <li key={req.userId} className="flex flex-wrap items-center gap-2">
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold text-slate-900 dark:text-white">{req.name}</span>
+                      <span className="block truncate text-xs text-slate-500">@{req.username} · {req.createdAt} UTC</span>
+                    </span>
+                    <button className={btn} onClick={() => run(
+                      () => api(`/api/groups/${group.id}/requests/${req.userId}/approve`, { method: 'POST' }),
+                      'Could not approve request', `${req.name} approved`)}>Approve</button>
+                    <button className={chip} onClick={() => run(
+                      () => api(`/api/groups/${group.id}/requests/${req.userId}/deny`, { method: 'POST' }),
+                      'Could not deny request', 'Request denied')}>Deny</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+        </section>
+      )}
+
+      <section aria-label="Group members">
+        <h3 className="font-extrabold text-slate-900 dark:text-white">Members</h3>
+        <p className="mt-1 text-xs text-slate-500">
+          Owner grants admin/moderator. Admins can set moderators and remove
+          moderators/members. Moderators pin posts, remove posts and approve requests.
+        </p>
+        <ul className="mt-3 space-y-2">
+          {members.map((m) => {
+            const canSetRole = m.role !== 'owner' && m.userId !== me.id && (
+              isOwner || me.isAdmin ||
+              (myRole === 'admin' && (m.role === 'member' || m.role === 'moderator')))
+            const canRemove = m.role !== 'owner' && m.userId !== me.id && (
+              isOwner || me.isAdmin ||
+              (myRole === 'admin' && (m.role === 'member' || m.role === 'moderator')))
+            return (
+              <li key={m.userId} className="flex flex-wrap items-center gap-2">
+                <Avatar user={{ name: m.name, avatarUrl: m.avatarUrl }} size="h-9 w-9" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-semibold text-slate-900 dark:text-white">{m.name}</span>
+                  <span className="block truncate text-xs text-slate-500">@{m.username}</span>
+                </span>
+                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold capitalize dark:bg-slate-800">{m.role}</span>
+                {canSetRole && (
+                  <label className="text-sm">
+                    <span className="sr-only">Set role for {m.name}</span>
+                    <select value={m.role} aria-label={`Role for ${m.name}`}
+                      className="min-h-11 rounded-full border border-slate-300 px-3 dark:border-slate-700 dark:bg-slate-800"
+                      onChange={(e) => run(
+                        () => api(`/api/groups/${group.id}/roles/${m.userId}`, {
+                          method: 'PUT', body: JSON.stringify({ role: e.target.value }),
+                        }), 'Could not change role', 'Role updated')}>
+                      {(isOwner || me.isAdmin) && <option value="admin">Admin</option>}
+                      <option value="moderator">Moderator</option>
+                      <option value="member">Member</option>
+                    </select>
+                  </label>
+                )}
+                {canRemove && (
+                  <button className="min-h-11 rounded-full px-3 text-sm font-semibold text-red-600"
+                    onClick={() => {
+                      if (!window.confirm(`Remove ${m.name} from this group?`)) return
+                      run(() => api(`/api/groups/${group.id}/members/${m.userId}`, { method: 'DELETE' }),
+                        'Could not remove member', `${m.name} removed`)
+                    }}>Remove</button>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      </section>
+
+      {isOwner && (
+        <section aria-label="Danger zone" className="border-t border-slate-200 pt-4 dark:border-slate-800">
+          <button className="min-h-11 rounded-full bg-red-600 px-5 py-2 text-sm font-bold text-white"
+            onClick={() => {
+              if (!window.confirm(`Delete "${group.name}" and all its posts? This cannot be undone.`)) return
+              void act(async () => {
+                await api(`/api/groups/${group.id}`, { method: 'DELETE' })
+                toast('Group deleted', 'success')
+                await onDeleted()
+              }, 'Could not delete group')
+            }}>Delete group</button>
+          <p className="mt-1 text-xs text-slate-500">Only the owner can delete the group. Owners cannot leave instead.</p>
+        </section>
+      )}
     </div>
   )
 }

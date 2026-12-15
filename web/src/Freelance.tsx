@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ErrorBoundary, InfiniteSentinel, Skeleton, ViewSkeleton, api, btn, card, chip, input, responsiveImg, toast, useInfiniteList } from './ui'
+import { ErrorBoundary, InfiniteSentinel, Skeleton, ViewSkeleton, api, btn, card, chip, input, responsiveImg, smallBtn, toast, useInfiniteList } from './ui'
 import { GuidedEmptyState, type FreelanceTarget } from './Onboarding'
 import { ShareButtons } from './Share'
 import { ReportBlockMenu, StepUpPrompt, stepUpReady } from './Trust'
@@ -60,7 +60,7 @@ function Stars({ avg, count }: { avg: number; count: number }) {
 // --- types ---
 
 type Fees = { commissionBps: number; depositBps: number; cashoutFlatKobo: number; featuredFlatKobo: number; featuredDays: number }
-type WalletTx = { id: number; kind: string; amountKobo: number; feeKobo: number; balanceAfterKobo: number; contractId: number; memo: string; createdAt: string }
+type WalletTx = { id: number; kind: string; amountKobo: number; feeKobo: number; balanceAfterKobo: number; contractId: number; memo: string; createdAt: string; reference?: string }
 type Cashout = { id: number; userId: number; user?: string; amountKobo: number; feeKobo: number; status: string; reason: string; createdAt: string }
 type MoneyGates = {
   emailVerified: boolean; accountAgeHours: number; cashoutEligible: boolean; cashoutBlockers: string[]
@@ -202,6 +202,23 @@ export function WalletView({ me }: { me: Me }) {
   const [stepCode, setStepCode] = useState('')
   // UI-only state: which money form is open, and the escrow-hold list.
   const [panel, setPanel] = useState<'deposit' | 'cashout'>('deposit')
+  // History search: matches the traceable reference (also kind/memo).
+  // While searching, results come from the 100 most recent ledger
+  // entries so a reference from an older page still finds its row.
+  const [txQuery, setTxQuery] = useState('')
+  const [searchTxs, setSearchTxs] = useState<WalletTx[] | null>(null)
+  const [searchingTxs, setSearchingTxs] = useState(false)
+  useEffect(() => {
+    if (!txQuery.trim()) { setSearchTxs(null); setSearchingTxs(false); return }
+    setSearchingTxs(true)
+    const id = setTimeout(() => {
+      api<{ transactions: WalletTx[] }>('/api/wallet/transactions?limit=100')
+        .then((d) => setSearchTxs(d.transactions ?? []))
+        .catch(() => setSearchTxs(null))
+        .finally(() => setSearchingTxs(false))
+    }, 300)
+    return () => clearTimeout(id)
+  }, [txQuery])
   const [contracts, setContracts] = useState<Contract[] | null>(null)
   const [contractsFailed, setContractsFailed] = useState(false)
   const panelRef = useRef<HTMLElement | null>(null)
@@ -247,6 +264,16 @@ export function WalletView({ me }: { me: Me }) {
         ? 'border-amber-500 bg-amber-50 text-amber-800 ring-1 ring-amber-500/40 dark:border-amber-500 dark:bg-amber-950 dark:text-amber-200'
         : 'border-slate-200/80 bg-white text-slate-700 shadow-[0_1px_2px_rgb(15_23_42/0.04)] enabled:hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:shadow-none dark:enabled:hover:bg-slate-800'}`
   const summaryRow = 'flex items-baseline justify-between gap-3 py-1.5 text-sm'
+  const txNeedle = txQuery.trim().toLowerCase()
+  const txMatches = (tx: WalletTx) => !txNeedle ||
+    [tx.reference, tx.kind, tx.memo].some((v) => v?.toLowerCase().includes(txNeedle))
+  const displayedTxs = (searchTxs ?? wallet.history).filter(txMatches)
+  const copyReference = async (reference: string) => {
+    try {
+      await navigator.clipboard.writeText(reference)
+      toast('Reference copied', 'success')
+    } catch { toast(reference, 'info') }
+  }
   return (
     <div className="list-stagger min-w-0 space-y-4">
       <header className="list-in">
@@ -599,17 +626,38 @@ export function WalletView({ me }: { me: Me }) {
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-300"><WalletIcon name="history" /></span>
             {t('wallet.history')}
           </h2>
-          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-extrabold text-slate-500 dark:bg-slate-800 dark:text-slate-300">Page {page}</span>
+          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-extrabold text-slate-500 dark:bg-slate-800 dark:text-slate-300">
+            {txNeedle ? `${displayedTxs.length} match${displayedTxs.length === 1 ? '' : 'es'}` : `Page ${page}`}
+          </span>
         </div>
-        {wallet.history.length === 0 ? (
+        <div className="mt-3">
+          <label className="sr-only" htmlFor="wallet-tx-search">Search transactions by reference</label>
+          <input id="wallet-tx-search" type="search" autoComplete="off"
+            className={input} placeholder="Search by reference, kind or memo…"
+            value={txQuery} onChange={(e) => setTxQuery(e.target.value)} />
+          {txNeedle && (
+            <p className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-500" role="status">
+              {searchingTxs
+                ? 'Searching your 100 most recent transactions…'
+                : 'Searched your 100 most recent transactions.'}
+              <button type="button" className={smallBtn + ' min-h-7 px-2 text-[11px]'}
+                onClick={() => setTxQuery('')}>Clear search</button>
+            </p>
+          )}
+        </div>
+        {wallet.history.length === 0 && !txNeedle ? (
           <div className="mt-4">
             <GuidedEmptyState icon="🧾" title={t('wallet.noTransactions')}
               hint="Add test money, hire someone, or finish a contract — every simulated movement will show up here."
               actions={[{ label: t('wallet.addTestMoney'), primary: true, onClick: () => { setPanel('deposit'); scrollTo(panelRef) } }]} />
           </div>
+        ) : displayedTxs.length === 0 ? (
+          <p className="mt-4 text-sm text-slate-500" role="status">
+            No transaction matches “{txQuery.trim()}”. Check the reference and try again.
+          </p>
         ) : (
           <ul className="list-stagger mt-2 divide-y divide-slate-100 dark:divide-slate-800">
-            {wallet.history.map((tx) => {
+            {displayedTxs.map((tx) => {
               const meta = txMeta(tx.kind, tx.amountKobo)
               return (
                 <li key={tx.id} className="list-in flex items-start gap-3 py-3">
@@ -629,6 +677,19 @@ export function WalletView({ me }: { me: Me }) {
                       <time title={`${tx.createdAt} UTC`}>{formatTxDate(tx.createdAt)}</time>
                       {tx.contractId > 0 ? ` · contract #${tx.contractId}` : ''} · balance {naira(tx.balanceAfterKobo)}
                     </p>
+                    {tx.reference && (
+                      <p className="mt-1.5 flex max-w-full flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] font-extrabold uppercase tracking-wide text-slate-400">Ref</span>
+                        <code className="min-w-0 break-all rounded-lg bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                          {tx.reference}
+                        </code>
+                        <button type="button" className={smallBtn + ' min-h-7 px-2 text-[11px]'}
+                          aria-label={`Copy reference ${tx.reference}`}
+                          onClick={() => void copyReference(tx.reference!)}>
+                          Copy
+                        </button>
+                      </p>
+                    )}
                   </div>
                   <p className={`shrink-0 pt-0.5 text-right font-extrabold tabular-nums ${tx.amountKobo >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500 dark:text-rose-400'}`}>
                     {tx.amountKobo >= 0 ? '+' : '−'}{naira(Math.abs(tx.amountKobo))}
@@ -638,10 +699,12 @@ export function WalletView({ me }: { me: Me }) {
             })}
           </ul>
         )}
-        <div className="mt-4 flex items-center justify-between gap-2">
-          <button disabled={page <= 1} className={chip} onClick={() => setPage(page - 1)}>{t('wallet.newer')}</button>
-          <button disabled={!wallet.hasMore} className={chip} onClick={() => setPage(page + 1)}>{t('wallet.older')}</button>
-        </div>
+        {!txNeedle && (
+          <div className="mt-4 flex items-center justify-between gap-2">
+            <button disabled={page <= 1} className={chip} onClick={() => setPage(page - 1)}>{t('wallet.newer')}</button>
+            <button disabled={!wallet.hasMore} className={chip} onClick={() => setPage(page + 1)}>{t('wallet.older')}</button>
+          </div>
+        )}
       </section>
 
       <div className="list-in space-y-4">

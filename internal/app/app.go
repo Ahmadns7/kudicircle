@@ -127,14 +127,17 @@ type Message struct {
 }
 
 type Group struct {
-	ID          int64  `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	OwnerID     int64  `json:"ownerId"`
-	Owner       string `json:"owner"`
-	Members     int    `json:"members"`
-	Joined      bool   `json:"joined"`
-	CreatedAt   string `json:"createdAt"`
+	ID           int64  `json:"id"`
+	Name         string `json:"name"`
+	Description  string `json:"description"`
+	OwnerID      int64  `json:"ownerId"`
+	Owner        string `json:"owner"`
+	Members      int    `json:"members"`
+	Joined       bool   `json:"joined"`
+	CreatedAt    string `json:"createdAt"`
+	JoinApproval bool   `json:"joinApproval"`
+	JoinPending  bool   `json:"joinPending"`
+	MyRole       string `json:"myRole"`
 }
 
 type Notification struct {
@@ -432,7 +435,7 @@ CREATE TABLE IF NOT EXISTS shouts(
 	if err := s.migrateGrowth(); err != nil {
 		return err
 	}
-	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage, s.migrateProfile, s.migrateStories, s.migrateVideo, s.migratePerf, s.migrateAbuse} {
+	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migrateGroups, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage, s.migrateProfile, s.migrateStories, s.migrateVideo, s.migratePerf, s.migrateAbuse, s.migrateTxnRefs, s.migrateEscrowAdmin} {
 		if err := m(); err != nil {
 			return err
 		}
@@ -549,6 +552,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerDiscoveryRoutes(mux)
 	s.registerWork2Routes(mux)
 	s.registerSocial2Routes(mux)
+	s.registerGroupAdminRoutes(mux) // scoped group admin rights (groups.go)
 	s.registerPlatformRoutes(mux)
 	s.registerEngageRoutes(mux)
 	s.registerTrust58Routes(mux)
@@ -557,8 +561,10 @@ func (s *Server) Handler() http.Handler {
 	s.registerProfileRoutes(mux)
 	s.registerStoryRoutes(mux)
 	s.registerVideoRoutes(mux)
-	s.registerAbuseRoutes(mux) // admin abuse signals/blocklists (abuse.go)
-	s.registerAuditLogRoutes(mux) // admin audit log + session devices (auditlog.go)
+	s.registerAbuseRoutes(mux)       // admin abuse signals/blocklists (abuse.go)
+	s.registerAuditLogRoutes(mux)    // admin audit log + session devices (auditlog.go)
+	s.registerTxnRefRoutes(mux)      // txn references + invoice verify/QR (txnref.go)
+	s.registerEscrowAdminRoutes(mux) // admin escrow dashboard (escrow_admin.go)
 	mux.HandleFunc("GET /uploads/", s.serveUpload)
 	mux.Handle("/", s.static())
 	return s.securityHeaders(s.apiGuard(mux))
@@ -1047,6 +1053,13 @@ func (s *Server) createComment(w http.ResponseWriter, r *http.Request, user *Use
 		fail(w, 404, "post not found")
 		return
 	}
+	// Group posts: only members may comment (matrix: member = post/comment).
+	var postGroupID int64
+	_ = s.db.QueryRow(`SELECT group_id FROM posts WHERE id=?`, id).Scan(&postGroupID)
+	if postGroupID != 0 && !user.IsAdmin && s.s2GroupRole(postGroupID, user.ID) == "" {
+		fail(w, 403, "join the group before commenting")
+		return
+	}
 	if s.eitherBlocked(user.ID, postAuthor) {
 		fail(w, 403, "you cannot comment on this post")
 		return
@@ -1332,23 +1345,38 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request, user *User)
 
 // --- groups ---
 
+// groupSelect takes the viewer id five times (groupSelectArgs): joined,
+// join-pending, then the myRole CASE. Callers append any WHERE args after.
 const groupSelect = `
 SELECT g.id,g.name,g.description,g.owner_id,u.name,
  (SELECT COUNT(*) FROM group_members m WHERE m.group_id=g.id),
  EXISTS(SELECT 1 FROM group_members m WHERE m.group_id=g.id AND m.user_id=?),
- g.created_at
+ g.created_at,
+ g.join_approval,
+ EXISTS(SELECT 1 FROM group_join_requests req WHERE req.group_id=g.id AND req.user_id=?),
+ CASE WHEN g.owner_id=? THEN 'owner'
+      WHEN EXISTS(SELECT 1 FROM group_members m WHERE m.group_id=g.id AND m.user_id=?)
+      THEN COALESCE((SELECT role FROM s2_group_roles gr
+                     WHERE gr.group_id=g.id AND gr.user_id=?),'member')
+      ELSE '' END
 FROM groups g JOIN users u ON u.id=g.owner_id `
+
+func groupSelectArgs(viewerID int64) []any {
+	return []any{viewerID, viewerID, viewerID, viewerID, viewerID}
+}
 
 func scanGroup(sc interface{ Scan(...any) error }) (Group, error) {
 	var g Group
-	var joined int
-	err := sc.Scan(&g.ID, &g.Name, &g.Description, &g.OwnerID, &g.Owner, &g.Members, &joined, &g.CreatedAt)
+	var joined, joinApproval, joinPending int
+	err := sc.Scan(&g.ID, &g.Name, &g.Description, &g.OwnerID, &g.Owner, &g.Members, &joined, &g.CreatedAt, &joinApproval, &joinPending, &g.MyRole)
 	g.Joined = joined == 1
+	g.JoinApproval = joinApproval == 1
+	g.JoinPending = joinPending == 1
 	return g, err
 }
 
 func (s *Server) listGroups(w http.ResponseWriter, r *http.Request, user *User) {
-	rows, err := s.db.Query(groupSelect+`ORDER BY g.id DESC LIMIT 100`, user.ID)
+	rows, err := s.db.Query(groupSelect+`ORDER BY g.id DESC LIMIT 100`, groupSelectArgs(user.ID)...)
 	if err != nil {
 		fail(w, 500, "could not load groups")
 		return
@@ -1364,13 +1392,17 @@ func (s *Server) listGroups(w http.ResponseWriter, r *http.Request, user *User) 
 }
 
 func (s *Server) createGroup(w http.ResponseWriter, r *http.Request, user *User) {
-	var in struct{ Name, Description string }
+	var in struct {
+		Name         string `json:"name"`
+		Description  string `json:"description"`
+		JoinApproval bool   `json:"joinApproval"`
+	}
 	if err := readJSON(r, &in); err != nil || strings.TrimSpace(in.Name) == "" || len(in.Name) > 100 || len(in.Description) > 500 {
 		fail(w, 400, "group name is required (max 100 chars)")
 		return
 	}
-	res, err := s.db.Exec(`INSERT INTO groups(name,description,owner_id) VALUES(?,?,?)`,
-		strings.TrimSpace(in.Name), strings.TrimSpace(in.Description), user.ID)
+	res, err := s.db.Exec(`INSERT INTO groups(name,description,owner_id,join_approval) VALUES(?,?,?,?)`,
+		strings.TrimSpace(in.Name), strings.TrimSpace(in.Description), user.ID, boolInt(in.JoinApproval))
 	if err != nil {
 		fail(w, 500, "could not create group")
 		return
@@ -1382,7 +1414,7 @@ func (s *Server) createGroup(w http.ResponseWriter, r *http.Request, user *User)
 
 func (s *Server) getGroup(w http.ResponseWriter, r *http.Request, user *User) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	g, err := scanGroup(s.db.QueryRow(groupSelect+`WHERE g.id=?`, user.ID, id))
+	g, err := scanGroup(s.db.QueryRow(groupSelect+`WHERE g.id=?`, append(groupSelectArgs(user.ID), id)...))
 	if err != nil {
 		fail(w, 404, "group not found")
 		return
@@ -1392,23 +1424,61 @@ func (s *Server) getGroup(w http.ResponseWriter, r *http.Request, user *User) {
 
 func (s *Server) joinGroup(w http.ResponseWriter, r *http.Request, user *User) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if _, err := s.db.Exec(`INSERT OR IGNORE INTO group_members(group_id,user_id) VALUES(?,?)`, id, user.ID); err != nil {
+	var owner int64
+	var name string
+	var joinApproval int
+	if err := s.db.QueryRow(`SELECT owner_id,name,join_approval FROM groups WHERE id=?`, id).
+		Scan(&owner, &name, &joinApproval); err != nil {
 		fail(w, 404, "group not found")
 		return
 	}
-	var owner int64
-	var name string
-	_ = s.db.QueryRow(`SELECT owner_id,name FROM groups WHERE id=?`, id).Scan(&owner, &name)
-	s.notify(owner, user.ID, "group_join", user.Name+" joined your group "+name, id)
-	writeJSON(w, 200, map[string]bool{"ok": true})
+	if s.s2GroupRole(id, user.ID) != "" {
+		writeJSON(w, 200, map[string]any{"ok": true, "status": "joined", "joined": true})
+		return
+	}
+	if joinApproval == 1 {
+		// Approval group: joining only files a pending request; a
+		// moderator+ approves or denies it (groups.go).
+		if _, err := s.db.Exec(`INSERT OR IGNORE INTO group_join_requests(group_id,user_id) VALUES(?,?)`,
+			id, user.ID); err != nil {
+			fail(w, 500, "could not request to join")
+			return
+		}
+		s.notifyGroupModerators(id, user.ID, "group_join_request",
+			user.Name+" requested to join "+name)
+		writeJSON(w, 200, map[string]any{"ok": true, "status": "pending", "joined": false, "joinPending": true})
+		return
+	}
+	if _, err := s.db.Exec(`INSERT OR IGNORE INTO group_members(group_id,user_id) VALUES(?,?)`, id, user.ID); err != nil {
+		fail(w, 500, "could not join group")
+		return
+	}
+	_, _ = s.db.Exec(`DELETE FROM group_join_requests WHERE group_id=? AND user_id=?`, id, user.ID)
+	if owner != user.ID {
+		s.notify(owner, user.ID, "group_join", user.Name+" joined your group "+name, id)
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "status": "joined", "joined": true})
 }
 
 func (s *Server) leaveGroup(w http.ResponseWriter, r *http.Request, user *User) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var owner int64
+	if err := s.db.QueryRow(`SELECT owner_id FROM groups WHERE id=?`, id).Scan(&owner); err != nil {
+		fail(w, 404, "group not found")
+		return
+	}
+	if owner == user.ID {
+		// The owner leaving would orphan the group; deleting it (or
+		// keeping it) is the owner's explicit choice.
+		fail(w, 400, "the group owner cannot leave; delete the group instead")
+		return
+	}
 	_, _ = s.db.Exec(`DELETE FROM group_members WHERE group_id=? AND user_id=?`, id, user.ID)
 	// A granted admin/moderator role does not survive leaving: rejoining
 	// later must start as a plain member, not restore old privileges.
 	_, _ = s.db.Exec(`DELETE FROM s2_group_roles WHERE group_id=? AND user_id=?`, id, user.ID)
+	// Leaving also cancels any pending join request.
+	_, _ = s.db.Exec(`DELETE FROM group_join_requests WHERE group_id=? AND user_id=?`, id, user.ID)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 

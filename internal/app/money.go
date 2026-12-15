@@ -142,7 +142,10 @@ type ledgerEntry struct {
 
 // postLedger writes one balanced transaction inside tx. It creates accounts
 // on demand, refuses to drive any account except external funding below
-// zero, and records the actor. Returns the transaction id.
+// zero, and records the actor. Returns the transaction id. This is the
+// single INSERT INTO ledger_transactions in the codebase, so the unique
+// traceable reference (txnref.go) is minted here, retrying on the
+// (astronomically unlikely) unique-index collision.
 func postLedger(tx *sql.Tx, kind string, actorID, contractID, grossKobo, feeKobo int64, memo string, entries []ledgerEntry) (int64, error) {
 	var sum int64
 	for _, e := range entries {
@@ -155,9 +158,20 @@ func postLedger(tx *sql.Tx, kind string, actorID, contractID, grossKobo, feeKobo
 	if contractID != 0 {
 		contractArg = contractID
 	}
-	res, err := tx.Exec(`INSERT INTO ledger_transactions(kind,actor_id,contract_id,gross_kobo,fee_kobo,memo)
-		VALUES(?,?,?,?,?,?)`, kind, actorID, contractArg, grossKobo, feeKobo, memo)
-	if err != nil {
+	var res sql.Result
+	for attempt := 0; ; attempt++ {
+		reference, err := newTxnReference()
+		if err != nil {
+			return 0, err
+		}
+		res, err = tx.Exec(`INSERT INTO ledger_transactions(kind,actor_id,contract_id,gross_kobo,fee_kobo,memo,reference)
+			VALUES(?,?,?,?,?,?,?)`, kind, actorID, contractArg, grossKobo, feeKobo, memo, reference)
+		if err == nil {
+			break
+		}
+		if isUniqueViolation(err, "ledger_transactions.reference") && attempt < 8 {
+			continue
+		}
 		return 0, err
 	}
 	txID, _ := res.LastInsertId()
@@ -387,6 +401,7 @@ type walletView struct {
 
 type walletTx struct {
 	ID           int64  `json:"id"`
+	Reference    string `json:"reference"`
 	Kind         string `json:"kind"`
 	AmountKobo   int64  `json:"amountKobo"`
 	FeeKobo      int64  `json:"feeKobo"`
@@ -436,7 +451,7 @@ func (s *Server) getWallet(w http.ResponseWriter, r *http.Request, user *User) {
 		WHERE freelancer_id=? AND status IN ('pending_acceptance','in_progress','delivered','disputed')`, user.ID).Scan(&view.EscrowEarningKobo)
 	_ = s.db.QueryRow(`SELECT COALESCE(SUM(amount_kobo),0) FROM cashout_requests
 		WHERE user_id=? AND status='pending'`, user.ID).Scan(&view.PendingCashout)
-	rows, err := s.db.Query(`SELECT t.id,t.kind,e.amount_kobo,t.fee_kobo,e.balance_after_kobo,
+	rows, err := s.db.Query(`SELECT t.id,t.reference,t.kind,e.amount_kobo,t.fee_kobo,e.balance_after_kobo,
 		COALESCE(t.contract_id,0),t.memo,t.created_at
 		FROM ledger_entries e JOIN ledger_transactions t ON t.id=e.tx_id
 		WHERE e.account_id=? ORDER BY e.id DESC LIMIT ? OFFSET ?`,
@@ -444,7 +459,7 @@ func (s *Server) getWallet(w http.ResponseWriter, r *http.Request, user *User) {
 	if err == nil {
 		for rows.Next() {
 			var t walletTx
-			if rows.Scan(&t.ID, &t.Kind, &t.AmountKobo, &t.FeeKobo, &t.BalanceAfter, &t.ContractID, &t.Memo, &t.CreatedAt) == nil {
+			if rows.Scan(&t.ID, &t.Reference, &t.Kind, &t.AmountKobo, &t.FeeKobo, &t.BalanceAfter, &t.ContractID, &t.Memo, &t.CreatedAt) == nil {
 				view.History = append(view.History, t)
 			}
 		}
@@ -510,16 +525,18 @@ func (s *Server) deposit(w http.ResponseWriter, r *http.Request, user *User) {
 				return nil, 500, "fee settings unavailable"
 			}
 			fee := feeFromBps(amount, fees.DepositBps)
-			if _, err := postLedger(tx, "deposit", user.ID, 0, amount, fee, "Test money added", []ledgerEntry{
+			txID, err := postLedger(tx, "deposit", user.ID, 0, amount, fee, "Test money added", []ledgerEntry{
 				{acctExternal, -amount},
 				{userAccount(user.ID), amount - fee},
 				{acctPlatform, fee},
-			}); err != nil {
+			})
+			if err != nil {
 				return nil, 500, "deposit failed"
 			}
 			recordSignals(tx, user.ID, ipHash, deviceHash)
 			return map[string]any{"ok": true, "amountKobo": amount, "feeKobo": fee,
-				"netKobo": amount - fee, "balanceKobo": balanceTx(tx, userAccount(user.ID)), "testMode": true}, 201, ""
+				"netKobo": amount - fee, "balanceKobo": balanceTx(tx, userAccount(user.ID)),
+				"reference": ledgerReferenceTx(tx, txID), "testMode": true}, 201, ""
 		})
 }
 
@@ -597,16 +614,18 @@ func (s *Server) createCashout(w http.ResponseWriter, r *http.Request, user *Use
 				return nil, 500, "could not create cash-out"
 			}
 			id, _ := res.LastInsertId()
-			if _, err := postLedger(tx, "cashout_reserve", user.ID, 0, amount, fees.CashoutFlatKobo,
+			txID, err := postLedger(tx, "cashout_reserve", user.ID, 0, amount, fees.CashoutFlatKobo,
 				"Cash-out reserved", []ledgerEntry{
 					{userAccount(user.ID), -amount},
 					{acctPending, amount},
-				}); err != nil {
+				})
+			if err != nil {
 				return nil, 400, "insufficient balance"
 			}
 			notifyAdminsTx(tx, user.ID, "cashout_request", user.Name+" requested a cash-out", id)
 			return map[string]any{"ok": true, "id": id, "amountKobo": amount, "feeKobo": fees.CashoutFlatKobo,
-				"netKobo": amount - fees.CashoutFlatKobo, "status": "pending", "riskFlags": riskFlags, "testMode": true}, 201, ""
+				"netKobo": amount - fees.CashoutFlatKobo, "status": "pending", "riskFlags": riskFlags,
+				"reference": ledgerReferenceTx(tx, txID), "testMode": true}, 201, ""
 		})
 }
 
@@ -635,11 +654,13 @@ func (s *Server) cancelCashout(w http.ResponseWriter, r *http.Request, user *Use
 			if n, _ := res.RowsAffected(); n == 0 {
 				return nil, 409, "cash-out is no longer pending"
 			}
-			if _, err := postLedger(tx, "cashout_cancel", user.ID, 0, amount, 0, "Cash-out cancelled, funds returned",
-				[]ledgerEntry{{acctPending, -amount}, {userAccount(user.ID), amount}}); err != nil {
+			txID, err := postLedger(tx, "cashout_cancel", user.ID, 0, amount, 0, "Cash-out cancelled, funds returned",
+				[]ledgerEntry{{acctPending, -amount}, {userAccount(user.ID), amount}})
+			if err != nil {
 				return nil, 500, "refund failed"
 			}
-			return map[string]any{"ok": true, "id": id, "status": "cancelled"}, 200, ""
+			return map[string]any{"ok": true, "id": id, "status": "cancelled",
+				"reference": ledgerReferenceTx(tx, txID)}, 200, ""
 		})
 }
 
@@ -771,14 +792,17 @@ func (s *Server) adminReviewCashout(w http.ResponseWriter, r *http.Request, user
 			if n, _ := res.RowsAffected(); n == 0 {
 				return nil, 409, "cash-out is no longer pending"
 			}
+			var txID int64
 			if in.Approve {
-				if _, err := postLedger(tx, "cashout_approve", user.ID, 0, amount, fee, "Cash-out approved (test mode)",
+				var err error
+				if txID, err = postLedger(tx, "cashout_approve", user.ID, 0, amount, fee, "Cash-out approved (test mode)",
 					[]ledgerEntry{{acctPending, -amount}, {acctPlatform, fee}, {acctPaidOut, amount - fee}}); err != nil {
 					return nil, 500, "payout failed"
 				}
 				notifyTx(tx, ownerID, user.ID, "cashout_approved", "Your cash-out was approved", id)
 			} else {
-				if _, err := postLedger(tx, "cashout_reject", user.ID, 0, amount, 0, "Cash-out rejected: "+in.Reason,
+				var err error
+				if txID, err = postLedger(tx, "cashout_reject", user.ID, 0, amount, 0, "Cash-out rejected: "+in.Reason,
 					[]ledgerEntry{{acctPending, -amount}, {userAccount(ownerID), amount}}); err != nil {
 					return nil, 500, "refund failed"
 				}
@@ -787,7 +811,8 @@ func (s *Server) adminReviewCashout(w http.ResponseWriter, r *http.Request, user
 			recordAdminAuditTx(tx, user.ID, "cashout."+newStatus, "cashout", id,
 				fmt.Sprintf("₦%d.%02d (fee ₦%d.%02d, test mode) for user %d. %s",
 					amount/100, amount%100, fee/100, fee%100, ownerID, in.Reason))
-			return map[string]any{"ok": true, "id": id, "status": newStatus}, 200, ""
+			return map[string]any{"ok": true, "id": id, "status": newStatus,
+				"reference": ledgerReferenceTx(tx, txID)}, 200, ""
 		})
 }
 
@@ -813,14 +838,14 @@ func (s *Server) adminPlatformWallet(w http.ResponseWriter, r *http.Request, use
 		rows.Close()
 	}
 	history := []walletTx{}
-	if rows, err := s.db.Query(`SELECT t.id,t.kind,e.amount_kobo,t.fee_kobo,e.balance_after_kobo,
+	if rows, err := s.db.Query(`SELECT t.id,t.reference,t.kind,e.amount_kobo,t.fee_kobo,e.balance_after_kobo,
 		COALESCE(t.contract_id,0),t.memo,t.created_at
 		FROM ledger_entries e JOIN ledger_transactions t ON t.id=e.tx_id
 		WHERE e.account_id=? AND (?='' OR date(t.created_at)>=date(?)) AND (?='' OR date(t.created_at)<=date(?))
 		ORDER BY e.id DESC LIMIT 100`, acctPlatform, from, from, to, to); err == nil {
 		for rows.Next() {
 			var t walletTx
-			if rows.Scan(&t.ID, &t.Kind, &t.AmountKobo, &t.FeeKobo, &t.BalanceAfter, &t.ContractID, &t.Memo, &t.CreatedAt) == nil {
+			if rows.Scan(&t.ID, &t.Reference, &t.Kind, &t.AmountKobo, &t.FeeKobo, &t.BalanceAfter, &t.ContractID, &t.Memo, &t.CreatedAt) == nil {
 				history = append(history, t)
 			}
 		}

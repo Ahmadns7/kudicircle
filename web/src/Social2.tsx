@@ -28,6 +28,40 @@ type AnyPost = {
   sharedPost?: AnyPost | null; audience: string
 }
 
+/** Copy a traceable reference / link, with a toast fallback that shows
+ *  the value so it can still be copied by hand. */
+async function copyText(value: string, label: string) {
+  try {
+    await navigator.clipboard.writeText(value)
+    toast(`${label} copied`, 'success')
+  } catch { toast(value, 'info') }
+}
+
+/** Monospace traceable reference with a copy button (wallet txs, invoices). */
+function ReferenceLine({ reference, label = 'Ref' }: { reference?: string; label?: string }) {
+  if (!reference) return null
+  return (
+    <span className="inline-flex max-w-full flex-wrap items-center gap-1.5">
+      <span className="text-[11px] font-extrabold uppercase tracking-wide text-slate-400">{label}</span>
+      <code className="min-w-0 break-all rounded-lg bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+        {reference}
+      </code>
+      <button type="button" className={smallBtn + ' min-h-7 px-2 text-[11px]'}
+        aria-label={`Copy reference ${reference}`}
+        onClick={() => void copyText(reference, 'Reference')}>
+        Copy
+      </button>
+    </span>
+  )
+}
+
+/** Absolute verify URL for an invoice, '' when the API sent none. */
+function invoiceVerifyUrl(inv: any): string {
+  const raw = typeof inv?.verifyUrl === 'string' ? inv.verifyUrl.trim() : ''
+  if (!raw) return ''
+  try { return new URL(raw, window.location.origin).href } catch { return raw }
+}
+
 function TestModeNote({ children }: { children: React.ReactNode }) {
   return (
     <p className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
@@ -390,8 +424,9 @@ function Drafts() {
 
 // --- 67 group rules/pinned + 68 group roles ---
 
-function Groups({ user }: { user: any }) {
+function Groups({ user, onCreateGroup }: { user: any; onCreateGroup?: () => void }) {
   const [groups, setGroups] = useState<{ id: number; name: string; ownerId: number }[]>([])
+  const [groupsLoaded, setGroupsLoaded] = useState(false)
   const [groupId, setGroupId] = useState(0)
   const [info, setInfo] = useState<any>(null)
   const [members, setMembers] = useState<any[]>([])
@@ -402,6 +437,7 @@ function Groups({ user }: { user: any }) {
     api<{ id: number; name: string; ownerId: number }[]>('/api/groups')
       .then((g) => { setGroups(g); if (g[0]) setGroupId(g[0].id) })
       .catch((e) => toast(errText(e), 'error'))
+      .finally(() => setGroupsLoaded(true))
   }, [])
 
   const load = useCallback(async (id: number) => {
@@ -417,18 +453,37 @@ function Groups({ user }: { user: any }) {
   useEffect(() => { void load(groupId) }, [groupId, load])
 
   const canAdmin = info && (info.myRole === 'owner' || info.myRole === 'admin' || user.isAdmin)
+  const canModerate = info && (canAdmin || info.myRole === 'moderator')
   const isOwner = info && (info.myRole === 'owner' || user.isAdmin)
 
   return (
     <div className="space-y-4">
       <section className={card}>
         <h3 className="font-extrabold">Group rules, pinned post &amp; roles</h3>
-        <label className="mt-3 block text-sm font-semibold" htmlFor="s2-group">Group</label>
-        <select id="s2-group" className={input + ' mt-1'} value={groupId}
-          onChange={(e) => setGroupId(Number(e.target.value))}>
-          {groups.length === 0 && <option value={0}>No groups yet</option>}
-          {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-        </select>
+        {!groupsLoaded ? (
+          <p className="mt-3 text-sm text-slate-500" role="status">Loading groups…</p>
+        ) : groups.length === 0 ? (
+          <div className="list-in mt-3 rounded-3xl border-2 border-dashed border-amber-300 bg-amber-50 px-4 py-6 text-center dark:border-amber-800 dark:bg-amber-950/60">
+            <p aria-hidden="true" className="text-3xl">👥</p>
+            <p className="mt-2 text-base font-extrabold text-slate-900 dark:text-white">No groups yet</p>
+            <p className="mx-auto mt-1 max-w-sm text-sm text-slate-600 dark:text-slate-300">
+              Start a group for your trade, town or team — then set its rules,
+              pin a post and assign roles right here.
+            </p>
+            <button type="button" className={btn + ' mt-4 w-full sm:w-auto'}
+              onClick={() => onCreateGroup?.()}>
+              Create a group →
+            </button>
+          </div>
+        ) : (
+          <>
+            <label className="mt-3 block text-sm font-semibold" htmlFor="s2-group">Group</label>
+            <select id="s2-group" className={input + ' mt-1'} value={groupId}
+              onChange={(e) => setGroupId(Number(e.target.value))}>
+              {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+            </select>
+          </>
+        )}
         {info && <p className="mt-2 text-sm text-slate-500">Your role: <strong>{info.myRole || 'not a member'}</strong></p>}
       </section>
       {info?.pinnedPost && (
@@ -452,6 +507,15 @@ function Groups({ user }: { user: any }) {
                 toast('Rules saved', 'success'); void load(groupId)
               } catch (e) { toast(errText(e), 'error') }
             }}>Save rules</button>
+          </>
+        ) : (
+          <p className="mt-2 whitespace-pre-wrap break-words">
+            {info?.rules || (groupsLoaded && groups.length === 0
+              ? 'Create or join a group first — its rules will show here.'
+              : 'This group has not set rules yet.')}
+          </p>
+        )}
+        {canModerate && (
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <label className="text-sm font-semibold" htmlFor="s2-group-pin">Pin post ID</label>
               <input id="s2-group-pin" className={input + ' max-w-32'} inputMode="numeric"
@@ -470,26 +534,29 @@ function Groups({ user }: { user: any }) {
                 } catch (e) { toast(errText(e), 'error') }
               }}>Clear pin</button>
             </div>
-          </>
-        ) : (
-          <p className="mt-2 whitespace-pre-wrap break-words">
-            {info?.rules || 'This group has not set rules yet.'}
-          </p>
         )}
       </section>
       <section className={card} aria-label="Group members and roles">
         <h3 className="font-extrabold">Members &amp; roles</h3>
         <p className="mt-1 text-sm text-slate-500">
-          Only the group owner can grant admin/moderator roles. Admins (and the owner)
-          manage rules and the pinned post.
+          Owner grants admin/moderator; admins set moderators and manage rules;
+          moderators pin posts, remove posts and approve join requests. Full
+          controls live in each group's Manage panel.
         </p>
+        {members.length === 0 && (
+          <p className="mt-3 text-sm text-slate-500">
+            {groupsLoaded && groups.length === 0
+              ? 'Members and roles appear here once you have a group.'
+              : 'No members to show for this group yet.'}
+          </p>
+        )}
         <ul className="mt-3 space-y-2">
           {members.map((m) => (
             <li key={m.userId} className="flex flex-wrap items-center gap-2">
               <span className="font-semibold">{m.name}</span>
               <span className="text-sm text-slate-500">@{m.username}</span>
               <span className={chip}>{m.role}</span>
-              {isOwner && m.role !== 'owner' && (
+              {m.role !== 'owner' && (isOwner || (info?.myRole === 'admin' && (m.role === 'member' || m.role === 'moderator'))) && (
                 <label className="text-sm">
                   <span className="sr-only">Set role for {m.name}</span>
                   <select className="min-h-9 rounded-full border border-slate-300 px-2 dark:border-slate-700 dark:bg-slate-800"
@@ -502,7 +569,7 @@ function Groups({ user }: { user: any }) {
                     }}>
                     <option value="member">member</option>
                     <option value="moderator">moderator</option>
-                    <option value="admin">admin</option>
+                    {isOwner && <option value="admin">admin</option>}
                   </select>
                 </label>
               )}
@@ -700,9 +767,9 @@ function WalletTools({ user, initialPayCode }: { user: any; initialPayCode: stri
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [txs, setTxs] = useState<any[]>([])
-  const txQuery = () => {
+  const txQuery = (includeQ = true) => {
     const p = new URLSearchParams()
-    if (q) p.set('q', q)
+    if (includeQ && q) p.set('q', q)
     if (kind) p.set('kind', kind)
     if (direction) p.set('direction', direction)
     if (from) p.set('from', from)
@@ -768,30 +835,90 @@ function WalletTools({ user, initialPayCode }: { user: any; initialPayCode: stri
     const esc = (v: unknown) => String(v ?? '')
       .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
       .replaceAll('"', '&quot;')
+    const verifyUrl = invoiceVerifyUrl(inv)
+    const qrSrc = `/api/me/invoices/${encodeURIComponent(String(inv.id))}/qr.svg`
     const rows = (inv.items ?? []).map((i: any) =>
-      `<tr><td>${esc(i.description)}</td><td>${esc(i.quantity)}</td>` +
-      `<td>${esc(naira(i.unitKobo))}</td><td>${esc(naira(i.lineKobo))}</td></tr>`).join('')
+      `<tr><td class="desc">${esc(i.description)}</td><td class="num">${esc(i.quantity)}</td>` +
+      `<td class="num">${esc(naira(i.unitKobo))}</td><td class="num strong">${esc(naira(i.lineKobo))}</td></tr>`).join('')
     const win = window.open('', '_blank')
     if (!win) { toast('Allow pop-ups to print the invoice', 'error'); return }
-    win.document.write(`<!doctype html><html><head><title>${esc(inv.number)}</title>
-      <style>body{font-family:system-ui,sans-serif;margin:40px;color:#111}
-      table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #ddd;padding:8px;text-align:left}
-      .total{font-size:1.2em;font-weight:800}.note{color:#555}</style></head><body>
+    // Mobile-first print sheet: viewport meta + fixed-layout table with
+    // wrapping cells and tight padding, so the line-total column can
+    // never be pushed off a phone screen. Paper is always light.
+    win.document.write(`<!doctype html><html lang="en"><head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>Invoice ${esc(inv.number)} — KudiCircle</title>
+      <style>
+        *{box-sizing:border-box}
+        body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;padding:16px;color:#0f172a;font-size:14px;line-height:1.45}
+        .sheet{max-width:720px;margin:0 auto}
+        .brand{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;border-bottom:3px solid #b45309;padding-bottom:10px}
+        .brand .mark{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:#b45309;color:#fff;font-weight:800;font-size:18px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+        .brand .name{font-size:19px;font-weight:800}
+        .brand .by{color:#64748b;font-size:12px;font-weight:600}
+        .brand .test{margin-left:auto;border:1px solid #f59e0b;color:#92400e;background:#fffbeb;border-radius:999px;padding:2px 10px;font-size:11px;font-weight:800;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+        h1{font-size:22px;margin:16px 0 4px;overflow-wrap:anywhere}
+        .meta{color:#334155;margin:0 0 14px;overflow-wrap:anywhere}
+        .meta .ref{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;overflow-wrap:anywhere}
+        table{width:100%;border-collapse:collapse;table-layout:fixed}
+        th,td{border-bottom:1px solid #e2e8f0;padding:6px 4px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+        th{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:#64748b}
+        td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+        td.desc{overflow-wrap:anywhere}
+        .strong{font-weight:700}
+        .totals{margin:12px 0 0 auto;width:min(280px,100%);text-align:right;font-variant-numeric:tabular-nums}
+        .totals p{margin:2px 0}
+        .total{font-size:19px;font-weight:800;border-top:2px solid #0f172a;padding-top:6px;margin-top:6px}
+        .verify{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-top:20px;border:1px solid #e2e8f0;border-radius:16px;padding:14px}
+        .verify img{width:112px;height:112px;flex:0 0 auto;background:#fff}
+        .verify .vtext{flex:1 1 200px;min-width:0}
+        .verify .vtitle{font-weight:800;margin:0 0 4px}
+        .verify a,.verify .vurl{color:#b45309;font-weight:600;overflow-wrap:anywhere;word-break:break-all}
+        .verify p{margin:2px 0;color:#475569;font-size:13px}
+        .note{color:#64748b;font-size:12px;margin-top:16px}
+        @media (min-width:560px){body{padding:32px;font-size:15px}th,td{padding:8px}h1{font-size:26px}}
+        @media print{body{padding:0}@page{margin:14mm}}
+      </style></head><body><main class="sheet">
+      <header class="brand">
+        <span class="mark" aria-hidden="true">K</span>
+        <span><span class="name">KudiCircle</span><br><span class="by">by MercuReal Tech Solutions</span></span>
+        <span class="test">TEST MODE</span>
+      </header>
       <h1>Invoice ${esc(inv.number)}</h1>
-      <p>From: ${esc(user.name)} (@${esc(user.username)})<br>
-      To: ${esc(inv.clientName)}${inv.clientEmail ? ` (${esc(inv.clientEmail)})` : ''}<br>
-      Status: ${esc(inv.status)}${inv.dueDate ? `<br>Due: ${esc(inv.dueDate)}` : ''}</p>
-      <table><thead><tr><th>Description</th><th>Qty</th><th>Unit</th><th>Line total</th></tr></thead>
+      <p class="meta">From: <strong>${esc(user.name)}</strong> (@${esc(user.username)})<br>
+      To: <strong>${esc(inv.clientName)}</strong>${inv.clientEmail ? ` (${esc(inv.clientEmail)})` : ''}<br>
+      Status: ${esc(inv.status)}${inv.createdAt ? `<br>Issued: ${esc(inv.createdAt)} UTC` : ''}${inv.dueDate ? `<br>Due: ${esc(inv.dueDate)}` : ''}${inv.reference ? `<br>Reference: <span class="ref">${esc(inv.reference)}</span>` : ''}</p>
+      <table><colgroup><col style="width:40%"><col style="width:12%"><col style="width:24%"><col style="width:24%"></colgroup>
+      <thead><tr><th>Description</th><th class="num">Qty</th><th class="num">Unit</th><th class="num">Line total</th></tr></thead>
       <tbody>${rows}</tbody></table>
-      <p>Subtotal: ${esc(naira(inv.subtotalKobo))}<br>
-      Tax (${esc((inv.taxBps / 100).toString())}%): ${esc(naira(inv.taxKobo))}</p>
-      <p class="total">Total: ${esc(naira(inv.totalKobo))}</p>
+      <div class="totals">
+        <p>Subtotal: ${esc(naira(inv.subtotalKobo))}</p>
+        <p>Tax (${esc((inv.taxBps / 100).toString())}%): ${esc(naira(inv.taxKobo))}</p>
+        <p class="total">Total: ${esc(naira(inv.totalKobo))}</p>
+      </div>
       ${inv.notes ? `<p>${esc(inv.notes)}</p>` : ''}
-      <p class="note">Generated with KudiCircle (test mode). This invoice is a document only and does not move wallet money.</p>
-      <script>window.print()</script></body></html>`)
+      <section class="verify" aria-label="Verify this invoice">
+        <img id="inv-qr" src="${esc(qrSrc)}" alt="QR code to verify invoice ${esc(inv.number)}" width="112" height="112"
+          onerror="this.style.display='none'">
+        <div class="vtext">
+          <p class="vtitle">Verify this invoice</p>
+          <p>Scan the QR code${verifyUrl ? ' or open:' : ' — if it does not load, quote the invoice number'}${inv.reference ? ' and reference' : ''} below.</p>
+          ${verifyUrl ? `<p><a href="${esc(verifyUrl)}">${esc(verifyUrl)}</a></p>` : ''}
+          <p>Invoice: <strong>${esc(inv.number)}</strong>${inv.reference ? `<br>Reference: <span class="vurl">${esc(inv.reference)}</span>` : ''}</p>
+        </div>
+      </section>
+      <p class="note">Generated with KudiCircle by MercuReal Tech Solutions (test mode). This invoice is a document only and does not move wallet money.</p>
+      </main>
+      <script>
+        // Wait briefly for the QR image so it is not blank on paper,
+        // but never block printing on it.
+        (function(){var done=false;function go(){if(done)return;done=true;window.print()}
+        var img=document.getElementById('inv-qr');
+        if(!img||img.complete){setTimeout(go,50)}else{img.addEventListener('load',go);img.addEventListener('error',go);setTimeout(go,1500)}})();
+      </script></body></html>`)
     win.document.close()
   }
-
   return (
     <div className="space-y-4">
       <TestModeNote>
@@ -803,7 +930,7 @@ function WalletTools({ user, initialPayCode }: { user: any; initialPayCode: stri
         <h3 className="font-extrabold">Wallet transactions</h3>
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
           <label className="text-sm font-semibold">Search
-            <input className={input + ' mt-1'} placeholder="kind or memo…" value={q}
+            <input className={input + ' mt-1'} placeholder="reference, kind or memo…" value={q}
               onChange={(e) => setQ(e.target.value)} /></label>
           <label className="text-sm font-semibold">Kind
             <input className={input + ' mt-1'} placeholder="e.g. deposit" value={kind}
@@ -826,8 +953,16 @@ function WalletTools({ user, initialPayCode }: { user: any; initialPayCode: stri
         <div className="mt-3 flex flex-wrap gap-2">
           <button type="button" className={btn} onClick={async () => {
             try {
-              const d = await api<any>(`/api/wallet/transactions?limit=100&${txQuery()}`)
-              setTxs(d.transactions ?? [])
+              // q is matched client-side (reference included) so a
+              // reference search works even if the server-side q
+              // only covers kind/memo; other filters stay server-side.
+              const d = await api<any>(`/api/wallet/transactions?limit=100&${txQuery(false)}`)
+              const needle = q.trim().toLowerCase()
+              const all: any[] = d.transactions ?? []
+              setTxs(needle
+                ? all.filter((t) => [t.reference, t.kind, t.memo]
+                    .some((v) => typeof v === 'string' && v.toLowerCase().includes(needle)))
+                : all)
             } catch (e) { toast(errText(e), 'error') }
           }}>Search</button>
           <a className={chip} href={`/api/wallet/transactions.csv?${txQuery()}`}
@@ -837,12 +972,15 @@ function WalletTools({ user, initialPayCode }: { user: any; initialPayCode: stri
           ? <p className="mt-3 text-sm text-slate-500">No transactions match.</p>
           : <ul className="mt-3 space-y-2 text-sm">
               {txs.map((t) => (
-                <li key={t.id} className="flex flex-wrap justify-between gap-2 border-t border-slate-100 pt-2 dark:border-slate-800">
-                  <span><strong>{t.kind}</strong> · {t.memo} · {t.createdAt} UTC</span>
-                  <span className={t.amountKobo >= 0 ? 'font-bold text-emerald-600' : 'font-bold text-red-600'}>
-                    {t.amountKobo >= 0 ? '+' : ''}{naira(t.amountKobo)}
-                    <span className="font-normal text-slate-500"> (bal {naira(t.balanceAfterKobo)})</span>
-                  </span>
+                <li key={t.id} className="list-in border-t border-slate-100 pt-2 dark:border-slate-800">
+                  <div className="flex flex-wrap justify-between gap-2">
+                    <span className="min-w-0 break-words"><strong>{t.kind}</strong> · {t.memo} · {t.createdAt} UTC</span>
+                    <span className={t.amountKobo >= 0 ? 'font-bold text-emerald-600 dark:text-emerald-400' : 'font-bold text-red-600 dark:text-red-400'}>
+                      {t.amountKobo >= 0 ? '+' : ''}{naira(t.amountKobo)}
+                      <span className="font-normal text-slate-500"> (bal {naira(t.balanceAfterKobo)})</span>
+                    </span>
+                  </div>
+                  {t.reference && <p className="mt-1"><ReferenceLine reference={t.reference} /></p>}
                 </li>
               ))}
             </ul>}
@@ -1075,10 +1213,13 @@ function WalletTools({ user, initialPayCode }: { user: any; initialPayCode: stri
             void loadInvoices()
           } catch (e) { toast(errText(e), 'error') }
         }}>Create invoice</button>
-        <ul className="mt-4 space-y-2 text-sm">
-          {invoices.map((inv) => (
-            <li key={inv.id} className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2 dark:border-slate-800">
-              <span><strong>{inv.number}</strong> · {inv.clientName} · {naira(inv.totalKobo)} · {inv.status}</span>
+        <ul className="mt-4 space-y-3 text-sm">
+          {invoices.map((inv) => {
+            const verifyUrl = invoiceVerifyUrl(inv)
+            return (
+            <li key={inv.id} className="list-in rounded-2xl border border-slate-100 p-3 dark:border-slate-800">
+              <div className="flex flex-wrap items-center gap-2">
+              <span className="min-w-0 break-words"><strong>{inv.number}</strong> · {inv.clientName} · {naira(inv.totalKobo)} · {inv.status}</span>
               <button type="button" className={smallBtn} onClick={() => printInvoice(inv)}>Print</button>
               <label className="sr-only" htmlFor={`s2-inv-status-${inv.id}`}>Status for {inv.number}</label>
               <select id={`s2-inv-status-${inv.id}`}
@@ -1109,8 +1250,35 @@ function WalletTools({ user, initialPayCode }: { user: any; initialPayCode: stri
                   void loadInvoices()
                 } catch (e) { toast(errText(e), 'error') }
               }}>Delete</button>
+              </div>
+              <div className="mt-3 flex items-start gap-3">
+                <img src={`/api/me/invoices/${inv.id}/qr.svg`} width={76} height={76} loading="lazy"
+                  alt={`QR code to verify invoice ${inv.number}`}
+                  className="h-[76px] w-[76px] shrink-0 rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-700"
+                  onError={(e) => { e.currentTarget.style.display = 'none' }} />
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <p className="text-xs font-bold text-slate-500">Scan to verify, or share the link:</p>
+                  {verifyUrl ? (
+                    <p className="flex flex-wrap items-center gap-1.5">
+                      <a href={verifyUrl} target="_blank" rel="noreferrer"
+                        className="min-w-0 break-all text-xs font-semibold text-amber-700 underline dark:text-amber-400">
+                        {verifyUrl}
+                      </a>
+                      <button type="button" className={smallBtn + ' min-h-7 px-2 text-[11px]'}
+                        onClick={() => void copyText(verifyUrl, 'Verify link')}>Copy link</button>
+                    </p>
+                  ) : (
+                    <p className="break-all text-xs text-slate-500">
+                      Verify with invoice <strong>{inv.number}</strong>
+                      {inv.reference ? <> · reference below</> : null}
+                    </p>
+                  )}
+                  <ReferenceLine reference={inv.reference} />
+                </div>
+              </div>
             </li>
-          ))}
+            )
+          })}
         </ul>
       </section>
     </div>
@@ -1280,7 +1448,7 @@ const TABS = [
   ['trust', 'Trust & safety'],
 ] as const
 
-export default function SocialHub({ user }: { user: any }) {
+export default function SocialHub({ user, onCreateGroup }: { user: any; onCreateGroup?: () => void }) {
   const [tab, setTab] = useState<string>('discover')
   const [payCode] = useState(() =>
     new URLSearchParams(window.location.search).get('paymentRequest') ?? '')
@@ -1314,7 +1482,7 @@ export default function SocialHub({ user }: { user: any }) {
       {tab === 'discover' && <Discover user={user} />}
       {tab === 'bookmarks' && <Bookmarks user={user} />}
       {tab === 'drafts' && <Drafts />}
-      {tab === 'groups' && <Groups user={user} />}
+      {tab === 'groups' && <Groups user={user} onCreateGroup={onCreateGroup} />}
       {tab === 'events' && <Events />}
       {tab === 'comments' && <Comments user={user} />}
       {tab === 'wallet' && <WalletTools user={user} initialPayCode={payCode} />}

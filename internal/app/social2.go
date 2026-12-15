@@ -1072,7 +1072,7 @@ func (s *Server) s2GroupRole(groupID, userID int64) string {
 
 func (s *Server) s2GroupInfo(w http.ResponseWriter, r *http.Request, user *User) {
 	id := pathID(r, "id")
-	g, err := scanGroup(s.db.QueryRow(groupSelect+`WHERE g.id=?`, user.ID, id))
+	g, err := scanGroup(s.db.QueryRow(groupSelect+`WHERE g.id=?`, append(groupSelectArgs(user.ID), id)...))
 	if err != nil {
 		fail(w, 404, "group not found")
 		return
@@ -1089,23 +1089,30 @@ func (s *Server) s2GroupInfo(w http.ResponseWriter, r *http.Request, user *User)
 			}
 		}
 	}
+	myRole := s.s2GroupRole(id, user.ID)
+	pending := 0
+	if user.IsAdmin || groupRoleRank(myRole) >= groupRoleRank("moderator") {
+		_ = s.db.QueryRow(`SELECT COUNT(*) FROM group_join_requests WHERE group_id=?`, id).Scan(&pending)
+	}
 	writeJSON(w, 200, map[string]any{
 		"group": g, "rules": rules, "pinnedPost": pinned,
-		"myRole": s.s2GroupRole(id, user.ID),
+		"myRole": myRole, "joinApproval": g.JoinApproval,
+		"joinPending": g.JoinPending, "pendingRequests": pending,
 	})
 }
 
+// s2RequireGroupAdmin gates owner/admin actions (rules, settings).
+// The full matrix lives in groups.go (requireGroupMinRole).
 func (s *Server) s2RequireGroupAdmin(w http.ResponseWriter, groupID int64, user *User) bool {
-	role := s.s2GroupRole(groupID, user.ID)
-	if role == "" {
-		fail(w, 404, "group not found")
-		return false
-	}
-	if role != "owner" && role != "admin" && !user.IsAdmin {
-		fail(w, 403, "only the group owner or a group admin can do that")
-		return false
-	}
-	return true
+	_, ok := s.requireGroupMinRole(w, groupID, user, "admin")
+	return ok
+}
+
+// s2RequireGroupModerator gates moderator+ actions (pin/unpin, join
+// requests, removing group posts).
+func (s *Server) s2RequireGroupModerator(w http.ResponseWriter, groupID int64, user *User) bool {
+	_, ok := s.requireGroupMinRole(w, groupID, user, "moderator")
+	return ok
 }
 
 func (s *Server) s2SetGroupRules(w http.ResponseWriter, r *http.Request, user *User) {
@@ -1132,12 +1139,13 @@ func (s *Server) s2SetGroupRules(w http.ResponseWriter, r *http.Request, user *U
 		fail(w, 500, "could not save rules")
 		return
 	}
+	s.auditGroupAction(user.ID, "rules_update", id, "updated group rules")
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
 func (s *Server) s2SetGroupPinned(w http.ResponseWriter, r *http.Request, user *User) {
 	id := pathID(r, "id")
-	if !s.s2RequireGroupAdmin(w, id, user) {
+	if !s.s2RequireGroupModerator(w, id, user) {
 		return
 	}
 	var in struct {
@@ -1163,16 +1171,18 @@ func (s *Server) s2SetGroupPinned(w http.ResponseWriter, r *http.Request, user *
 		fail(w, 500, "could not pin post")
 		return
 	}
+	s.auditGroupAction(user.ID, "pin", id, fmt.Sprintf("pinned post %d", in.PostID))
 	writeJSON(w, 200, map[string]any{"ok": true, "postId": in.PostID})
 }
 
 func (s *Server) s2ClearGroupPinned(w http.ResponseWriter, r *http.Request, user *User) {
 	id := pathID(r, "id")
-	if !s.s2RequireGroupAdmin(w, id, user) {
+	if !s.s2RequireGroupModerator(w, id, user) {
 		return
 	}
 	_, _ = s.db.Exec(`UPDATE s2_group_settings SET pinned_post_id=0,updated_by=?,
 		updated_at=datetime('now') WHERE group_id=?`, user.ID, id)
+	s.auditGroupAction(user.ID, "unpin", id, "cleared group pinned post")
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
@@ -1213,20 +1223,17 @@ func (s *Server) s2GroupRoles(w http.ResponseWriter, r *http.Request, user *User
 		"myRole": s.s2GroupRole(id, user.ID), "members": out})
 }
 
+// s2SetGroupRole enforces who may grant what:
+//   - owner (or site admin): admin, moderator or member for anyone.
+//   - group admin: moderator/member only, and only for a current
+//     member/moderator — never grant admin, never touch another admin
+//     or the owner, so admins cannot escalate anyone (including self).
+//   - moderator/member/non-member: nothing.
 func (s *Server) s2SetGroupRole(w http.ResponseWriter, r *http.Request, user *User) {
 	groupID, targetID := pathID(r, "id"), pathID(r, "userId")
 	var ownerID int64
 	if err := s.db.QueryRow(`SELECT owner_id FROM groups WHERE id=?`, groupID).Scan(&ownerID); err != nil {
 		fail(w, 404, "group not found")
-		return
-	}
-	// Only the owner grants roles, so an admin cannot escalate anyone.
-	if ownerID != user.ID && !user.IsAdmin {
-		fail(w, 403, "only the group owner can change roles")
-		return
-	}
-	if targetID == ownerID {
-		fail(w, 400, "the group owner's role cannot be changed")
 		return
 	}
 	var in struct {
@@ -1236,6 +1243,26 @@ func (s *Server) s2SetGroupRole(w http.ResponseWriter, r *http.Request, user *Us
 		(in.Role != "admin" && in.Role != "moderator" && in.Role != "member") {
 		fail(w, 400, "role must be admin, moderator, or member")
 		return
+	}
+	if targetID == ownerID {
+		fail(w, 400, "the group owner's role cannot be changed")
+		return
+	}
+	actorRole := s.s2GroupRole(groupID, user.ID)
+	isOwner := ownerID == user.ID || user.IsAdmin
+	if !isOwner {
+		if actorRole != "admin" {
+			fail(w, 403, "only the group owner can grant admin; group admins can set moderators")
+			return
+		}
+		if in.Role == "admin" {
+			fail(w, 403, "only the group owner can grant admin")
+			return
+		}
+		if targetRole := s.s2GroupRole(groupID, targetID); targetRole == "admin" || targetRole == "owner" {
+			fail(w, 403, "group admins cannot change another admin's role")
+			return
+		}
 	}
 	var member int
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM group_members WHERE group_id=? AND user_id=?`,
@@ -1255,6 +1282,8 @@ func (s *Server) s2SetGroupRole(w http.ResponseWriter, r *http.Request, user *Us
 	}
 	s.notify(targetID, user.ID, "group_role",
 		"Your role in a group is now "+in.Role, groupID)
+	s.auditGroupAction(user.ID, "role_set", groupID,
+		fmt.Sprintf("set user %d role to %s as %s", targetID, in.Role, actorRole))
 	writeJSON(w, 200, map[string]any{"ok": true, "role": in.Role})
 }
 
@@ -1265,11 +1294,21 @@ func (s *Server) s2RemoveGroupRole(w http.ResponseWriter, r *http.Request, user 
 		fail(w, 404, "group not found")
 		return
 	}
-	if ownerID != user.ID && !user.IsAdmin {
-		fail(w, 403, "only the group owner can change roles")
+	if targetID == ownerID {
+		fail(w, 400, "the group owner's role cannot be changed")
 		return
 	}
+	actorRole := s.s2GroupRole(groupID, user.ID)
+	if ownerID != user.ID && !user.IsAdmin {
+		// A group admin may only demote a moderator back to member.
+		if actorRole != "admin" || s.s2GroupRole(groupID, targetID) != "moderator" {
+			fail(w, 403, "only the group owner can remove admin roles; group admins can demote moderators")
+			return
+		}
+	}
 	_, _ = s.db.Exec(`DELETE FROM s2_group_roles WHERE group_id=? AND user_id=?`, groupID, targetID)
+	s.auditGroupAction(user.ID, "role_remove", groupID,
+		fmt.Sprintf("removed role of user %d as %s", targetID, actorRole))
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
@@ -1610,8 +1649,8 @@ func (f s2TxFilter) where() (string, []any) {
 	args := []any{}
 	if f.q != "" {
 		like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(f.q) + "%"
-		clauses = append(clauses, `(t.kind LIKE ? ESCAPE '\' OR t.memo LIKE ? ESCAPE '\')`)
-		args = append(args, like, like)
+		clauses = append(clauses, `(t.kind LIKE ? ESCAPE '\' OR t.memo LIKE ? ESCAPE '\' OR t.reference LIKE ? ESCAPE '\')`)
+		args = append(args, like, like, like)
 	}
 	if f.kind != "" {
 		clauses = append(clauses, "t.kind=?")
@@ -1645,7 +1684,7 @@ func (s *Server) s2QueryWalletTxs(userID int64, f s2TxFilter, limit, offset int)
 	where, args := f.where()
 	args = append([]any{userAccount(userID)}, args...)
 	args = append(args, limit, offset)
-	rows, err := s.db.Query(`SELECT t.id,t.kind,e.amount_kobo,t.fee_kobo,e.balance_after_kobo,
+	rows, err := s.db.Query(`SELECT t.id,t.reference,t.kind,e.amount_kobo,t.fee_kobo,e.balance_after_kobo,
 		COALESCE(t.contract_id,0),t.memo,t.created_at
 		FROM ledger_entries e JOIN ledger_transactions t ON t.id=e.tx_id
 		WHERE `+where+` ORDER BY e.id DESC LIMIT ? OFFSET ?`, args...)
@@ -1656,7 +1695,7 @@ func (s *Server) s2QueryWalletTxs(userID int64, f s2TxFilter, limit, offset int)
 	out := []walletTx{}
 	for rows.Next() {
 		var t walletTx
-		if rows.Scan(&t.ID, &t.Kind, &t.AmountKobo, &t.FeeKobo, &t.BalanceAfter,
+		if rows.Scan(&t.ID, &t.Reference, &t.Kind, &t.AmountKobo, &t.FeeKobo, &t.BalanceAfter,
 			&t.ContractID, &t.Memo, &t.CreatedAt) == nil {
 			out = append(out, t)
 		}
@@ -1708,11 +1747,11 @@ func (s *Server) s2WalletTransactionsCSV(w http.ResponseWriter, r *http.Request,
 	w.Header().Set("Content-Disposition",
 		`attachment; filename="kudicircle-wallet-test-mode.csv"`)
 	cw := csv.NewWriter(w)
-	_ = cw.Write([]string{"id", "created_at_utc", "kind", "amount_kobo", "amount_naira",
+	_ = cw.Write([]string{"id", "reference", "created_at_utc", "kind", "amount_kobo", "amount_naira",
 		"fee_kobo", "balance_after_kobo", "contract_id", "memo", "test_mode"})
 	for _, t := range txs {
 		_ = cw.Write([]string{
-			strconv.FormatInt(t.ID, 10), t.CreatedAt, s2CSVCell(t.Kind),
+			strconv.FormatInt(t.ID, 10), s2CSVCell(t.Reference), t.CreatedAt, s2CSVCell(t.Kind),
 			strconv.FormatInt(t.AmountKobo, 10),
 			fmt.Sprintf("%.2f", float64(t.AmountKobo)/100),
 			strconv.FormatInt(t.FeeKobo, 10),
@@ -1783,8 +1822,30 @@ func (s *Server) s2WalletStatement(w http.ResponseWriter, r *http.Request, user 
 		}
 		rows.Close()
 	}
+	// Individual transactions for the month (with traceable
+	// references), capped so a busy month stays a sane payload.
+	statementTxs := []walletTx{}
+	if rows, err := s.db.Query(`SELECT t.id,t.reference,t.kind,e.amount_kobo,t.fee_kobo,
+		e.balance_after_kobo,COALESCE(t.contract_id,0),t.memo,t.created_at
+		FROM ledger_entries e JOIN ledger_transactions t ON t.id=e.tx_id
+		WHERE e.account_id=? AND t.created_at>=? AND t.created_at<?
+		ORDER BY e.id DESC LIMIT 501`, account, monthStart, nextMonth); err == nil {
+		for rows.Next() {
+			var t walletTx
+			if rows.Scan(&t.ID, &t.Reference, &t.Kind, &t.AmountKobo, &t.FeeKobo,
+				&t.BalanceAfter, &t.ContractID, &t.Memo, &t.CreatedAt) == nil {
+				statementTxs = append(statementTxs, t)
+			}
+		}
+		rows.Close()
+	}
+	statementTruncated := len(statementTxs) > 500
+	if statementTruncated {
+		statementTxs = statementTxs[:500]
+	}
 	writeJSON(w, 200, map[string]any{
 		"month": month, "testMode": true, "currency": "NGN",
+		"transactions": statementTxs, "transactionsTruncated": statementTruncated,
 		"openingBalanceKobo": opening, "closingBalanceKobo": closing,
 		"transactionCount": count, "totalInKobo": totalIn, "totalOutKobo": totalOut,
 		"netKobo": totalIn - totalOut, "feesKobo": fees, "byKind": byKind,
@@ -1950,6 +2011,7 @@ func (s *Server) s2EscrowTimeline(w http.ResponseWriter, r *http.Request, user *
 	}
 	type ledgerRow struct {
 		ID        int64  `json:"id"`
+		Reference string `json:"reference"`
 		Kind      string `json:"kind"`
 		GrossKobo int64  `json:"grossKobo"`
 		FeeKobo   int64  `json:"feeKobo"`
@@ -1957,11 +2019,11 @@ func (s *Server) s2EscrowTimeline(w http.ResponseWriter, r *http.Request, user *
 		CreatedAt string `json:"createdAt"`
 	}
 	ledger := []ledgerRow{}
-	if rows, err := s.db.Query(`SELECT id,kind,gross_kobo,fee_kobo,memo,created_at
+	if rows, err := s.db.Query(`SELECT id,reference,kind,gross_kobo,fee_kobo,memo,created_at
 		FROM ledger_transactions WHERE contract_id=? ORDER BY id`, id); err == nil {
 		for rows.Next() {
 			var lr ledgerRow
-			if rows.Scan(&lr.ID, &lr.Kind, &lr.GrossKobo, &lr.FeeKobo, &lr.Memo, &lr.CreatedAt) == nil {
+			if rows.Scan(&lr.ID, &lr.Reference, &lr.Kind, &lr.GrossKobo, &lr.FeeKobo, &lr.Memo, &lr.CreatedAt) == nil {
 				ledger = append(ledger, lr)
 			}
 		}
@@ -2389,6 +2451,11 @@ type s2Invoice struct {
 	Notes        string          `json:"notes"`
 	CreatedAt    string          `json:"createdAt"`
 	UpdatedAt    string          `json:"updatedAt"`
+	// VerifyURL is the public verification link (txnref.go), filled
+	// per-request by decorateInvoice. The raw token never leaves the
+	// server except inside that URL.
+	VerifyURL   string `json:"verifyUrl,omitempty"`
+	VerifyToken string `json:"-"`
 }
 
 type s2InvoiceInput struct {
@@ -2472,14 +2539,14 @@ func s2ValidateInvoice(in *s2InvoiceInput) (subtotal, tax, total int64, itemsJSO
 }
 
 const s2InvoiceCols = `id,number,client_name,client_email,items_json,subtotal_kobo,
-	tax_bps,tax_kobo,total_kobo,status,due_date,notes,created_at,updated_at`
+	tax_bps,tax_kobo,total_kobo,status,due_date,notes,created_at,updated_at,verify_token`
 
 func s2ScanInvoice(sc interface{ Scan(...any) error }) (s2Invoice, error) {
 	var inv s2Invoice
 	var itemsJSON string
 	err := sc.Scan(&inv.ID, &inv.Number, &inv.ClientName, &inv.ClientEmail, &itemsJSON,
 		&inv.SubtotalKobo, &inv.TaxBps, &inv.TaxKobo, &inv.TotalKobo, &inv.Status,
-		&inv.DueDate, &inv.Notes, &inv.CreatedAt, &inv.UpdatedAt)
+		&inv.DueDate, &inv.Notes, &inv.CreatedAt, &inv.UpdatedAt, &inv.VerifyToken)
 	inv.Items = []s2InvoiceItem{}
 	_ = json.Unmarshal([]byte(itemsJSON), &inv.Items)
 	return inv, err
@@ -2499,6 +2566,10 @@ func (s *Server) s2ListInvoices(w http.ResponseWriter, r *http.Request, user *Us
 			out = append(out, inv)
 		}
 	}
+	rows.Close() // before decorateInvoice, which may write a lazy token
+	for i := range out {
+		s.decorateInvoice(r, &out[i])
+	}
 	writeJSON(w, 200, map[string]any{"invoices": out, "testMode": true,
 		"note": "Invoices are documents only; they do not move wallet money."})
 }
@@ -2514,18 +2585,31 @@ func (s *Server) s2CreateInvoice(w http.ResponseWriter, r *http.Request, user *U
 		fail(w, 400, msg)
 		return
 	}
-	res, err := s.db.Exec(`INSERT INTO s2_invoices(user_id,client_name,client_email,items_json,
-		subtotal_kobo,tax_bps,tax_kobo,total_kobo,status,due_date,notes)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?)`, user.ID, in.ClientName, in.ClientEmail, itemsJSON,
-		subtotal, in.TaxBps, tax, total, in.Status, in.DueDate, in.Notes)
-	if err != nil {
+	var id int64
+	for attempt := 0; ; attempt++ {
+		verifyToken, err := newInvoiceVerifyToken()
+		if err != nil {
+			fail(w, 500, "could not create invoice")
+			return
+		}
+		res, err := s.db.Exec(`INSERT INTO s2_invoices(user_id,client_name,client_email,items_json,
+			subtotal_kobo,tax_bps,tax_kobo,total_kobo,status,due_date,notes,verify_token)
+			VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, user.ID, in.ClientName, in.ClientEmail, itemsJSON,
+			subtotal, in.TaxBps, tax, total, in.Status, in.DueDate, in.Notes, verifyToken)
+		if err == nil {
+			id, _ = res.LastInsertId()
+			break
+		}
+		if isUniqueViolation(err, "s2_invoices.verify_token") && attempt < 8 {
+			continue
+		}
 		fail(w, 500, "could not create invoice")
 		return
 	}
-	id, _ := res.LastInsertId()
 	number := fmt.Sprintf("KC-INV-%s-%d", time.Now().UTC().Format("20060102"), id)
 	_, _ = s.db.Exec(`UPDATE s2_invoices SET number=? WHERE id=?`, number, id)
 	inv, _ := s2ScanInvoice(s.db.QueryRow(`SELECT `+s2InvoiceCols+` FROM s2_invoices WHERE id=?`, id))
+	s.decorateInvoice(r, &inv)
 	writeJSON(w, 201, inv)
 }
 
@@ -2536,6 +2620,7 @@ func (s *Server) s2GetInvoice(w http.ResponseWriter, r *http.Request, user *User
 		fail(w, 404, "invoice not found")
 		return
 	}
+	s.decorateInvoice(r, &inv)
 	writeJSON(w, 200, inv)
 }
 
@@ -2565,6 +2650,7 @@ func (s *Server) s2UpdateInvoice(w http.ResponseWriter, r *http.Request, user *U
 	}
 	inv, _ := s2ScanInvoice(s.db.QueryRow(`SELECT `+s2InvoiceCols+` FROM s2_invoices WHERE id=?`,
 		pathID(r, "id")))
+	s.decorateInvoice(r, &inv)
 	writeJSON(w, 200, inv)
 }
 
