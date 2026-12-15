@@ -5,6 +5,8 @@ import { GuidedEmptyState, OnboardingChecklist, undismissOnboarding, type Freela
 import { ProfilePage, type MePatch } from './Profile'
 import { ReportBlockMenu, VerifiedBadgePage } from './Trust'
 import type { ChatPeer } from './Messages'
+import { StoryTray } from './Stories'
+import { VideoPicker, VideoPlayer, type VideoRef } from './Video'
 
 // Code-split: Freelance (+ Market, which it imports), Wallet and Auth are
 // separate chunks, fetched only when those views are first opened.
@@ -33,11 +35,10 @@ const PeoplePage = lazy(() => import('./People'))
 type User = { id: number; email?: string; emailVerified?: boolean; name: string; username: string; bio: string; location: string; status: string; avatarUrl: string; online: boolean; isAdmin: boolean; friendStatus?: string; followers: number; following: number; isFollowing: boolean }
 type PollOption = { id: number; label: string; votes: number; percent: number }
 type Poll = { options: PollOption[]; totalVotes: number; myVote: number }
-type Post = { id: number; authorId: number; author: string; authorAvatar: string; authorStatus: string; authorUsername: string; title: string; body: string; type: string; imageUrl: string; groupId: number; groupName: string; createdAt: string; likes: number; liked: boolean; saved: boolean; comments: number; audience: string; editedAt?: string; sharedPostId?: number; sharedPost?: Post; shares: number; reactions: Record<string, number>; myReaction?: string; poll?: Poll }
+type Post = { id: number; authorId: number; author: string; authorAvatar: string; authorStatus: string; authorUsername: string; title: string; body: string; type: string; imageUrl: string; videoUrl: string; videoPosterUrl: string; groupId: number; groupName: string; createdAt: string; likes: number; liked: boolean; saved: boolean; comments: number; audience: string; editedAt?: string; sharedPostId?: number; sharedPost?: Post; shares: number; reactions: Record<string, number>; myReaction?: string; poll?: Poll }
 type Comment = { id: number; authorId: number; author: string; authorAvatar: string; username: string; parentId: number; body: string; createdAt: string }
-type Story = { id: number; authorId: number; author: string; authorAvatar: string; username: string; body: string; imageUrl: string; createdAt: string; expiresAt: string; viewed: boolean; views: number }
 type EventItem = { id: number; creatorId: number; creator: string; title: string; description: string; location: string; startsAt: string; going: number; interested: number; myRsvp: string }
-type Listing = { id: number; sellerId: number; seller: string; sellerAvatar: string; username: string; title: string; description: string; priceNaira: number; category: string; imageUrl: string; sold: boolean; createdAt: string }
+type Listing = { id: number; sellerId: number; seller: string; sellerAvatar: string; username: string; title: string; description: string; priceNaira: number; category: string; imageUrl: string; videoUrl: string; videoPosterUrl: string; sold: boolean; createdAt: string }
 type Group = { id: number; name: string; description: string; ownerId: number; owner: string; members: number; joined: boolean; createdAt: string }
 type Notif = { id: number; kind: string; text: string; actorId: number; actor: string; refId: number; read: boolean; createdAt: string }
 type Shout = { id: number; authorId: number; author: string; body: string; createdAt: string }
@@ -844,6 +845,7 @@ function Composer({ me, groupId, onPosted }: { me: User; groupId: number; onPost
   const [title, setTitle] = useState('')
   const [note, setNote] = useState(false)
   const [imageUrl, setImageUrl] = useState('')
+  const [video, setVideo] = useState<VideoRef>({ videoUrl: '', videoPosterUrl: '' })
   const [audience, setAudience] = useState('public')
   const [pollOn, setPollOn] = useState(false)
   const [pollOptions, setPollOptions] = useState(['', ''])
@@ -852,8 +854,8 @@ function Composer({ me, groupId, onPosted }: { me: User; groupId: number; onPost
   async function post() {
     setBusy(true)
     try {
-      await api('/api/posts', { method: 'POST', body: JSON.stringify({ body: draft, title, type: note ? 'note' : 'post', imageUrl, groupId, audience, pollOptions: pollOn ? pollOptions.filter((o) => o.trim()) : [] }) })
-      setDraft(''); setTitle(''); setImageUrl(''); setNote(false); setPollOn(false); setPollOptions(['', '']); toast(note ? 'Note published' : 'Post published', 'success')
+      await api('/api/posts', { method: 'POST', body: JSON.stringify({ body: draft, title, type: note ? 'note' : 'post', imageUrl, videoUrl: video.videoUrl, videoPosterUrl: video.videoPosterUrl, groupId, audience, pollOptions: pollOn ? pollOptions.filter((o) => o.trim()) : [] }) })
+      setDraft(''); setTitle(''); setImageUrl(''); setVideo({ videoUrl: '', videoPosterUrl: '' }); setNote(false); setPollOn(false); setPollOptions(['', '']); toast(note ? 'Note published' : 'Post published', 'success')
       await onPosted()
     } catch (e) { toast(e instanceof Error ? e.message : 'Could not post', 'error') } finally { setBusy(false) }
   }
@@ -864,6 +866,7 @@ function Composer({ me, groupId, onPosted }: { me: User; groupId: number; onPost
         placeholder={note ? 'Write your note…' : `What's on your mind, ${me.name.split(' ')[0]}?`}
         className="w-full resize-none rounded-2xl border border-slate-300 p-4 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
       {imageUrl && <img src={imageUrl} alt="Attached photo preview" loading="lazy" decoding="async" className="mt-3 aspect-[16/10] max-h-64 w-full rounded-2xl object-cover" />}
+      {video.videoUrl && <VideoPlayer src={video.videoUrl} poster={video.videoPosterUrl} label="Attached video preview" className="mt-3" />}
       {pollOn && (
         <div className="mt-3 space-y-2">
           {pollOptions.map((opt, i) => (
@@ -878,6 +881,7 @@ function Composer({ me, groupId, onPosted }: { me: User; groupId: number; onPost
         <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/gif,image/webp" className="hidden"
           onChange={async (e) => { const f = e.target.files?.[0]; if (f) { try { setImageUrl(await upload(f)) } catch (err) { toast(err instanceof Error ? err.message : 'Upload failed', 'error') } } }} />
         <button onClick={() => fileRef.current?.click()} className={chip}>📷 Photo</button>
+        <VideoPicker value={video} onChange={setVideo} />
         <button onClick={() => setNote(!note)} className={`${chip} ${note ? 'bg-amber-500 text-white' : ''}`}>📝 Note</button>
         <button onClick={() => setPollOn(!pollOn)} className={`${chip} ${pollOn ? 'bg-amber-500 text-white' : ''}`}>📊 Poll</button>
         <select aria-label="Audience" value={audience} onChange={(e) => setAudience(e.target.value)} className="rounded-full bg-slate-100 px-3 py-1.5 text-sm font-semibold dark:bg-slate-800">
@@ -886,7 +890,7 @@ function Composer({ me, groupId, onPosted }: { me: User; groupId: number; onPost
           <option value="only_me">🔒 Only me</option>
         </select>
         {imageUrl && <button onClick={() => setImageUrl('')} className="text-xs font-semibold text-red-500">Remove photo</button>}
-        <button onClick={post} disabled={busy || (!draft.trim() && !imageUrl) || (note && !title.trim()) || (pollOn && pollOptions.filter((o) => o.trim()).length < 2)} className={`${btn} ml-auto`}>{note ? 'Publish note' : 'Post'}</button>
+        <button onClick={post} disabled={busy || (!draft.trim() && !imageUrl && !video.videoUrl) || (note && !title.trim()) || (pollOn && pollOptions.filter((o) => o.trim()).length < 2)} className={`${btn} ml-auto`}>{note ? 'Publish note' : 'Post'}</button>
       </div>
     </div>
   )
@@ -956,6 +960,7 @@ function PostList({ me, posts, reload, goProfile, empty }: { me: User; posts: Po
               {p.title && <h2 className="mt-4 text-xl font-extrabold text-slate-900 dark:text-white">{p.title}</h2>}
               {p.body && <p className="mt-3 whitespace-pre-wrap break-words leading-relaxed"><RichText text={p.body} /></p>}
               {p.imageUrl && <img src={p.imageUrl} alt={p.title ? `Photo for ${p.title}` : `Photo shared by ${p.author}`} loading="lazy" decoding="async" className="mt-4 aspect-[16/10] max-h-[28rem] w-full rounded-2xl object-cover" />}
+              {p.videoUrl && <VideoPlayer src={p.videoUrl} poster={p.videoPosterUrl} label={`Video shared by ${p.author}`} className="mt-4" />}
               {p.sharedPost && <SharedEmbed post={p.sharedPost} goProfile={goProfile} meId={me.id} />}
               {p.poll && <PollView post={p} reload={reload} />}
             </>}
@@ -1051,6 +1056,7 @@ function SharedEmbed({ post, goProfile, meId }: { post: Post; goProfile: (id: nu
       {post.title && <h3 className="mt-2.5 font-extrabold text-slate-900 dark:text-white">{post.title}</h3>}
       {post.body && <p className="mt-1.5 whitespace-pre-wrap break-words text-sm leading-relaxed"><RichText text={post.body} /></p>}
       {post.imageUrl && <img src={post.imageUrl} alt={`Photo shared by ${post.author}`} loading="lazy" decoding="async" className="mt-3 aspect-[16/10] max-h-80 w-full rounded-xl object-cover" />}
+      {post.videoUrl && <VideoPlayer src={post.videoUrl} poster={post.videoPosterUrl} label={`Video shared by ${post.author}`} className="mt-3" />}
     </div>
   )
 }
@@ -1181,80 +1187,6 @@ function Shoutbox({ shouts, refresh, goProfile }: { shouts: Shout[]; refresh: ()
   )
 }
 
-function StoryTray({ me, goProfile }: { me: User; goProfile: (id: number) => void }) {
-  const [stories, setStories] = useState<Story[]>([])
-  const [viewing, setViewing] = useState<Story | null>(null)
-  const [draft, setDraft] = useState('')
-  const [imageUrl, setImageUrl] = useState('')
-  const [adding, setAdding] = useState(false)
-  const fileRef = useRef<HTMLInputElement>(null)
-  const load = useCallback(async () => { setStories(await api<Story[]>('/api/stories')) }, [])
-  useEffect(() => { load().catch(() => setStories([])) }, [load])
-  // one tray entry per author (their latest story), unseen first
-  const byAuthor = new Map<number, Story>()
-  for (const st of stories) if (!byAuthor.has(st.authorId)) byAuthor.set(st.authorId, st)
-  const tray = [...byAuthor.values()].sort((a, b) => Number(a.viewed) - Number(b.viewed))
-  async function open(st: Story) {
-    setViewing(st)
-    await api(`/api/stories/${st.id}/view`, { method: 'POST' }).catch(() => {})
-    await load().catch(() => {})
-  }
-  return (
-    <div className={`${card} mb-6`}>
-      <div className="flex gap-4 overflow-x-auto pb-1">
-        <button onClick={() => setAdding(!adding)} className="flex w-16 shrink-0 flex-col items-center gap-1.5 text-xs font-semibold">
-          <span className="grid h-14 w-14 place-items-center rounded-full border-2 border-dashed border-amber-500 text-2xl text-amber-600">+</span>
-          Your story
-        </button>
-        {tray.map((st) => (
-          <button key={st.id} onClick={() => open(st)} className="flex w-16 shrink-0 flex-col items-center gap-1.5 text-xs font-semibold">
-            <span className={`rounded-full p-0.5 ${st.viewed ? 'bg-slate-300 dark:bg-slate-700' : 'bg-gradient-to-tr from-amber-400 to-orange-600'}`}>
-              <Avatar user={{ name: st.author, avatarUrl: st.authorAvatar }} size="h-14 w-14" />
-            </span>
-            <span className="w-full truncate text-center">{st.authorId === me.id ? 'You' : st.author.split(' ')[0]}</span>
-          </button>
-        ))}
-        {tray.length === 0 && <p className="self-center text-sm text-slate-500">No stories yet — they last 24 hours.</p>}
-      </div>
-      {adding && (
-        <div className="mt-4 space-y-2">
-          <input aria-label="Story text" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={280} placeholder="Story text…" className={input} />
-          {imageUrl && <img src={imageUrl} alt="Story photo preview" loading="lazy" decoding="async" className="aspect-[16/10] max-h-48 w-full rounded-2xl object-cover" />}
-          <div className="flex flex-wrap gap-2">
-            <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/gif,image/webp" className="hidden"
-              onChange={async (e) => { const f = e.target.files?.[0]; if (f) { try { setImageUrl(await upload(f)) } catch (err) { toast(err instanceof Error ? err.message : 'Upload failed', 'error') } } }} />
-            <button onClick={() => fileRef.current?.click()} className={chip}>📷 Photo</button>
-            <button disabled={!draft.trim() && !imageUrl} onClick={() => void act(async () => {
-              await api('/api/stories', { method: 'POST', body: JSON.stringify({ body: draft, imageUrl }) })
-              setDraft(''); setImageUrl(''); setAdding(false); await load()
-            }, 'Could not post story')} className={btn}>Post story (24h)</button>
-          </div>
-        </div>
-      )}
-      {viewing && (
-        <div role="dialog" aria-modal="true" aria-label={`Story by ${viewing.author}`} className="fixed inset-0 z-40 grid place-items-center overflow-y-auto bg-black/70 px-5 py-6" onClick={() => setViewing(null)}>
-          <div className="w-full max-w-sm rounded-3xl bg-slate-900 p-5 text-white" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center gap-3">
-              <Avatar user={{ name: viewing.author, avatarUrl: viewing.authorAvatar }} size="h-10 w-10" />
-              <span className="min-w-0 flex-1">
-                <button onClick={() => { setViewing(null); goProfile(viewing.authorId) }} className="block truncate font-bold">{viewing.author}</button>
-                <span className="block text-xs text-slate-400">@{viewing.username} · {viewing.createdAt} UTC{viewing.authorId === me.id ? ` · ${viewing.views} views` : ''}</span>
-              </span>
-              <button aria-label="Close story" onClick={() => setViewing(null)} className="touch-target rounded-full text-xl">✕</button>
-            </div>
-            {viewing.imageUrl && <img src={viewing.imageUrl} alt={`Story photo by ${viewing.author}`} decoding="async" className="mt-4 aspect-[4/5] max-h-[60vh] w-full rounded-2xl object-cover" />}
-            {viewing.body && <p className="mt-4 whitespace-pre-wrap break-words text-lg font-semibold"><RichText text={viewing.body} /></p>}
-            {viewing.authorId === me.id && (
-              <button onClick={() => void act(async () => { await api(`/api/stories/${viewing.id}`, { method: 'DELETE' }); setViewing(null); await load() }, 'Could not delete story')}
-                className="mt-4 text-sm font-semibold text-red-400">Delete story</button>
-            )}
-          </div>
-        </div>
-      )}
-    </div>
-  )
-}
-
 function MemoriesCard({ me, reload, goProfile }: { me: User; reload: () => Promise<void>; goProfile: (id: number) => void }) {
   const [data, setData] = useState<{ memories: Post[]; fallback: boolean } | null>(null)
   const [dismissed, setDismissed] = useState(false)
@@ -1327,7 +1259,7 @@ function MarketplaceView({ me, openChat, goProfile }: { me: User; openChat: (u: 
   const [listings, setListings] = useState<Listing[]>([])
   const [q, setQ] = useState('')
   const [category, setCategory] = useState('')
-  const [form, setForm] = useState({ title: '', description: '', priceNaira: '', category: 'general', imageUrl: '' })
+  const [form, setForm] = useState({ title: '', description: '', priceNaira: '', category: 'general', imageUrl: '', videoUrl: '', videoPosterUrl: '' })
   const fileRef = useRef<HTMLInputElement>(null)
   const load = useCallback(async () => {
     setListings(await api<Listing[]>(`/api/listings?q=${encodeURIComponent(q)}&category=${encodeURIComponent(category)}`))
@@ -1348,14 +1280,16 @@ function MarketplaceView({ me, openChat, goProfile }: { me: User; openChat: (u: 
           <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/gif,image/webp" className="hidden"
             onChange={async (e) => { const f = e.target.files?.[0]; if (f) { try { setForm({ ...form, imageUrl: await upload(f) }) } catch (err) { toast(err instanceof Error ? err.message : 'Upload failed', 'error') } } }} />
           <button onClick={() => fileRef.current?.click()} className={chip}>📷 Photo</button>
+          <VideoPicker value={form} onChange={(v) => setForm({ ...form, ...v })} label="🎬 Product video" />
         </div>
         {form.imageUrl && <img src={form.imageUrl} alt="Listing photo preview" loading="lazy" decoding="async" className="mt-3 aspect-[16/10] max-h-48 w-full rounded-2xl object-cover" />}
+        {form.videoUrl && <VideoPlayer src={form.videoUrl} poster={form.videoPosterUrl} label="Listing video preview" className="mt-3" />}
         <button disabled={!form.title.trim() || form.priceNaira === ''} onClick={async () => {
           const priceNaira = Number(form.priceNaira)
           if (!Number.isInteger(priceNaira) || priceNaira < 0) { toast('Price must be a whole number of naira (0 or more)', 'error'); return }
           try {
             await api('/api/listings', { method: 'POST', body: JSON.stringify({ ...form, priceNaira }) })
-            setForm({ title: '', description: '', priceNaira: '', category: 'general', imageUrl: '' }); toast('Listing published', 'success'); await load()
+            setForm({ title: '', description: '', priceNaira: '', category: 'general', imageUrl: '', videoUrl: '', videoPosterUrl: '' }); toast('Listing published', 'success'); await load()
           } catch (e) { toast(e instanceof Error ? e.message : 'Could not create listing', 'error') }
         }} className={`${btn} mt-3`}>Publish listing</button>
       </div>
@@ -1370,7 +1304,9 @@ function MarketplaceView({ me, openChat, goProfile }: { me: User; openChat: (u: 
         {listings.length === 0 && <div className="sm:col-span-2"><EmptyState title="No listings match." hint="Try another search, or be the first to sell." /></div>}
         {listings.map((l) => (
           <article key={l.id} className={card}>
-            {l.imageUrl && <img src={l.imageUrl} alt={`Photo of ${l.title}`} loading="lazy" decoding="async" width={640} height={352} className={`mb-3 h-44 w-full rounded-2xl object-cover ${l.sold ? 'opacity-50 grayscale' : ''}`} />}
+            {l.videoUrl
+              ? <VideoPlayer src={l.videoUrl} poster={l.videoPosterUrl} label={`Video of ${l.title}`} className="mb-3" />
+              : l.imageUrl && <img src={l.imageUrl} alt={`Photo of ${l.title}`} loading="lazy" decoding="async" width={640} height={352} className={`mb-3 h-44 w-full rounded-2xl object-cover ${l.sold ? 'opacity-50 grayscale' : ''}`} />}
             <p className="text-xl font-extrabold text-slate-900 dark:text-white">₦{l.priceNaira.toLocaleString()}{l.sold && <span className="ml-2 rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold text-red-600 dark:bg-red-950">SOLD</span>}</p>
             <h2 className="mt-1 font-bold text-slate-900 dark:text-white">{l.title}</h2>
             {l.description && <p className="mt-1 text-sm">{l.description}</p>}

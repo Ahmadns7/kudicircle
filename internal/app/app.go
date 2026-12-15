@@ -77,6 +77,8 @@ type Post struct {
 	Body           string         `json:"body"`
 	Type           string         `json:"type"` // post|note
 	ImageURL       string         `json:"imageUrl"`
+	VideoURL       string         `json:"videoUrl"`
+	VideoPosterURL string         `json:"videoPosterUrl"`
 	GroupID        int64          `json:"groupId"`
 	GroupName      string         `json:"groupName"`
 	CreatedAt      string         `json:"createdAt"`
@@ -412,7 +414,7 @@ CREATE TABLE IF NOT EXISTS shouts(
 	if err := s.migrateGrowth(); err != nil {
 		return err
 	}
-	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage, s.migrateProfile, s.migrateStories} {
+	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage, s.migrateProfile, s.migrateStories, s.migrateVideo} {
 		if err := m(); err != nil {
 			return err
 		}
@@ -536,6 +538,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerAdminOpsRoutes(mux)
 	s.registerProfileRoutes(mux)
 	s.registerStoryRoutes(mux)
+	s.registerVideoRoutes(mux)
 	mux.HandleFunc("GET /uploads/", s.serveUpload)
 	mux.Handle("/", s.static())
 	return s.securityHeaders(s.apiGuard(mux))
@@ -753,7 +756,7 @@ func (s *Server) uploadAvatar(w http.ResponseWriter, r *http.Request, user *User
 // --- posts ---
 
 const postSelect = `
-SELECT p.id,p.author_id,u.name,u.avatar_url,u.status,p.title,p.body,p.type,p.image_url,p.group_id,
+SELECT p.id,p.author_id,u.name,u.avatar_url,u.status,p.title,p.body,p.type,p.image_url,p.video_url,p.video_poster_url,p.group_id,
  COALESCE(g.name,''),p.created_at,
  (SELECT COUNT(*) FROM likes l WHERE l.post_id=p.id),
  EXISTS(SELECT 1 FROM likes l WHERE l.post_id=p.id AND l.user_id=?),
@@ -767,7 +770,7 @@ func scanPost(rows interface{ Scan(...any) error }) (Post, error) {
 	var p Post
 	var liked, saved int
 	err := rows.Scan(&p.ID, &p.AuthorID, &p.Author, &p.AuthorAvatar, &p.AuthorStatus, &p.Title, &p.Body,
-		&p.Type, &p.ImageURL, &p.GroupID, &p.GroupName, &p.CreatedAt, &p.Likes, &liked, &saved, &p.Comments,
+		&p.Type, &p.ImageURL, &p.VideoURL, &p.VideoPosterURL, &p.GroupID, &p.GroupName, &p.CreatedAt, &p.Likes, &liked, &saved, &p.Comments,
 		&p.AuthorUsername, &p.Audience, &p.EditedAt, &p.SharedPostID, &p.Shares)
 	p.Liked, p.Saved = liked == 1, saved == 1
 	return p, err
@@ -828,13 +831,15 @@ func (s *Server) listSaved(w http.ResponseWriter, r *http.Request, user *User) {
 
 func (s *Server) createPost(w http.ResponseWriter, r *http.Request, user *User) {
 	var in struct {
-		Body        string   `json:"body"`
-		Title       string   `json:"title"`
-		Type        string   `json:"type"`
-		ImageURL    string   `json:"imageUrl"`
-		GroupID     int64    `json:"groupId"`
-		Audience    string   `json:"audience"`
-		PollOptions []string `json:"pollOptions"`
+		Body           string   `json:"body"`
+		Title          string   `json:"title"`
+		Type           string   `json:"type"`
+		ImageURL       string   `json:"imageUrl"`
+		VideoURL       string   `json:"videoUrl"`
+		VideoPosterURL string   `json:"videoPosterUrl"`
+		GroupID        int64    `json:"groupId"`
+		Audience       string   `json:"audience"`
+		PollOptions    []string `json:"pollOptions"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		fail(w, 400, "invalid request")
@@ -852,12 +857,16 @@ func (s *Server) createPost(w http.ResponseWriter, r *http.Request, user *User) 
 			return
 		}
 	}
-	if (in.Body == "" && in.ImageURL == "") || len(in.Body) > limit {
+	if (in.Body == "" && in.ImageURL == "" && in.VideoURL == "") || len(in.Body) > limit {
 		fail(w, 400, "post body is empty or too long")
 		return
 	}
 	if in.ImageURL != "" && !strings.HasPrefix(in.ImageURL, "/uploads/") {
 		fail(w, 400, "invalid image")
+		return
+	}
+	if !validVideoURL(in.VideoURL) || !validPosterURL(in.VideoPosterURL) {
+		fail(w, 400, "invalid video")
 		return
 	}
 	if in.Audience == "" {
@@ -889,8 +898,8 @@ func (s *Server) createPost(w http.ResponseWriter, r *http.Request, user *User) 
 			return
 		}
 	}
-	res, err := s.db.Exec(`INSERT INTO posts(author_id,body,title,type,image_url,group_id,audience) VALUES(?,?,?,?,?,?,?)`,
-		user.ID, in.Body, in.Title, in.Type, in.ImageURL, in.GroupID, in.Audience)
+	res, err := s.db.Exec(`INSERT INTO posts(author_id,body,title,type,image_url,video_url,video_poster_url,group_id,audience) VALUES(?,?,?,?,?,?,?,?,?)`,
+		user.ID, in.Body, in.Title, in.Type, in.ImageURL, in.VideoURL, in.VideoPosterURL, in.GroupID, in.Audience)
 	if err != nil {
 		fail(w, 500, "could not post")
 		return

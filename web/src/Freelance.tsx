@@ -5,6 +5,7 @@ import { ShareButtons } from './Share'
 import { ReportBlockMenu, StepUpPrompt, stepUpReady } from './Trust'
 import { useI18n } from './i18n'
 import { SaveSearchForm, SavedSearchesPanel } from './Engage'
+import { VideoPicker, VideoPlayer } from './Video'
 
 // All Market UI is a separate chunk, loaded when Freelance first opens
 // (a static import of any Market export would defeat the split).
@@ -79,6 +80,7 @@ type Service = {
   id: number; freelancerId: number; freelancer: string; username: string; avatarUrl: string
   title: string; description: string; skills: string[]; priceKobo: number; deliveryDays: number
   status: string; featured: boolean; featuredUntil: string; images: string[]
+  videoUrl: string; videoPosterUrl: string
   ratingAvg: number; ratingCount: number
 }
 type Job = {
@@ -930,7 +932,9 @@ function ServicesTab({ me, goProfile, focusServiceId, goMine, goJobs }: { me: Me
         {services.map((sv) => (
           <article key={sv.id} id={`service-${sv.id}`}
             className={`${card} ${focusServiceId === sv.id ? 'ring-2 ring-amber-500' : ''}`}>
-            {sv.images[0] && <img loading="lazy" decoding="async" src={sv.images[0]} alt={`Photo for ${sv.title}`} width={640} height={320} className="mb-3 h-40 w-full rounded-2xl object-cover" />}
+            {sv.videoUrl
+              ? <VideoPlayer src={sv.videoUrl} poster={sv.videoPosterUrl} label={`Video for ${sv.title}`} className="mb-3" />
+              : sv.images[0] && <img loading="lazy" decoding="async" src={sv.images[0]} alt={`Photo for ${sv.title}`} width={640} height={320} className="mb-3 h-40 w-full rounded-2xl object-cover" />}
             <p className="text-xl font-extrabold text-slate-900 dark:text-white">{naira(sv.priceKobo)}
               {sv.featured && <span className="ml-2 rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-white">Featured</span>}</p>
             <h3 className="mt-1 font-bold text-slate-900 dark:text-white">{sv.title}</h3>
@@ -1425,7 +1429,7 @@ function MyFreelanceTab({ me }: { me: Me }) {
   const [form, setForm] = useState({ headline: '', about: '', skills: '', availability: 'available' })
   const [portfolio, setPortfolio] = useState<PortfolioItem[]>([])
   const [services, setServices] = useState<Service[]>([])
-  const [svc, setSvc] = useState({ title: '', description: '', skills: '', price: '', deliveryDays: 3, status: 'active', images: [] as string[] })
+  const [svc, setSvc] = useState({ title: '', description: '', skills: '', price: '', deliveryDays: 3, status: 'active', images: [] as string[], videoUrl: '', videoPosterUrl: '' })
   const [editingSvc, setEditingSvc] = useState<number | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const load = useCallback(async () => {
@@ -1540,6 +1544,7 @@ function MyFreelanceTab({ me }: { me: Me }) {
               }} />
           </label>
           {svc.images.length > 0 && <button className={chip} onClick={() => setSvc({ ...svc, images: [] })}>Clear images</button>}
+          <VideoPicker value={svc} onChange={(v) => setSvc({ ...svc, ...v })} label="🎬 Showcase video" />
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
           <button className={btn} disabled={!profile || !svc.title.trim() || !svc.price} onClick={async () => {
@@ -1547,13 +1552,13 @@ function MyFreelanceTab({ me }: { me: Me }) {
             try {
               if (editingSvc) await api(`/api/services/${editingSvc}`, { method: 'PATCH', body: JSON.stringify(payload) })
               else await api('/api/services', { method: 'POST', body: JSON.stringify(payload) })
-              setSvc({ title: '', description: '', skills: '', price: '', deliveryDays: 3, status: 'active', images: [] })
+              setSvc({ title: '', description: '', skills: '', price: '', deliveryDays: 3, status: 'active', images: [], videoUrl: '', videoPosterUrl: '' })
               setEditingSvc(null); await load()
             } catch (e) { err(e) }
           }}>{editingSvc ? 'Save service' : 'Publish service'}</button>
           {editingSvc && <button className={chip} onClick={() => {
             setEditingSvc(null)
-            setSvc({ title: '', description: '', skills: '', price: '', deliveryDays: 3, status: 'active', images: [] })
+            setSvc({ title: '', description: '', skills: '', price: '', deliveryDays: 3, status: 'active', images: [], videoUrl: '', videoPosterUrl: '' })
           }}>Cancel edit</button>}
         </div>
         <div className="mt-5 space-y-3">
@@ -1570,7 +1575,7 @@ function MyFreelanceTab({ me }: { me: Me }) {
               </span>
               <button className={chip} onClick={() => {
                 setEditingSvc(sv.id)
-                setSvc({ title: sv.title, description: sv.description, skills: sv.skills.join(', '), price: String(sv.priceKobo / 100), deliveryDays: sv.deliveryDays, status: sv.status, images: sv.images })
+                setSvc({ title: sv.title, description: sv.description, skills: sv.skills.join(', '), price: String(sv.priceKobo / 100), deliveryDays: sv.deliveryDays, status: sv.status, images: sv.images, videoUrl: sv.videoUrl ?? '', videoPosterUrl: sv.videoPosterUrl ?? '' })
               }}>Edit</button>
               {sv.status === 'active' && (
                 <button className={chip} onClick={async () => {

@@ -198,15 +198,28 @@ func (s *Server) reserveUploadQuota(userID int64, kind string, originalBytes int
 	defer tx.Rollback()
 	var count int
 	var bytesUsed int64
-	if err := tx.QueryRow(`SELECT COUNT(*),COALESCE(SUM(original_bytes),0) FROM upload_events
-WHERE user_id=? AND date(created_at)=date('now')`, userID).Scan(&count, &bytesUsed); err != nil {
-		return 0, "upload failed"
-	}
-	if count >= dailyUploadCount {
-		return 0, fmt.Sprintf("daily upload limit reached (%d images a day) — try again tomorrow", dailyUploadCount)
-	}
-	if bytesUsed+originalBytes > dailyUploadBytes {
-		return 0, "daily upload size limit reached (30MB a day) — try again tomorrow"
+	if kind == "video" {
+		if err := tx.QueryRow(`SELECT COUNT(*),COALESCE(SUM(original_bytes),0) FROM upload_events
+WHERE user_id=? AND kind='video' AND date(created_at)=date('now')`, userID).Scan(&count, &bytesUsed); err != nil {
+			return 0, "upload failed"
+		}
+		if count >= dailyVideoCount {
+			return 0, fmt.Sprintf("daily video limit reached (%d videos a day) — try again tomorrow", dailyVideoCount)
+		}
+		if bytesUsed+originalBytes > dailyVideoBytes {
+			return 0, "daily video size limit reached (100MB a day) — try again tomorrow"
+		}
+	} else {
+		if err := tx.QueryRow(`SELECT COUNT(*),COALESCE(SUM(original_bytes),0) FROM upload_events
+WHERE user_id=? AND kind<>'video' AND date(created_at)=date('now')`, userID).Scan(&count, &bytesUsed); err != nil {
+			return 0, "upload failed"
+		}
+		if count >= dailyUploadCount {
+			return 0, fmt.Sprintf("daily upload limit reached (%d images a day) — try again tomorrow", dailyUploadCount)
+		}
+		if bytesUsed+originalBytes > dailyUploadBytes {
+			return 0, "daily upload size limit reached (30MB a day) — try again tomorrow"
+		}
 	}
 	res, err := tx.Exec(`INSERT INTO upload_events(user_id,kind,original_bytes,stored_bytes) VALUES(?,?,?,?)`,
 		userID, kind, originalBytes, originalBytes)
@@ -235,11 +248,18 @@ func (s *Server) uploadQuotaView(userID int64) map[string]any {
 	var count int
 	var bytesUsed int64
 	_ = s.db.QueryRow(`SELECT COUNT(*),COALESCE(SUM(original_bytes),0) FROM upload_events
-WHERE user_id=? AND date(created_at)=date('now')`, userID).Scan(&count, &bytesUsed)
+WHERE user_id=? AND kind<>'video' AND date(created_at)=date('now')`, userID).Scan(&count, &bytesUsed)
+	var vCount int
+	var vBytes int64
+	_ = s.db.QueryRow(`SELECT COUNT(*),COALESCE(SUM(original_bytes),0) FROM upload_events
+WHERE user_id=? AND kind='video' AND date(created_at)=date('now')`, userID).Scan(&vCount, &vBytes)
 	return map[string]any{
 		"usedToday": count, "dailyLimit": dailyUploadCount,
 		"bytesUsedToday": bytesUsed, "dailyByteLimit": int64(dailyUploadBytes),
-		"maxFileBytes": int64(maxUploadBytes),
+		"maxFileBytes":    int64(maxUploadBytes),
+		"videosUsedToday": vCount, "dailyVideoLimit": dailyVideoCount,
+		"videoBytesUsedToday": vBytes, "dailyVideoByteLimit": int64(dailyVideoBytes),
+		"maxVideoBytes": int64(maxVideoBytes), "maxVideoSeconds": maxVideoSeconds,
 	}
 }
 

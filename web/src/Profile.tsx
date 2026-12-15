@@ -8,6 +8,8 @@ import {
 } from './ui'
 import { ShareButtons } from './Share'
 import { ReportBlockMenu } from './Trust'
+import { HighlightsRow } from './Stories'
+import { VideoPlayer } from './Video'
 
 // Dedicated full profile page (/@username). App owns routing, the post
 // composer/list (passed in as `postsContent`, shown on the Posts tab)
@@ -38,7 +40,7 @@ export type ProfileJob = {
   budgetKobo: number; status: string; deadline: string
 }
 export type ProfileMedia = {
-  id: number; imageUrl: string; body: string; createdAt: string; title?: string
+  id: number; imageUrl: string; videoUrl?: string; videoPosterUrl?: string; body: string; createdAt: string; title?: string
 }
 export type FreelancerSummary = {
   headline: string; ratingAvg: number; ratingCount: number; completedCount: number
@@ -70,7 +72,7 @@ export type WallComment = {
 export type SimplePost = {
   id: number; authorId?: number; author?: string; authorAvatar?: string
   authorUsername?: string; title?: string; body?: string
-  imageUrl?: string; createdAt?: string
+  imageUrl?: string; videoUrl?: string; videoPosterUrl?: string; createdAt?: string
 }
 
 export type ProfileMe = {
@@ -377,6 +379,7 @@ function SimplePostCard({ post, goProfile }: { post: SimplePost; goProfile: (id:
         <img src={post.imageUrl} alt={`Photo shared by ${author}`} loading="lazy" decoding="async"
           className="mt-3 aspect-[16/10] max-h-80 w-full rounded-2xl object-cover" />
       )}
+      {post.videoUrl && <VideoPlayer src={post.videoUrl} poster={post.videoPosterUrl} label={`Video shared by ${author}`} className="mt-3" />}
     </article>
   )
 }
@@ -1176,6 +1179,7 @@ export function ProfilePage({ me, userId, username, postsContent, manageContent,
           </div>
 
           <div key={activeTab} role="tabpanel" className="view-in">
+            <HighlightsRow userId={profile.id} meId={me.id} goProfile={goProfile} />
             {activeTab === 'posts' && postsContent}
 
             {activeTab === 'about' && (
@@ -1289,18 +1293,19 @@ export function ProfilePage({ me, userId, username, postsContent, manageContent,
               profile.media.length === 0
                 ? (hidden.has('media')
                     ? <HiddenNote section="media" name={profile.name} isMe={isMe} />
-                    : <EmptyState title="No photos yet."
-                        hint={isMe ? 'Photos from your posts will appear here.' : `${profile.name} has not shared any photos yet.`} />)
+                    : <EmptyState title="No media yet."
+                        hint={isMe ? 'Photos and videos from your posts will appear here.' : `${profile.name} has not shared any media yet.`} />)
                 : (
                   <ul className="list-stagger grid grid-cols-3 gap-1.5 sm:gap-2" aria-label="Photos">
                     {profile.media.map((m) => (
                       <li key={m.id} className="list-in">
                         <button type="button" onClick={() => setLightbox(m)}
-                          aria-label={`View photo${m.body ? `: ${m.body.slice(0, 60)}` : ''}`}
-                          className="block w-full overflow-hidden rounded-2xl">
-                          <img src={m.imageUrl} alt={m.body || `Photo by ${profile.name}`}
+                          aria-label={`View ${m.videoUrl ? 'video' : 'photo'}${m.body ? `: ${m.body.slice(0, 60)}` : ''}`}
+                          className="relative block w-full overflow-hidden rounded-2xl">
+                          <img src={m.videoPosterUrl || m.imageUrl} alt={m.body || `Media by ${profile.name}`}
                             loading="lazy" decoding="async"
-                            className="aspect-square w-full object-cover transition hover:opacity-90" />
+                            className="aspect-square w-full bg-slate-900 object-cover transition hover:opacity-90" />
+                          {m.videoUrl && <span aria-hidden="true" className="absolute left-1.5 top-1.5 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-bold text-white">▶ VIDEO</span>}
                         </button>
                       </li>
                     ))}
@@ -1483,8 +1488,10 @@ export function ProfilePage({ me, userId, username, postsContent, manageContent,
           <figure role="dialog" aria-modal="true" aria-label="Photo"
             className="sheet-in w-full max-w-lg overflow-hidden rounded-3xl bg-white shadow-xl dark:bg-slate-900"
             onClick={(e) => e.stopPropagation()}>
-            <img src={lightbox.imageUrl} alt={lightbox.body || `Photo by ${profile.name}`}
-              className="max-h-[70dvh] w-full object-contain bg-slate-950" />
+            {lightbox.videoUrl
+              ? <VideoPlayer src={lightbox.videoUrl} poster={lightbox.videoPosterUrl} label={lightbox.body || `Video by ${profile.name}`} />
+              : <img src={lightbox.imageUrl} alt={lightbox.body || `Photo by ${profile.name}`}
+                  className="max-h-[70dvh] w-full object-contain bg-slate-950" />}
             <figcaption className="flex items-start gap-3 px-5 py-4">
               <span className="min-w-0 flex-1">
                 {lightbox.body && <span className="block break-words text-sm">{lightbox.body}</span>}

@@ -116,6 +116,7 @@ func (s *Server) registerPlatformRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/public/announcement", s.publicAnnouncement)
 	mux.HandleFunc("PUT /api/admin/platform/announcement", s.requireAuth(s.adminSetAnnouncement))
 	mux.HandleFunc("GET /api/public/maintenance", s.publicMaintenance)
+	mux.HandleFunc("GET /api/admin/platform/maintenance", s.requireAuth(s.adminGetMaintenance))
 	mux.HandleFunc("PUT /api/admin/platform/maintenance", s.requireAuth(s.adminSetMaintenance))
 	mux.HandleFunc("GET /api/public/feature-flags", s.publicFeatureFlags)
 	mux.HandleFunc("GET /api/admin/platform/feature-flags", s.requireAuth(s.adminFeatureFlags))
@@ -808,6 +809,11 @@ const (
 	settingAnnouncementAt    = "platform_announcement_updated_at"
 	settingMaintenanceOn     = "platform_maintenance_on"
 	settingMaintenanceMsg    = "platform_maintenance_message"
+	settingMaintenanceMode   = "platform_maintenance_mode" // maintenance|test
+	settingMaintenanceStart  = "platform_maintenance_starts_at"
+	settingMaintenanceEnd    = "platform_maintenance_ends_at"
+	settingMaintenanceBy     = "platform_maintenance_updated_by"
+	settingMaintenanceAt     = "platform_maintenance_updated_at"
 )
 
 func (s *Server) publicAnnouncement(w http.ResponseWriter, r *http.Request) {
@@ -860,23 +866,76 @@ func (s *Server) adminSetAnnouncement(w http.ResponseWriter, r *http.Request, us
 	s.publicAnnouncement(w, r)
 }
 
-// maintenanceMode is the enforcement hook for the coordinator (see
-// file header). The public endpoint below only reports status.
-func (s *Server) maintenanceMode() (bool, string) {
-	on := s.appSetting(settingMaintenanceOn) == "1"
-	msg := strings.TrimSpace(s.appSetting(settingMaintenanceMsg))
-	if msg == "" {
-		msg = "KudiCircle is briefly down for maintenance. Please try again soon."
+// maintenanceState is the persisted admin-controlled test/maintenance
+// mode. Mode "maintenance" blocks non-admin writes (existing behaviour);
+// mode "test" shows the banner but lets everyone keep using the site.
+// Optional schedule window (UTC, RFC3339) gates when it is effective.
+type maintenanceState struct {
+	Enabled    bool   `json:"enabled"`    // effective right now
+	Configured bool   `json:"configured"` // toggle on (may be scheduled)
+	Mode       string `json:"mode"`       // maintenance|test
+	Message    string `json:"message"`
+	StartsAt   string `json:"startsAt"`
+	EndsAt     string `json:"endsAt"`
+	UpdatedBy  string `json:"updatedBy"`
+	UpdatedAt  string `json:"updatedAt"`
+}
+
+func (s *Server) maintenanceState() maintenanceState {
+	st := maintenanceState{
+		Configured: s.appSetting(settingMaintenanceOn) == "1",
+		Mode:       s.appSetting(settingMaintenanceMode),
+		Message:    strings.TrimSpace(s.appSetting(settingMaintenanceMsg)),
+		StartsAt:   s.appSetting(settingMaintenanceStart),
+		EndsAt:     s.appSetting(settingMaintenanceEnd),
+		UpdatedBy:  s.appSetting(settingMaintenanceBy),
+		UpdatedAt:  s.appSetting(settingMaintenanceAt),
 	}
-	return on, msg
+	if st.Mode != "test" {
+		st.Mode = "maintenance"
+	}
+	if st.Message == "" {
+		if st.Mode == "test" {
+			st.Message = "KudiCircle is in test mode — things may change or break while we test. No real money is involved."
+		} else {
+			st.Message = "KudiCircle is briefly down for maintenance. Please try again soon."
+		}
+	}
+	now := time.Now().UTC()
+	st.Enabled = st.Configured
+	if st.StartsAt != "" {
+		if t, err := time.Parse(time.RFC3339, st.StartsAt); err == nil && now.Before(t) {
+			st.Enabled = false
+		}
+	}
+	if st.EndsAt != "" {
+		if t, err := time.Parse(time.RFC3339, st.EndsAt); err == nil && !now.Before(t) {
+			st.Enabled = false
+		}
+	}
+	return st
+}
+
+// maintenanceMode is the enforcement hook: only effective maintenance
+// mode blocks non-admin writes; test mode never blocks.
+func (s *Server) maintenanceMode() (bool, string) {
+	st := s.maintenanceState()
+	return st.Enabled && st.Mode == "maintenance", st.Message
 }
 
 func (s *Server) publicMaintenance(w http.ResponseWriter, r *http.Request) {
-	on, msg := s.maintenanceMode()
-	if !on {
-		msg = ""
+	st := s.maintenanceState()
+	if !st.Enabled {
+		st.Message = ""
 	}
-	writeJSON(w, 200, map[string]any{"enabled": on, "message": msg})
+	writeJSON(w, 200, st)
+}
+
+func (s *Server) adminGetMaintenance(w http.ResponseWriter, r *http.Request, user *User) {
+	if !platformRequireAdmin(w, user) {
+		return
+	}
+	writeJSON(w, 200, s.maintenanceState())
 }
 
 func (s *Server) adminSetMaintenance(w http.ResponseWriter, r *http.Request, user *User) {
@@ -884,8 +943,11 @@ func (s *Server) adminSetMaintenance(w http.ResponseWriter, r *http.Request, use
 		return
 	}
 	var in struct {
-		Enabled bool   `json:"enabled"`
-		Message string `json:"message"`
+		Enabled  bool   `json:"enabled"`
+		Mode     string `json:"mode"`
+		Message  string `json:"message"`
+		StartsAt string `json:"startsAt"`
+		EndsAt   string `json:"endsAt"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		fail(w, 400, "invalid request")
@@ -896,14 +958,55 @@ func (s *Server) adminSetMaintenance(w http.ResponseWriter, r *http.Request, use
 		fail(w, 400, "maintenance message must be at most 500 characters")
 		return
 	}
-	if err := s.setAppSetting(settingMaintenanceOn, strconv.Itoa(boolInt(in.Enabled))); err != nil {
-		fail(w, 500, "could not save maintenance mode")
+	if in.Mode == "" {
+		in.Mode = "maintenance"
+	}
+	if in.Mode != "maintenance" && in.Mode != "test" {
+		fail(w, 400, "mode must be maintenance or test")
 		return
 	}
-	_ = s.setAppSetting(settingMaintenanceMsg, in.Message)
+	var start, end time.Time
+	for _, f := range []struct {
+		raw string
+		out *time.Time
+	}{{in.StartsAt, &start}, {in.EndsAt, &end}} {
+		if f.raw == "" {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339, f.raw)
+		if err != nil {
+			fail(w, 400, "schedule times must be RFC3339 (e.g. 2026-12-16T10:00:00Z)")
+			return
+		}
+		*f.out = t.UTC()
+	}
+	if !start.IsZero() && !end.IsZero() && !end.After(start) {
+		fail(w, 400, "schedule end must be after start")
+		return
+	}
+	normalize := func(t time.Time) string {
+		if t.IsZero() {
+			return ""
+		}
+		return t.Format(time.RFC3339)
+	}
+	for key, value := range map[string]string{
+		settingMaintenanceOn:    strconv.Itoa(boolInt(in.Enabled)),
+		settingMaintenanceMode:  in.Mode,
+		settingMaintenanceMsg:   in.Message,
+		settingMaintenanceStart: normalize(start),
+		settingMaintenanceEnd:   normalize(end),
+		settingMaintenanceBy:    user.Name + " (@" + user.Username + ")",
+		settingMaintenanceAt:    time.Now().UTC().Format(time.RFC3339),
+	} {
+		if err := s.setAppSetting(key, value); err != nil {
+			fail(w, 500, "could not save maintenance mode")
+			return
+		}
+	}
 	s.recordAdminAudit(user.ID, "maintenance.set", "maintenance", 0,
-		strconv.FormatBool(in.Enabled)+": "+in.Message)
-	s.publicMaintenance(w, r)
+		in.Mode+" enabled="+strconv.FormatBool(in.Enabled)+" starts="+normalize(start)+" ends="+normalize(end)+": "+in.Message)
+	writeJSON(w, 200, s.maintenanceState())
 }
 
 var featureFlagKeyRe = regexp.MustCompile(`^[a-z][a-z0-9_]{1,63}$`)

@@ -412,6 +412,8 @@ var uploadContentTypes = map[string]string{
 	".png":  "image/png",
 	".gif":  "image/gif",
 	".webp": "image/webp",
+	".mp4":  "video/mp4",
+	".webm": "video/webm",
 }
 
 func validUploadName(name string) bool {

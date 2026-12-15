@@ -242,20 +242,116 @@ export function AnnouncementBanner() {
   )
 }
 
+export type MaintenanceState = {
+  enabled: boolean; configured: boolean; mode: 'maintenance' | 'test'
+  message: string; startsAt: string; endsAt: string; updatedBy: string; updatedAt: string
+}
+
 export function MaintenanceNotice() {
-  const [state, setState] = useState<{ enabled: boolean; message: string } | null>(null)
+  const [state, setState] = useState<MaintenanceState | null>(null)
   useEffect(() => {
     let live = true
-    api<{ enabled: boolean; message: string }>('/api/public/maintenance')
+    const load = () => api<MaintenanceState>('/api/public/maintenance')
       .then((d) => { if (live) setState(d) })
       .catch(() => { /* best-effort */ })
-    return () => { live = false }
+    load()
+    const t = window.setInterval(load, 60000)
+    return () => { live = false; window.clearInterval(t) }
   }, [])
   if (!state?.enabled) return null
+  const test = state.mode === 'test'
   return (
-    <div role="alert" className="bg-red-600 px-4 py-2.5 text-center text-sm font-bold text-white">
-      {state.message || 'KudiCircle is briefly down for maintenance. Please try again soon.'}
+    <div role="alert" className={`px-4 py-2.5 text-center text-sm font-bold text-white ${test ? 'bg-violet-600' : 'bg-red-600'}`}>
+      {test ? '🧪 Test mode: ' : '🛠️ Maintenance: '}
+      {state.message}
+      {state.endsAt && <span className="font-semibold"> (until {new Date(state.endsAt).toLocaleString()})</span>}
     </div>
+  )
+}
+
+/** Admin toggle for test/maintenance mode: on/off, mode, custom banner
+ *  message, optional schedule. Persisted server-side, audit-logged. */
+export function MaintenanceCard() {
+  const [state, setState] = useState<MaintenanceState | null>(null)
+  const [form, setForm] = useState({ enabled: false, mode: 'maintenance' as 'maintenance' | 'test', message: '', startsAt: '', endsAt: '' })
+  const [busy, setBusy] = useState(false)
+  const toLocal = (iso: string) => {
+    if (!iso) return ''
+    const d = new Date(iso)
+    const pad = (n: number) => String(n).padStart(2, '0')
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+  }
+  const load = useCallback(async () => {
+    const d = await api<MaintenanceState>('/api/admin/platform/maintenance')
+    setState(d)
+    setForm({ enabled: d.configured, mode: d.mode, message: d.message, startsAt: toLocal(d.startsAt), endsAt: toLocal(d.endsAt) })
+  }, [])
+  useEffect(() => { load().catch((e) => toast(errText(e), 'error')) }, [load])
+  const save = async (enabled: boolean) => {
+    setBusy(true)
+    try {
+      const d = await api<MaintenanceState>('/api/admin/platform/maintenance', {
+        method: 'PUT',
+        body: JSON.stringify({
+          enabled, mode: form.mode, message: form.message,
+          startsAt: form.startsAt ? new Date(form.startsAt).toISOString() : '',
+          endsAt: form.endsAt ? new Date(form.endsAt).toISOString() : '',
+        }),
+      })
+      setState(d); setForm({ ...form, enabled: d.configured })
+      toast(enabled ? `${d.mode === 'test' ? '🧪 Test' : '🛠️ Maintenance'} mode ${d.enabled ? 'ON' : 'scheduled'}` : 'Mode turned off', 'success')
+    } catch (e) { toast(errText(e), 'error') } finally { setBusy(false) }
+  }
+  const status = !state ? 'Loading…'
+    : state.enabled ? (state.mode === 'test' ? '🧪 TEST MODE ON — banner showing, site usable' : '🛠️ MAINTENANCE ON — non-admin writes blocked')
+    : state.configured ? `⏰ Scheduled (${state.mode})${state.startsAt ? ` from ${new Date(state.startsAt).toLocaleString()}` : ''}`
+    : '✅ Off — site running normally'
+  return (
+    <section className={card} aria-labelledby="kc-admin-maint">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 id="kc-admin-maint" className={heading}>Test / maintenance mode</h2>
+        <span role="status" className={`rounded-full px-3 py-1 text-xs font-extrabold ${state?.enabled ? (state.mode === 'test' ? 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300' : 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300') : 'bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-300'}`}>
+          {status}
+        </span>
+      </div>
+      <p className="mt-1 text-sm text-slate-500">
+        You decide: <b>Maintenance</b> blocks non-admin posting/changes (reads still work, admins unaffected).
+        <b> Test</b> only shows the banner. Changes are saved on the server and audit-logged.
+        {state?.updatedBy && <> Last changed by {state.updatedBy}{state.updatedAt ? ` · ${new Date(state.updatedAt).toLocaleString()}` : ''}.</>}
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Mode">
+        {(['maintenance', 'test'] as const).map((m) => (
+          <button key={m} type="button" aria-pressed={form.mode === m} onClick={() => setForm({ ...form, mode: m })}
+            className={`min-h-11 rounded-full px-4 py-2 text-sm font-bold ${form.mode === m ? 'bg-amber-500 text-white' : 'bg-slate-100 dark:bg-slate-800'}`}>
+            {m === 'maintenance' ? '🛠️ Maintenance' : '🧪 Test'}
+          </button>
+        ))}
+      </div>
+      <label className="mt-3 block text-sm font-semibold">Banner message
+        <input value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} maxLength={500}
+          placeholder={form.mode === 'test' ? 'e.g. Testing new features — no real money' : 'e.g. Upgrading servers, back soon'}
+          className={`${input} mt-1`} />
+      </label>
+      <div className="mt-3 flex flex-wrap gap-3">
+        <label className="text-sm font-semibold">Starts (optional)
+          <input type="datetime-local" value={form.startsAt} onChange={(e) => setForm({ ...form, startsAt: e.target.value })} className={`${input} mt-1 w-auto`} />
+        </label>
+        <label className="text-sm font-semibold">Ends (optional)
+          <input type="datetime-local" value={form.endsAt} onChange={(e) => setForm({ ...form, endsAt: e.target.value })} className={`${input} mt-1 w-auto`} />
+        </label>
+        {(form.startsAt || form.endsAt) && (
+          <button type="button" className={`${chip} self-end`} onClick={() => setForm({ ...form, startsAt: '', endsAt: '' })}>Clear schedule</button>
+        )}
+      </div>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <button type="button" disabled={busy} className={btn} onClick={() => void save(true)}>
+          {form.mode === 'test' ? '🧪 Turn test mode on' : '🛠️ Turn maintenance on'}
+        </button>
+        <button type="button" disabled={busy || !state?.configured} className={chip} onClick={() => void save(false)}>
+          Turn off
+        </button>
+      </div>
+    </section>
   )
 }
 
@@ -808,7 +904,6 @@ function AdminSection() {
   const [audit, setAudit] = useState<AuditEntry[]>([])
   const [annText, setAnnText] = useState('')
   const [annLevel, setAnnLevel] = useState('info')
-  const [maint, setMaint] = useState<{ enabled: boolean; message: string }>({ enabled: false, message: '' })
   const [flags, setFlags] = useState<Flag[]>([])
   const [flagKey, setFlagKey] = useState('')
   const [flagDesc, setFlagDesc] = useState('')
@@ -819,14 +914,13 @@ function AdminSection() {
     setUsers(d.users)
   }, [])
   const loadRest = useCallback(async () => {
-    const [a, f, fb, m, ann] = await Promise.all([
+    const [a, f, fb, ann] = await Promise.all([
       api<{ entries: AuditEntry[] }>('/api/admin/platform/audit-log?limit=50'),
       api<{ flags: Flag[] }>('/api/admin/platform/feature-flags'),
       api<{ feedback: AdminFeedback[] }>('/api/admin/platform/feedback'),
-      api<{ enabled: boolean; message: string }>('/api/public/maintenance'),
       api<{ announcement: Announcement | null }>('/api/public/announcement'),
     ])
-    setAudit(a.entries); setFlags(f.flags); setFeedback(fb.feedback); setMaint(m)
+    setAudit(a.entries); setFlags(f.flags); setFeedback(fb.feedback)
     if (ann.announcement) { setAnnText(ann.announcement.text); setAnnLevel(ann.announcement.level) }
   }, [])
 
@@ -890,6 +984,8 @@ function AdminSection() {
           )}
       </section>
 
+      <MaintenanceCard />
+
       <section className={card} aria-labelledby="kc-admin-ann">
         <h2 id="kc-admin-ann" className={heading}>Admin · Announcement &amp; maintenance</h2>
         <label className="mt-3 block text-sm font-semibold">Announcement banner (empty clears it)
@@ -908,20 +1004,6 @@ function AdminSection() {
             Save announcement
           </button>
         </div>
-        <div className="mt-5 flex items-center justify-between gap-3">
-          <div>
-            <p className="font-semibold text-slate-900 dark:text-white">Maintenance mode</p>
-            <p className="text-sm text-slate-500">Shows a maintenance notice to everyone. (Write-blocking is enforced server-side by the coordinator hook.)</p>
-          </div>
-          <Toggle label="Maintenance mode" checked={maint.enabled} onChange={(v) => setMaint({ ...maint, enabled: v })} />
-        </div>
-        <label className="mt-3 block text-sm font-semibold">Maintenance message
-          <input value={maint.message} onChange={(e) => setMaint({ ...maint, message: e.target.value })} maxLength={500} className={`${input} mt-1`} />
-        </label>
-        <button type="button" className={`${btn} mt-3`}
-          onClick={() => void run(() => api('/api/admin/platform/maintenance', { method: 'PUT', body: JSON.stringify(maint) }), 'Maintenance mode saved')}>
-          Save maintenance mode
-        </button>
       </section>
 
       <section className={card} aria-labelledby="kc-admin-flags">

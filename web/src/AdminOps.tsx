@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { EmptyState, api, btn, btnDanger, btnGhost, card, chip, input, toast } from './ui'
+import { MaintenanceCard } from './Platform'
 
 // Items 13–16 UI: public fee transparency page (15), admin cash-out
 // queue with filters/totals/audit (14), and the extended admin
@@ -501,6 +502,7 @@ export function AdminOpsDashboard() {
       {tab === 'overview' && (
         data ? (
           <div className="space-y-4">
+            <MaintenanceCard />
             <section className={card} aria-label="Admin queues">
               <h2 className="font-extrabold text-slate-900 dark:text-white">Queues needing attention</h2>
               <div className="mt-3 grid gap-3 sm:grid-cols-3">

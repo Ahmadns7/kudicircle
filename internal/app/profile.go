@@ -428,10 +428,10 @@ func (s *Server) buildRichProfile(viewer *User, rec profileRecord) (richProfile,
 	}
 	if visible["media"] {
 		args := append([]any{rec.id}, visibleArgs(viewer.ID)...)
-		_ = s.db.QueryRow(`SELECT COUNT(*) FROM posts p WHERE p.author_id=? AND p.image_url<>'' AND `+visibleClause, args...).
+		_ = s.db.QueryRow(`SELECT COUNT(*) FROM posts p WHERE p.author_id=? AND (p.image_url<>'' OR p.video_url<>'') AND `+visibleClause, args...).
 			Scan(&p.MediaCount)
 		posts, err := s.fetchPosts(viewer,
-			`WHERE p.author_id=? AND p.image_url<>'' AND `+visibleClause, args...)
+			`WHERE p.author_id=? AND (p.image_url<>'' OR p.video_url<>'') AND `+visibleClause, args...)
 		if err == nil && posts != nil {
 			if len(posts) > profileMediaCap {
 				posts = posts[:profileMediaCap]

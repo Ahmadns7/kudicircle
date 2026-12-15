@@ -15,17 +15,26 @@ import (
 // --- types ---
 
 type Story struct {
-	ID           int64  `json:"id"`
-	AuthorID     int64  `json:"authorId"`
-	Author       string `json:"author"`
-	AuthorAvatar string `json:"authorAvatar"`
-	Username     string `json:"username"`
-	Body         string `json:"body"`
-	ImageURL     string `json:"imageUrl"`
-	CreatedAt    string `json:"createdAt"`
-	ExpiresAt    string `json:"expiresAt"`
-	Viewed       bool   `json:"viewed"`
-	Views        int    `json:"views"`
+	ID             int64          `json:"id"`
+	AuthorID       int64          `json:"authorId"`
+	Author         string         `json:"author"`
+	AuthorAvatar   string         `json:"authorAvatar"`
+	Username       string         `json:"username"`
+	Body           string         `json:"body"`
+	ImageURL       string         `json:"imageUrl"`
+	VideoURL       string         `json:"videoUrl"`
+	VideoPosterURL string         `json:"videoPosterUrl"`
+	CreatedAt      string         `json:"createdAt"`
+	ExpiresAt      string         `json:"expiresAt"`
+	Viewed         bool           `json:"viewed"`
+	Views          int            `json:"views"`
+	Audience       string         `json:"audience"`
+	BgColor        string         `json:"bgColor"`
+	Caption        string         `json:"caption"`
+	IsHighlight    bool           `json:"isHighlight"`
+	HighlightTitle string         `json:"highlightTitle"`
+	Reactions      map[string]int `json:"reactions"`
+	MyReaction     string         `json:"myReaction"`
 }
 
 type Event struct {
@@ -43,18 +52,20 @@ type Event struct {
 }
 
 type Listing struct {
-	ID           int64  `json:"id"`
-	SellerID     int64  `json:"sellerId"`
-	Seller       string `json:"seller"`
-	SellerAvatar string `json:"sellerAvatar"`
-	Username     string `json:"username"`
-	Title        string `json:"title"`
-	Description  string `json:"description"`
-	PriceNaira   int64  `json:"priceNaira"`
-	Category     string `json:"category"`
-	ImageURL     string `json:"imageUrl"`
-	Sold         bool   `json:"sold"`
-	CreatedAt    string `json:"createdAt"`
+	ID             int64  `json:"id"`
+	SellerID       int64  `json:"sellerId"`
+	Seller         string `json:"seller"`
+	SellerAvatar   string `json:"sellerAvatar"`
+	Username       string `json:"username"`
+	Title          string `json:"title"`
+	Description    string `json:"description"`
+	PriceNaira     int64  `json:"priceNaira"`
+	Category       string `json:"category"`
+	ImageURL       string `json:"imageUrl"`
+	VideoURL       string `json:"videoUrl"`
+	VideoPosterURL string `json:"videoPosterUrl"`
+	Sold           bool   `json:"sold"`
+	CreatedAt      string `json:"createdAt"`
 }
 
 type PollOption struct {
@@ -248,24 +259,41 @@ func (s *Server) enrichPosts(posts []Post, viewer *User) {
 
 func (s *Server) createStory(w http.ResponseWriter, r *http.Request, user *User) {
 	var in struct {
-		Body     string `json:"body"`
-		ImageURL string `json:"imageUrl"`
+		Body           string `json:"body"`
+		ImageURL       string `json:"imageUrl"`
+		VideoURL       string `json:"videoUrl"`
+		VideoPosterURL string `json:"videoPosterUrl"`
+		Audience       string `json:"audience"`
+		BgColor        string `json:"bgColor"`
+		Caption        string `json:"caption"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		fail(w, 400, "invalid request")
 		return
 	}
 	in.Body = strings.TrimSpace(in.Body)
-	if (in.Body == "" && in.ImageURL == "") || len(in.Body) > 280 {
+	in.Caption = strings.TrimSpace(in.Caption)
+	if in.Audience == "" {
+		in.Audience = "public"
+	}
+	if (in.Body == "" && in.ImageURL == "" && in.VideoURL == "") || len(in.Body) > 280 || len(in.Caption) > 140 {
 		fail(w, 400, "story needs text (max 280 chars) or a photo")
+		return
+	}
+	if !validStoryAudience(in.Audience) || !storyBgColors[in.BgColor] {
+		fail(w, 400, "invalid audience or background")
 		return
 	}
 	if in.ImageURL != "" && !strings.HasPrefix(in.ImageURL, "/uploads/") {
 		fail(w, 400, "invalid image")
 		return
 	}
-	res, err := s.db.Exec(`INSERT INTO stories(author_id,body,image_url,expires_at)
-		VALUES(?,?,?,datetime('now','+24 hours'))`, user.ID, in.Body, in.ImageURL)
+	if !validVideoURL(in.VideoURL) || !validPosterURL(in.VideoPosterURL) {
+		fail(w, 400, "invalid video")
+		return
+	}
+	res, err := s.db.Exec(`INSERT INTO stories(author_id,body,image_url,video_url,video_poster_url,audience,bg_color,caption,expires_at)
+		VALUES(?,?,?,?,?,?,?,?,datetime('now','+24 hours'))`, user.ID, in.Body, in.ImageURL, in.VideoURL, in.VideoPosterURL, in.Audience, in.BgColor, in.Caption)
 	if err != nil {
 		fail(w, 500, "could not post story")
 		return
@@ -276,13 +304,17 @@ func (s *Server) createStory(w http.ResponseWriter, r *http.Request, user *User)
 }
 
 func (s *Server) listStories(w http.ResponseWriter, r *http.Request, user *User) {
-	rows, err := s.db.Query(`SELECT st.id,st.author_id,u.name,u.avatar_url,u.username,st.body,st.image_url,
-		st.created_at,st.expires_at,
-		EXISTS(SELECT 1 FROM story_views v WHERE v.story_id=st.id AND v.user_id=?),
-		(SELECT COUNT(*) FROM story_views v WHERE v.story_id=st.id)
+	rows, err := s.db.Query(`SELECT `+storyCols+`
 		FROM stories st JOIN users u ON u.id=st.author_id
 		WHERE st.expires_at > datetime('now') AND u.is_banned=0
-		ORDER BY st.id DESC LIMIT 100`, user.ID)
+		AND (st.author_id=? OR (
+			NOT EXISTS(SELECT 1 FROM story_mutes m WHERE m.muter_id=? AND m.muted_id=st.author_id)
+			AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.blocker_id=? AND b.blocked_id=st.author_id) OR (b.blocker_id=st.author_id AND b.blocked_id=?))
+			AND (st.audience='public'
+				OR (st.audience='friends' AND EXISTS(SELECT 1 FROM friendships f WHERE f.status='accepted' AND ((f.requester_id=? AND f.addressee_id=st.author_id) OR (f.requester_id=st.author_id AND f.addressee_id=?))))
+				OR (st.audience='close_friends' AND EXISTS(SELECT 1 FROM close_friends c WHERE c.owner_id=st.author_id AND c.friend_id=?)))
+		))
+		ORDER BY st.id DESC LIMIT 100`, user.ID, user.ID, user.ID, user.ID, user.ID, user.ID, user.ID, user.ID)
 	if err != nil {
 		fail(w, 500, "could not load stories")
 		return
@@ -290,24 +322,18 @@ func (s *Server) listStories(w http.ResponseWriter, r *http.Request, user *User)
 	defer rows.Close()
 	out := []Story{}
 	for rows.Next() {
-		var st Story
-		var viewed int
-		if err := rows.Scan(&st.ID, &st.AuthorID, &st.Author, &st.AuthorAvatar, &st.Username, &st.Body,
-			&st.ImageURL, &st.CreatedAt, &st.ExpiresAt, &viewed, &st.Views); err == nil {
-			st.Viewed = viewed == 1
-			if st.AuthorID != user.ID {
-				st.Views = 0 // view counts are for the author
-			}
+		if st, err := scanStory(rows); err == nil {
 			out = append(out, st)
 		}
 	}
+	s.enrichStories(out, user)
 	writeJSON(w, 200, out)
 }
 
 func (s *Server) viewStory(w http.ResponseWriter, r *http.Request, user *User) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	var author int64
-	if err := s.db.QueryRow(`SELECT author_id FROM stories WHERE id=? AND expires_at>datetime('now')`, id).Scan(&author); err != nil {
+	author, _, ok := s.storyAccess(user, id)
+	if !ok {
 		fail(w, 404, "story not found")
 		return
 	}
@@ -324,18 +350,28 @@ func (s *Server) storyViews(w http.ResponseWriter, r *http.Request, user *User) 
 		fail(w, 404, "story not found")
 		return
 	}
-	rows, err := s.db.Query(`SELECT `+userCols+` FROM story_views v JOIN users u ON u.id=v.user_id
+	type viewer struct {
+		User
+		Reaction string `json:"reaction"`
+		ViewedAt string `json:"viewedAt"`
+	}
+	rows, err := s.db.Query(`SELECT `+userCols+`,COALESCE((SELECT kind FROM story_reactions sr WHERE sr.story_id=v.story_id AND sr.user_id=v.user_id),''),v.viewed_at
+		FROM story_views v JOIN users u ON u.id=v.user_id
 		WHERE v.story_id=? ORDER BY v.viewed_at DESC LIMIT 100`, id)
 	if err != nil {
 		fail(w, 500, "could not load viewers")
 		return
 	}
 	defer rows.Close()
-	out := []User{}
+	out := []viewer{}
 	for rows.Next() {
-		if u, err := scanUser(rows); err == nil {
-			u.Email = ""
-			out = append(out, u)
+		// scanUser consumes userCols; wrap row to capture trailing cols.
+		var v viewer
+		var admin, banned, online, verified int
+		if err := rows.Scan(&v.ID, &v.Email, &v.Name, &v.Bio, &v.Location, &v.Status, &v.AvatarURL, &admin, &banned, &v.Username, &verified, &online, &v.Reaction, &v.ViewedAt); err == nil {
+			v.IsAdmin, v.Online = admin == 1, online == 1
+			v.Email = ""
+			out = append(out, v)
 		}
 	}
 	writeJSON(w, 200, out)
@@ -670,11 +706,13 @@ var listingCategories = map[string]bool{
 
 func (s *Server) createListing(w http.ResponseWriter, r *http.Request, user *User) {
 	var in struct {
-		Title       string `json:"title"`
-		Description string `json:"description"`
-		PriceNaira  int64  `json:"priceNaira"`
-		Category    string `json:"category"`
-		ImageURL    string `json:"imageUrl"`
+		Title          string `json:"title"`
+		Description    string `json:"description"`
+		PriceNaira     int64  `json:"priceNaira"`
+		Category       string `json:"category"`
+		ImageURL       string `json:"imageUrl"`
+		VideoURL       string `json:"videoUrl"`
+		VideoPosterURL string `json:"videoPosterUrl"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		fail(w, 400, "invalid request")
@@ -693,8 +731,12 @@ func (s *Server) createListing(w http.ResponseWriter, r *http.Request, user *Use
 		fail(w, 400, "invalid image")
 		return
 	}
-	res, err := s.db.Exec(`INSERT INTO listings(seller_id,title,description,price_naira,category,image_url)
-		VALUES(?,?,?,?,?,?)`, user.ID, in.Title, strings.TrimSpace(in.Description), in.PriceNaira, in.Category, in.ImageURL)
+	if !validVideoURL(in.VideoURL) || !validPosterURL(in.VideoPosterURL) {
+		fail(w, 400, "invalid video")
+		return
+	}
+	res, err := s.db.Exec(`INSERT INTO listings(seller_id,title,description,price_naira,category,image_url,video_url,video_poster_url)
+		VALUES(?,?,?,?,?,?,?,?)`, user.ID, in.Title, strings.TrimSpace(in.Description), in.PriceNaira, in.Category, in.ImageURL, in.VideoURL, in.VideoPosterURL)
 	if err != nil {
 		fail(w, 500, "could not create listing")
 		return
@@ -708,7 +750,7 @@ func (s *Server) listListings(w http.ResponseWriter, r *http.Request, user *User
 	category := strings.TrimSpace(r.URL.Query().Get("category"))
 	like := "%" + strings.ReplaceAll(strings.ReplaceAll(q, "%", `\%`), "_", `\_`) + "%"
 	rows, err := s.db.Query(`SELECT l.id,l.seller_id,u.name,u.avatar_url,u.username,l.title,l.description,
-		l.price_naira,l.category,l.image_url,l.sold,l.created_at
+		l.price_naira,l.category,l.image_url,l.video_url,l.video_poster_url,l.sold,l.created_at
 		FROM listings l JOIN users u ON u.id=l.seller_id
 		WHERE u.is_banned=0 AND l.moderation_hidden=0 AND (?='' OR l.title LIKE ? ESCAPE '\' OR l.description LIKE ? ESCAPE '\')
 		  AND (?='' OR l.category=?)
@@ -723,7 +765,7 @@ func (s *Server) listListings(w http.ResponseWriter, r *http.Request, user *User
 		var l Listing
 		var sold int
 		if err := rows.Scan(&l.ID, &l.SellerID, &l.Seller, &l.SellerAvatar, &l.Username, &l.Title,
-			&l.Description, &l.PriceNaira, &l.Category, &l.ImageURL, &sold, &l.CreatedAt); err == nil {
+			&l.Description, &l.PriceNaira, &l.Category, &l.ImageURL, &l.VideoURL, &l.VideoPosterURL, &sold, &l.CreatedAt); err == nil {
 			l.Sold = sold == 1
 			out = append(out, l)
 		}

@@ -600,28 +600,30 @@ func hasFreelancerProfileTx(tx *sql.Tx, userID int64) bool {
 // --- services ---
 
 type service struct {
-	ID           int64    `json:"id"`
-	FreelancerID int64    `json:"freelancerId"`
-	Freelancer   string   `json:"freelancer"`
-	Username     string   `json:"username"`
-	AvatarURL    string   `json:"avatarUrl"`
-	Title        string   `json:"title"`
-	Description  string   `json:"description"`
-	Skills       []string `json:"skills"`
-	PriceKobo    int64    `json:"priceKobo"`
-	DeliveryDays int      `json:"deliveryDays"`
-	Status       string   `json:"status"`
-	Featured     bool     `json:"featured"`
-	FeaturedTil  string   `json:"featuredUntil"`
-	Images       []string `json:"images"`
-	RatingAvg    float64  `json:"ratingAvg"`
-	RatingCount  int      `json:"ratingCount"`
-	CreatedAt    string   `json:"createdAt"`
+	ID             int64    `json:"id"`
+	FreelancerID   int64    `json:"freelancerId"`
+	Freelancer     string   `json:"freelancer"`
+	Username       string   `json:"username"`
+	AvatarURL      string   `json:"avatarUrl"`
+	Title          string   `json:"title"`
+	Description    string   `json:"description"`
+	Skills         []string `json:"skills"`
+	PriceKobo      int64    `json:"priceKobo"`
+	DeliveryDays   int      `json:"deliveryDays"`
+	Status         string   `json:"status"`
+	Featured       bool     `json:"featured"`
+	FeaturedTil    string   `json:"featuredUntil"`
+	Images         []string `json:"images"`
+	VideoURL       string   `json:"videoUrl"`
+	VideoPosterURL string   `json:"videoPosterUrl"`
+	RatingAvg      float64  `json:"ratingAvg"`
+	RatingCount    int      `json:"ratingCount"`
+	CreatedAt      string   `json:"createdAt"`
 }
 
 const serviceSelect = `
 SELECT sv.id,sv.freelancer_id,u.name,u.username,u.avatar_url,sv.title,sv.description,sv.skills_json,
- sv.price_kobo,sv.delivery_days,sv.status,
+ sv.price_kobo,sv.delivery_days,sv.status,sv.video_url,sv.video_poster_url,
  (sv.featured_until<>'' AND sv.featured_until>datetime('now')),sv.featured_until,sv.created_at,
  COALESCE((SELECT AVG(stars) FROM contract_reviews r WHERE r.reviewee_id=sv.freelancer_id),0),
  (SELECT COUNT(*) FROM contract_reviews r WHERE r.reviewee_id=sv.freelancer_id)
@@ -642,7 +644,7 @@ func (s *Server) queryServices(_ *User, where string, args ...any) []service {
 		var featured int
 		var skills string
 		if rows.Scan(&sv.ID, &sv.FreelancerID, &sv.Freelancer, &sv.Username, &sv.AvatarURL, &sv.Title,
-			&sv.Description, &skills, &sv.PriceKobo, &sv.DeliveryDays, &sv.Status, &featured,
+			&sv.Description, &skills, &sv.PriceKobo, &sv.DeliveryDays, &sv.Status, &sv.VideoURL, &sv.VideoPosterURL, &featured,
 			&sv.FeaturedTil, &sv.CreatedAt, &sv.RatingAvg, &sv.RatingCount) == nil {
 			sv.Featured = featured == 1
 			sv.Skills = parseSkills(skills)
@@ -680,14 +682,16 @@ func (s *Server) listServices(w http.ResponseWriter, r *http.Request, user *User
 }
 
 type serviceInput struct {
-	Title        string   `json:"title"`
-	Description  string   `json:"description"`
-	Skills       []string `json:"skills"`
-	Price        string   `json:"price"`
-	PriceKobo    *int64   `json:"priceKobo"`
-	DeliveryDays int      `json:"deliveryDays"`
-	Status       string   `json:"status"`
-	Images       []string `json:"images"`
+	Title          string   `json:"title"`
+	Description    string   `json:"description"`
+	Skills         []string `json:"skills"`
+	Price          string   `json:"price"`
+	PriceKobo      *int64   `json:"priceKobo"`
+	DeliveryDays   int      `json:"deliveryDays"`
+	Status         string   `json:"status"`
+	Images         []string `json:"images"`
+	VideoURL       string   `json:"videoUrl"`
+	VideoPosterURL string   `json:"videoPosterUrl"`
 }
 
 func (in *serviceInput) validate() (int64, []string, string) {
@@ -720,6 +724,9 @@ func (in *serviceInput) validate() (int64, []string, string) {
 			return 0, nil, "invalid image"
 		}
 	}
+	if !validVideoURL(in.VideoURL) || !validPosterURL(in.VideoPosterURL) {
+		return 0, nil, "invalid video"
+	}
 	return price, skills, ""
 }
 
@@ -744,8 +751,8 @@ func (s *Server) createService(w http.ResponseWriter, r *http.Request, user *Use
 		fail(w, 400, "create a freelancer profile first")
 		return
 	}
-	res, err := tx.Exec(`INSERT INTO services(freelancer_id,title,description,skills_json,price_kobo,delivery_days,status)
-		VALUES(?,?,?,?,?,?,?)`, user.ID, in.Title, in.Description, skillsJSON(skills), price, in.DeliveryDays, in.Status)
+	res, err := tx.Exec(`INSERT INTO services(freelancer_id,title,description,skills_json,price_kobo,delivery_days,status,video_url,video_poster_url)
+		VALUES(?,?,?,?,?,?,?,?,?)`, user.ID, in.Title, in.Description, skillsJSON(skills), price, in.DeliveryDays, in.Status, in.VideoURL, in.VideoPosterURL)
 	if err != nil {
 		fail(w, 500, "could not create service")
 		return
@@ -780,8 +787,8 @@ func (s *Server) updateService(w http.ResponseWriter, r *http.Request, user *Use
 	}
 	defer tx.Rollback()
 	res, err := tx.Exec(`UPDATE services SET title=?,description=?,skills_json=?,price_kobo=?,delivery_days=?,
-		status=?,updated_at=datetime('now') WHERE id=? AND freelancer_id=?`,
-		in.Title, in.Description, skillsJSON(skills), price, in.DeliveryDays, in.Status, id, user.ID)
+		status=?,video_url=?,video_poster_url=?,updated_at=datetime('now') WHERE id=? AND freelancer_id=?`,
+		in.Title, in.Description, skillsJSON(skills), price, in.DeliveryDays, in.Status, in.VideoURL, in.VideoPosterURL, id, user.ID)
 	if err != nil {
 		fail(w, 500, "could not update service")
 		return
