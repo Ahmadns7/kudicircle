@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { EmptyState, api, btn, card, chip, input, toast } from './ui'
+import { EmptyState, ViewSkeleton, api, btn, card, chip, input, toast } from './ui'
 import { whatsappShareUrl } from './Share'
 
 // Growth + admin UI: admin analytics dashboard, web-push settings and
@@ -106,7 +106,7 @@ function SeriesChart({ series }: { series: Analytics['series'] }) {
         <p className="text-sm text-slate-500">No signups or contracts in this period yet.</p>
       )}
       <details className="mt-2">
-        <summary className="cursor-pointer text-xs font-semibold text-amber-600 dark:text-amber-400">Chart data as a table</summary>
+        <summary className="cursor-pointer text-xs font-semibold text-amber-700 dark:text-amber-400">Chart data as a table</summary>
         <div className="mt-2 max-h-56 overflow-auto">
           <table className="w-full text-left text-xs">
             <thead><tr className="text-slate-500"><th className="py-1 pr-3 font-semibold">Date</th><th className="py-1 pr-3 font-semibold">Signups</th><th className="py-1 font-semibold">Contracts</th></tr></thead>
@@ -159,7 +159,7 @@ export function AdminDashboard() {
   }, [])
   useEffect(() => { load() }, [load])
 
-  if (loading && !data) return <CardMessage title="Loading admin dashboard…" />
+  if (loading && !data) return <ViewSkeleton label="Loading admin dashboard…" />
   if (error && !data) {
     return <CardMessage title="Could not load admin analytics." hint={error}
       action={<button className={btn} onClick={load}>Try again</button>} />
@@ -237,7 +237,7 @@ export function AdminDashboard() {
                       <td className="py-2">
                         {u.isAdmin && <span className="mr-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-950">admin</span>}
                         {u.isBanned && <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold text-red-600 dark:bg-red-950">banned</span>}
-                        {!u.isAdmin && !u.isBanned && <span className="text-slate-400">—</span>}
+                        {!u.isAdmin && !u.isBanned && <span className="text-slate-500">—</span>}
                       </td>
                     </tr>
                   ))}
@@ -389,10 +389,10 @@ export function PushSettingsCard() {
           </p>
           <p className="mt-3 text-sm" role="status">
             {subscribed === null && 'Checking this device…'}
-            {subscribed === true && <span className="font-semibold text-green-600">✓ Enabled on this device</span>}
+            {subscribed === true && <span className="font-semibold text-green-700">✓ Enabled on this device</span>}
             {subscribed === false && permission !== 'denied' && 'Not enabled on this device.'}
             {permission === 'denied' && (
-              <span className="font-semibold text-red-500">
+              <span className="font-semibold text-red-600">
                 Notifications are blocked for this site — allow them in your browser site settings to enable push.
               </span>
             )}
@@ -409,7 +409,7 @@ export function PushSettingsCard() {
             </p>
           )}
           {swNote && <p className="mt-2 text-sm text-slate-500">{swNote}</p>}
-          {error && <p role="alert" className="mt-2 text-sm font-semibold text-red-500">{error}</p>}
+          {error && <p role="alert" className="mt-2 text-sm font-semibold text-red-600">{error}</p>}
           <div className="mt-3 flex flex-wrap gap-2">
             {subscribed
               ? <button className={chip} disabled={busy} onClick={disable}>{busy ? 'Working…' : 'Disable on this device'}</button>
@@ -461,7 +461,7 @@ export function ReferralCard() {
   }, [])
   useEffect(() => { load() }, [load])
 
-  if (loading && !data) return <CardMessage title="Loading your referral link…" />
+  if (loading && !data) return <ViewSkeleton label="Loading your referral link…" />
   if (error && !data) {
     return <CardMessage title="Could not load referrals." hint={error}
       action={<button className={btn} onClick={load}>Try again</button>} />

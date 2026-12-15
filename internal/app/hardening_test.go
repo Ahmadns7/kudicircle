@@ -100,7 +100,7 @@ func TestSecurityHeaders(t *testing.T) {
 				t.Errorf("%s CSP missing %q", path, directive)
 			}
 		}
-		if got := h.Get("Permissions-Policy"); got != "camera=(), microphone=(), geolocation=(), payment=()" {
+		if got := h.Get("Permissions-Policy"); got != permissionsPolicy {
 			t.Errorf("%s Permissions-Policy = %q", path, got)
 		}
 		if h.Get("Cross-Origin-Opener-Policy") != "same-origin" ||
@@ -317,7 +317,7 @@ func TestUploadsServing(t *testing.T) {
 	if res.Header.Get("Content-Type") != "image/png" ||
 		res.Header.Get("X-Content-Type-Options") != "nosniff" ||
 		res.Header.Get("Content-Security-Policy") != "default-src 'none'; sandbox" ||
-		res.Header.Get("Cache-Control") != "public, max-age=604800" {
+		res.Header.Get("Cache-Control") != uploadCacheHeader {
 		t.Errorf("upload headers: %v", res.Header)
 	}
 	if etag := res.Header.Get("ETag"); etag != "" {

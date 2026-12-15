@@ -109,7 +109,7 @@ export function VideoPicker({ value, onChange, label = '🎬 Video' }: {
       </button>
       {value.videoUrl && (
         <button type="button" onClick={() => onChange({ videoUrl: '', videoPosterUrl: '' })}
-          className="text-xs font-semibold text-red-500">Remove video</button>
+          className="text-xs font-semibold text-red-600">Remove video</button>
       )}
       <span className="text-[11px] text-slate-500">MP4/WebM · 50MB · 2 min</span>
     </span>

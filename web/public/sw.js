@@ -13,7 +13,7 @@
 // Bump CACHE_VERSION whenever this file's precache list or strategy
 // changes; old caches are deleted on activate.
 
-const CACHE_VERSION = 'kudicircle-v2'
+const CACHE_VERSION = 'kudicircle-v3'
 const STATIC_CACHE = CACHE_VERSION + '-static'
 const RUNTIME_CACHE = CACHE_VERSION + '-runtime'
 const CURRENT_CACHES = [STATIC_CACHE, RUNTIME_CACHE]
@@ -34,7 +34,9 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(STATIC_CACHE)
-      .then((cache) => cache.addAll(PRECACHE_URLS))
+      // Per-URL precache: one missing icon must not fail the whole
+      // install (cache.addAll is all-or-nothing).
+      .then((cache) => Promise.allSettled(PRECACHE_URLS.map((url) => cache.add(url))))
       .then(() => self.skipWaiting())
   )
 })
@@ -47,8 +49,46 @@ self.addEventListener('activate', (event) => {
         Promise.all(keys.filter((key) => !CURRENT_CACHES.includes(key)).map((key) => caches.delete(key)))
       )
       .then(() => self.clients.claim())
+      // Navigation preload: browser starts the page fetch in parallel
+      // with SW boot instead of waiting for this worker to wake.
+      .then(() => {
+        if (self.registration.navigationPreload) {
+          return self.registration.navigationPreload.enable()
+        }
+        return undefined
+      })
+      .catch(() => {})
   )
 })
+
+// Page asks a waiting worker to take over immediately (update toast).
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting()
+})
+
+// Background sync wake-up for the offline outbox: the queue itself
+// lives in localStorage (inaccessible here), so wake open clients and
+// let the page replay it with its own session. Posts/comments/
+// messages only — the page-side allowlist enforces that; money
+// actions are never queued.
+self.addEventListener('sync', (event) => {
+  if (event.tag !== 'kudicircle-outbox') return
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: 'window', includeUncontrolled: true })
+      .then((clients) => {
+        for (const client of clients) client.postMessage({ type: 'kudicircle:flush-outbox' })
+      })
+  )
+})
+
+// Bound the runtime cache so hashed assets from old deploys cannot
+// grow storage without limit on low-end phones.
+async function trimCache(name, maxEntries) {
+  const cache = await caches.open(name)
+  const keys = await cache.keys()
+  await Promise.all(keys.slice(0, Math.max(0, keys.length - maxEntries)).map((k) => cache.delete(k)))
+}
 
 function isCacheable(response) {
   // Only successful, same-origin ("basic") responses ever enter a cache.
@@ -69,7 +109,8 @@ self.addEventListener('fetch', (event) => {
   // serve the cached shell, else the branded offline page.
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      Promise.resolve(event.preloadResponse)
+        .then((preload) => preload || fetch(request))
         .then((response) => {
           if (isCacheable(response) && url.pathname === '/') {
             const copy = response.clone()
@@ -99,7 +140,10 @@ self.addEventListener('fetch', (event) => {
         return fetch(request).then((response) => {
           if (isCacheable(response)) {
             const copy = response.clone()
-            caches.open(RUNTIME_CACHE).then((cache) => cache.put(request, copy))
+            caches.open(RUNTIME_CACHE)
+              .then((cache) => cache.put(request, copy))
+              .then(() => trimCache(RUNTIME_CACHE, 80))
+              .catch(() => {})
           }
           return response
         })

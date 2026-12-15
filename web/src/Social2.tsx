@@ -57,7 +57,7 @@ function PostCard({ p, user, onQuote, onPin, collections, onFile }: {
         </blockquote>
       )}
       {tagsOf(p.title + ' ' + p.body).length > 0 && (
-        <p className="mt-2 text-sm font-semibold text-amber-600 dark:text-amber-400">
+        <p className="mt-2 text-sm font-semibold text-amber-700 dark:text-amber-400">
           {tagsOf(p.title + ' ' + p.body).map((t) => `#${t}`).join(' ')}
         </p>
       )}

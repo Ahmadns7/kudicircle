@@ -1,4 +1,4 @@
-import { Component, useEffect, useState, type ErrorInfo, type ReactNode } from 'react'
+import { Component, useCallback, useEffect, useRef, useState, type ErrorInfo, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react'
 
 // Shared UI primitives: api client, toasts, skeletons, empty states,
 // shared button/card/input classes and an error boundary.
@@ -11,13 +11,13 @@ import { Component, useEffect, useState, type ErrorInfo, type ReactNode } from '
 // hairline borders, a barely-there shadow, and calmer neutral fills.
 // Brand amber/orange stays the single accent (primary buttons, focus).
 export const card = 'rounded-3xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_2px_rgb(15_23_42/0.04)] sm:p-5 dark:border-slate-800 dark:bg-slate-900 dark:shadow-none'
-export const input = 'min-h-11 w-full rounded-2xl border border-slate-300/80 bg-white px-4 py-2.5 text-base text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-amber-500 focus:ring-4 focus:ring-amber-500/10 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500'
+export const input = 'min-h-11 w-full rounded-2xl border border-slate-300/80 bg-white px-4 py-2.5 text-base text-slate-900 outline-none transition placeholder:text-slate-500 focus:border-amber-500 focus:ring-4 focus:ring-amber-500/10 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500'
 
 /** Base for pill buttons: touch feedback (no tap flash, no double-tap
  *  zoom delay, slight press shrink). Compose colour/padding on top. */
 export const btnBase =
   'inline-flex min-h-11 touch-manipulation items-center justify-center rounded-full text-sm transition [-webkit-tap-highlight-color:transparent] [touch-action:manipulation] active:scale-[0.98] disabled:opacity-40'
-export const btn = `${btnBase} bg-amber-500 px-5 py-2 font-bold text-white shadow-[0_1px_2px_rgb(217_119_6/0.25)] enabled:hover:bg-amber-600 active:bg-amber-700`
+export const btn = `${btnBase} bg-amber-700 px-5 py-2 font-bold text-white shadow-[0_1px_2px_rgb(180_83_9/0.3)] enabled:hover:bg-amber-800 active:bg-amber-900 dark:enabled:hover:bg-amber-600 dark:active:bg-amber-800`
 export const btnGhost = `${btnBase} bg-slate-100/80 px-4 py-2 font-semibold text-slate-700 enabled:hover:bg-slate-200/80 active:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:enabled:hover:bg-slate-700 dark:active:bg-slate-600`
 export const btnDanger = `${btnBase} bg-red-600 font-bold px-5 py-2 text-white enabled:hover:bg-red-700 active:bg-red-800`
 export const chip =
@@ -167,7 +167,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                   setToasts((prev) => prev.filter((x) => x.id !== t.id))
                   t.action?.onClick()
                 }}
-                className="pointer-events-auto -my-1 shrink-0 rounded-full bg-amber-500 px-3 py-1.5 font-bold text-white enabled:hover:bg-amber-600 active:bg-amber-700"
+                className="pointer-events-auto -my-1 shrink-0 rounded-full bg-amber-700 px-3 py-1.5 font-bold text-white enabled:hover:bg-amber-600 active:bg-amber-700"
               >
                 {t.action.label}
               </button>
@@ -303,6 +303,292 @@ export function EmptyState({ title, hint }: { title: string; hint?: string }) {
     <div className="rounded-3xl border border-dashed border-slate-300/80 bg-white/60 px-6 py-10 text-center dark:border-slate-700 dark:bg-slate-900/60">
       <p className="font-semibold text-slate-600 dark:text-slate-300">{title}</p>
       {hint && <p className="mt-1 text-sm text-slate-500">{hint}</p>}
+    </div>
+  )
+}
+
+// --- Responsive images (item 1) ---
+//
+// Backend convention (docs/perf-ux-security-2026-12-15.md was not present
+// when this landed): uploaded images accept a `?w=<px>` width variant,
+// e.g. /uploads/abc.jpg?w=640. If the server does not implement variants
+// yet it serves the original file and the query is ignored, so this is
+// safe to ship ahead of the backend; once variants exist, phones stop
+// downloading full-size photos. Only same-origin upload paths get a
+// srcSet — external/data/blob URLs are left untouched.
+
+export function responsiveImg(
+  url: string,
+  sizes = '(max-width: 640px) 100vw, 640px',
+  widths: number[] = [320, 640, 1024],
+): { srcSet?: string; sizes?: string } {
+  if (!url || !url.startsWith('/uploads/')) return {}
+  const variant = (w: number) => {
+    const [path, query = ''] = url.split('?', 2)
+    const params = new URLSearchParams(query)
+    params.set('w', String(w))
+    return `${path}?${params.toString()} ${w}w`
+  }
+  return { srcSet: widths.map(variant).join(', '), sizes }
+}
+
+// --- Offline outbox (item 4) ---
+//
+// Background-sync-style queue for posts / comments / messages ONLY.
+// Wallet, escrow, hire, cash-out and every other money or account
+// action is refused by the allowlist below and must never be queued:
+// replaying a money action after reconnect could double-charge or act
+// on stale state. Items persist in localStorage, retry on the `online`
+// event / service-worker sync wake-up / manual Retry, and are visible
+// via <OutboxIndicator/>. A 4xx from the server drops the item (it
+// will never succeed); network/5xx keeps it for the next retry.
+// Note: if a request reached the server but the response was lost,
+// a retry can create a duplicate post/message — acceptable for social
+// content, and another reason money actions are excluded.
+
+export type OutboxKind = 'post' | 'comment' | 'message'
+export type OutboxItem = {
+  id: string
+  kind: OutboxKind
+  path: string
+  body: unknown
+  label: string
+  createdAt: number
+  attempts: number
+}
+
+const OUTBOX_KEY = 'kudicircle:outbox:v1'
+export const OUTBOX_EVENT = 'kudicircle:outbox'
+export const OUTBOX_FLUSHED_EVENT = 'kudicircle:outbox-flushed'
+const OUTBOX_ALLOW: Record<OutboxKind, RegExp> = {
+  post: /^\/api\/posts$/,
+  comment: /^\/api\/posts\/\d+\/comments$/,
+  message: /^\/api\/messages\/\d+$/,
+}
+
+export function listOutbox(): OutboxItem[] {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(OUTBOX_KEY) ?? '[]') as OutboxItem[]
+    return Array.isArray(parsed)
+      ? parsed.filter((i) => i && OUTBOX_ALLOW[i.kind]?.test(i.path))
+      : []
+  } catch { return [] }
+}
+
+function saveOutbox(items: OutboxItem[]) {
+  try { window.localStorage.setItem(OUTBOX_KEY, JSON.stringify(items.slice(-50))) } catch { /* private mode */ }
+  window.dispatchEvent(new Event(OUTBOX_EVENT))
+}
+
+/** Queue a post/comment/message for retry. Returns false (queues
+ *  nothing) for any path outside the social allowlist. */
+export function enqueueOutbox(kind: OutboxKind, path: string, body: unknown, label: string): boolean {
+  if (!OUTBOX_ALLOW[kind].test(path)) return false
+  const item: OutboxItem = {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    kind, path, body, label, createdAt: Date.now(), attempts: 0,
+  }
+  saveOutbox([...listOutbox(), item])
+  // Ask the SW for a background-sync wake-up where supported; the
+  // `online` listener + manual retry cover browsers without it.
+  try {
+    void navigator.serviceWorker?.ready.then((reg) =>
+      (reg as unknown as { sync?: { register: (tag: string) => Promise<void> } })
+        .sync?.register('kudicircle-outbox')).catch(() => {})
+  } catch { /* unsupported */ }
+  return true
+}
+
+export function clearOutbox() { saveOutbox([]) }
+
+/** True when a failure looks like connectivity, not a server refusal. */
+export function isNetworkError(e: unknown): boolean {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return true
+  if (e instanceof TypeError) return true
+  const msg = e instanceof Error ? e.message : ''
+  return /timed out|failed to fetch|network|load failed/i.test(msg)
+}
+
+let flushing = false
+export async function flushOutbox(): Promise<void> {
+  if (flushing || !navigator.onLine) return
+  flushing = true
+  try {
+    for (;;) {
+      const items = listOutbox()
+      if (items.length === 0) return
+      const item = items[0]
+      try {
+        await api(item.path, { method: 'POST', body: JSON.stringify(item.body) })
+        saveOutbox(listOutbox().filter((i) => i.id !== item.id))
+        toast(`${item.label} sent`, 'success')
+        window.dispatchEvent(new CustomEvent(OUTBOX_FLUSHED_EVENT, { detail: item }))
+      } catch (e) {
+        const status = (e as ApiError)?.status
+        if (status && status >= 400 && status < 500 && status !== 401 && status !== 408 && status !== 429) {
+          saveOutbox(listOutbox().filter((i) => i.id !== item.id))
+          toast(`${item.label} could not be sent: ${e instanceof Error ? e.message : 'rejected'}`, 'error')
+          continue
+        }
+        saveOutbox(listOutbox().map((i) =>
+          i.id === item.id ? { ...i, attempts: i.attempts + 1 } : i))
+        return // still offline / server busy: retry on next wake-up
+      }
+    }
+  } finally { flushing = false }
+}
+
+let outboxInit = false
+/** Wire retry triggers once (call from main.tsx). */
+export function initOfflineQueue() {
+  if (outboxInit) return
+  outboxInit = true
+  window.addEventListener('online', () => void flushOutbox())
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void flushOutbox()
+  })
+  navigator.serviceWorker?.addEventListener?.('message', (e: MessageEvent) => {
+    if ((e.data as { type?: string })?.type === 'kudicircle:flush-outbox') void flushOutbox()
+  })
+  void flushOutbox()
+}
+
+export function useOutbox(): OutboxItem[] {
+  const [items, setItems] = useState<OutboxItem[]>(() => listOutbox())
+  useEffect(() => {
+    const refresh = () => setItems(listOutbox())
+    window.addEventListener(OUTBOX_EVENT, refresh)
+    return () => window.removeEventListener(OUTBOX_EVENT, refresh)
+  }, [])
+  return items
+}
+
+/** Visible queued state: count, what is waiting, manual retry/clear. */
+export function OutboxIndicator() {
+  const items = useOutbox()
+  const [online, setOnline] = useState(() => navigator.onLine)
+  useEffect(() => {
+    const on = () => setOnline(true)
+    const off = () => setOnline(false)
+    window.addEventListener('online', on)
+    window.addEventListener('offline', off)
+    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off) }
+  }, [])
+  if (items.length === 0) return null
+  return (
+    <div role="status" aria-live="polite"
+      className="mx-auto mt-3 flex max-w-6xl flex-wrap items-center gap-2 px-3 sm:px-5">
+      <p className="min-w-0 flex-1 rounded-2xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white dark:bg-slate-100 dark:text-slate-900">
+        ⏳ {items.length} queued ({items.map((i) => i.label.toLowerCase()).join(', ')}) —{' '}
+        {online ? 'sending…' : 'will send automatically when you are back online.'}
+      </p>
+      <button type="button" className={chip} disabled={!online} onClick={() => void flushOutbox()}>
+        Retry now
+      </button>
+      <button type="button" className={chip} aria-label="Discard queued items"
+        onClick={() => { clearOutbox(); toast('Queued items discarded', 'info') }}>
+        Discard
+      </button>
+    </div>
+  )
+}
+
+// --- Infinite scroll + windowing (item 6) ---
+//
+// Lists here are fetched whole from the API (no server pagination yet),
+// so this windows rendering: only `pageSize` rows mount at a time and
+// an IntersectionObserver sentinel reveals more as it nears the
+// viewport. Pair with the `.kc-cv` CSS class (content-visibility) on
+// cards so off-screen rows skip layout/paint without a virtual-list
+// library or scroll-position hacks. `resetKey` restarts windowing when
+// the underlying query/filter changes.
+
+export function useInfiniteList<T>(items: T[], pageSize = 15, resetKey: unknown = '') {
+  const [count, setCount] = useState(pageSize)
+  const sentinelRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => { setCount(pageSize) }, [resetKey, pageSize])
+  const hasMore = count < items.length
+  const showMore = useCallback(() => setCount((c) => c + pageSize), [pageSize])
+  useEffect(() => {
+    const el = sentinelRef.current
+    if (!el || !hasMore || typeof IntersectionObserver === 'undefined') return
+    const io = new IntersectionObserver(
+      (entries) => { if (entries.some((e) => e.isIntersecting)) showMore() },
+      { rootMargin: '600px 0px' },
+    )
+    io.observe(el)
+    return () => io.disconnect()
+  }, [hasMore, showMore, count])
+  return { visible: items.slice(0, count), hasMore, showMore, sentinelRef, total: items.length }
+}
+
+export function InfiniteSentinel({ sentinelRef, hasMore, showMore, label = 'Show more' }: {
+  sentinelRef: React.RefObject<HTMLDivElement | null>
+  hasMore: boolean
+  showMore: () => void
+  label?: string
+}) {
+  if (!hasMore) return null
+  return (
+    <div ref={sentinelRef} className="flex justify-center py-4">
+      {/* Real button too: keyboard / no-IntersectionObserver fallback. */}
+      <button type="button" className={chip} onClick={showMore}>{label}</button>
+    </div>
+  )
+}
+
+// --- Pull-to-refresh (item 7) ---
+//
+// Touch only, and only when the page is already scrolled to the very
+// top, so it never fights normal scrolling or in-thread scroll areas.
+// Spread `handlers` on the feed container and render <PullIndicator/>.
+
+export function usePullToRefresh(onRefresh: () => Promise<void>, enabled = true) {
+  const [pull, setPull] = useState(0)
+  const [refreshing, setRefreshing] = useState(false)
+  const start = useRef<{ x: number; y: number } | null>(null)
+  const THRESHOLD = 72
+  const handlers = {
+    onTouchStart: (e: ReactTouchEvent) => {
+      if (!enabled || refreshing || window.scrollY > 0) { start.current = null; return }
+      const t = e.touches[0]
+      start.current = { x: t.clientX, y: t.clientY }
+    },
+    onTouchMove: (e: ReactTouchEvent) => {
+      if (!start.current || refreshing) return
+      const t = e.touches[0]
+      const dy = t.clientY - start.current.y
+      const dx = Math.abs(t.clientX - start.current.x)
+      if (window.scrollY > 0 || dy <= 0 || dx > dy) { setPull(0); return }
+      setPull(Math.min(dy * 0.5, THRESHOLD + 24)) // resistance
+    },
+    onTouchEnd: () => {
+      const ready = pull >= THRESHOLD
+      start.current = null
+      if (!ready || refreshing) { setPull(0); return }
+      setRefreshing(true)
+      setPull(THRESHOLD)
+      void onRefresh()
+        .catch(() => {})
+        .finally(() => { setRefreshing(false); setPull(0) })
+    },
+  }
+  return { pull, refreshing, handlers, threshold: THRESHOLD }
+}
+
+export function PullIndicator({ pull, refreshing, threshold }: {
+  pull: number; refreshing: boolean; threshold: number
+}) {
+  if (pull <= 0 && !refreshing) return null
+  return (
+    <div role="status" aria-live="polite" aria-label={refreshing ? 'Refreshing feed' : undefined}
+      className="flex items-center justify-center overflow-hidden text-sm font-semibold text-slate-500 dark:text-slate-400"
+      style={{ height: pull }}>
+      <span aria-hidden="true" className={refreshing ? 'animate-spin' : ''}
+        style={refreshing ? undefined : { transform: `rotate(${Math.min(pull / threshold, 1) * 180}deg)` }}>
+        ↻
+      </span>
+      <span className="ml-2">{refreshing ? 'Refreshing…' : pull >= threshold ? 'Release to refresh' : 'Pull to refresh'}</span>
     </div>
   )
 }

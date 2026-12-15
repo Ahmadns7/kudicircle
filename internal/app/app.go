@@ -36,6 +36,16 @@ type Server struct {
 	// compressed static-asset cache (see hardening.go)
 	gzipMu    sync.Mutex
 	gzipCache map[string][]byte
+	// response caches + thumbnail generation (see perf.go)
+	cacheMu        sync.Mutex
+	cacheGen       uint64
+	landingBody    []byte
+	landingETag    string
+	landingGen     uint64
+	landingExpires time.Time
+	landingPrint   string // visibility fingerprint (perf.go)
+	feedCache      map[string]feedCacheEntry
+	thumbMu        sync.Mutex
 	// Web Push (see growth.go). pushHTTPClient/pushAllowLocal are fields
 	// so tests can substitute a local capture endpoint.
 	pushHTTPClient    *http.Client
@@ -422,7 +432,7 @@ CREATE TABLE IF NOT EXISTS shouts(
 	if err := s.migrateGrowth(); err != nil {
 		return err
 	}
-	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage, s.migrateProfile, s.migrateStories, s.migrateVideo} {
+	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage, s.migrateProfile, s.migrateStories, s.migrateVideo, s.migratePerf, s.migrateAbuse} {
 		if err := m(); err != nil {
 			return err
 		}
@@ -547,6 +557,8 @@ func (s *Server) Handler() http.Handler {
 	s.registerProfileRoutes(mux)
 	s.registerStoryRoutes(mux)
 	s.registerVideoRoutes(mux)
+	s.registerAbuseRoutes(mux) // admin abuse signals/blocklists (abuse.go)
+	s.registerAuditLogRoutes(mux) // admin audit log + session devices (auditlog.go)
 	mux.HandleFunc("GET /uploads/", s.serveUpload)
 	mux.Handle("/", s.static())
 	return s.securityHeaders(s.apiGuard(mux))
@@ -720,6 +732,12 @@ func (s *Server) saveUpload(w http.ResponseWriter, r *http.Request, user *User, 
 		fail(w, 400, problem)
 		return "", false
 	}
+	if s.imageBlocked(data, img.data) {
+		s.releaseUploadQuota(quotaID)
+		s.recordAbuseEvent(r, user.ID, "image_blocklisted", "upload matched the image hash blocklist")
+		fail(w, 400, "that image can't be uploaded")
+		return "", false
+	}
 	raw := make([]byte, 16)
 	if _, err := rand.Read(raw); err != nil {
 		s.releaseUploadQuota(quotaID)
@@ -785,6 +803,17 @@ func scanPost(rows interface{ Scan(...any) error }) (Post, error) {
 }
 
 func (s *Server) fetchPosts(user *User, where string, args ...any) ([]Post, error) {
+	posts, err := s.fetchPostsRaw(user, where, args...)
+	if err != nil {
+		return nil, err
+	}
+	s.enrichPosts(posts, user)
+	return posts, nil
+}
+
+// fetchPostsRaw is fetchPosts without enrichment (perf.go's batched
+// enrichment uses it for shared originals to avoid recursion).
+func (s *Server) fetchPostsRaw(user *User, where string, args ...any) ([]Post, error) {
 	full := append([]any{user.ID, user.ID}, args...)
 	// Moderation-hidden posts never leave through a post read, whatever
 	// WHERE fragment the caller built (feed, profile, group, search,
@@ -800,7 +829,6 @@ func (s *Server) fetchPosts(user *User, where string, args ...any) ([]Post, erro
 			posts = append(posts, p)
 		}
 	}
-	s.enrichPosts(posts, user)
 	return posts, nil
 }
 
@@ -815,12 +843,9 @@ func (s *Server) queryPosts(w http.ResponseWriter, user *User, where string, arg
 
 func (s *Server) listPosts(w http.ResponseWriter, r *http.Request, user *User) {
 	since, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
-	args := append(visibleArgs(user.ID), user.ID, since)
-	// Muted authors are filtered out of the feed (their posts remain
-	// reachable from their profile; mute is a feed preference).
-	s.queryPosts(w, user, `WHERE p.group_id=0 AND `+visibleClause+`
-		AND NOT EXISTS(SELECT 1 FROM user_mutes m WHERE m.muter_id=? AND m.muted_id=p.author_id)
-		AND p.id>?`, args...)
+	// Per-user 5s server-side cache; muted authors are filtered out of
+	// the feed inside serveFeed (perf.go).
+	s.serveFeed(w, r, user, since)
 }
 
 func (s *Server) userPosts(w http.ResponseWriter, r *http.Request, user *User) {
@@ -905,6 +930,9 @@ func (s *Server) createPost(w http.ResponseWriter, r *http.Request, user *User) 
 			fail(w, 403, "join the group before posting")
 			return
 		}
+	}
+	if !s.checkContentGuards(w, r, user, "post", in.Title+" "+in.Body) {
+		return
 	}
 	res, err := s.db.Exec(`INSERT INTO posts(author_id,body,title,type,image_url,video_url,video_poster_url,group_id,audience) VALUES(?,?,?,?,?,?,?,?,?)`,
 		user.ID, in.Body, in.Title, in.Type, in.ImageURL, in.VideoURL, in.VideoPosterURL, in.GroupID, in.Audience)
@@ -1041,6 +1069,9 @@ func (s *Server) createComment(w http.ResponseWriter, r *http.Request, user *Use
 			parentID = grandparent // one nesting level: replies attach to the root
 		}
 	}
+	if !s.checkContentGuards(w, r, user, "comment", in.Body) {
+		return
+	}
 	res, err := s.db.Exec(`INSERT INTO comments(post_id,author_id,body,parent_id) VALUES(?,?,?,?)`, id, user.ID, strings.TrimSpace(in.Body), parentID)
 	if err != nil {
 		fail(w, 404, "post not found")
@@ -1109,6 +1140,7 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request, user *User) {
 	}
 	defer rows.Close()
 	users := []peopleListUser{}
+	privacyByID := map[int64]string{}
 	for rows.Next() {
 		var entry peopleListUser
 		var admin, banned, online, verified, isDemo int
@@ -1122,14 +1154,19 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request, user *User) {
 		u.Email = "" // never leak another user's email (isDemo carries the demo signal)
 		u.IsAdmin, u.IsBanned, u.Online, u.EmailVerified = admin == 1, banned == 1, online == 1, verified == 1
 		entry.IsDemo = isDemo == 1
-		u.Friend = s.friendStatus(user.ID, u.ID)
-		s.enrichFollow(u, user)
+		privacyByID[u.ID] = privacyJSON
+		users = append(users, entry)
+	}
+	rows.Close()
+	// Friend status + follow counts for the whole page in 4 queries
+	// (was 4 per row); see perf.go.
+	s.batchFriendAndFollow(users, user)
+	for i := range users {
 		// Respect per-section profile privacy for the about fields on
 		// the card, same as the rich profile endpoint.
-		if !canSeeProfileSection(false, u.Friend, parseProfilePrivacy(privacyJSON)["about"]) {
-			u.Bio, u.Location, u.Status, entry.Headline = "", "", "", ""
+		if !canSeeProfileSection(false, users[i].Friend, parseProfilePrivacy(privacyByID[users[i].ID])["about"]) {
+			users[i].Bio, users[i].Location, users[i].Status, users[i].Headline = "", "", "", ""
 		}
-		users = append(users, entry)
 	}
 	writeJSON(w, 200, users)
 }
@@ -1199,6 +1236,9 @@ func (s *Server) createWall(w http.ResponseWriter, r *http.Request, user *User) 
 	var in struct{ Body string }
 	if err := readJSON(r, &in); err != nil || strings.TrimSpace(in.Body) == "" || len(in.Body) > 1000 {
 		fail(w, 400, "wall comment must be 1-1000 characters")
+		return
+	}
+	if !s.checkContentGuards(w, r, user, "wall", in.Body) {
 		return
 	}
 	if _, err := s.db.Exec(`INSERT INTO wall_comments(profile_id,author_id,body) VALUES(?,?,?)`, id, user.ID, strings.TrimSpace(in.Body)); err != nil {
@@ -1277,6 +1317,9 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request, user *User)
 	}
 	if s.eitherBlocked(user.ID, other) {
 		fail(w, 403, "you cannot message this user")
+		return
+	}
+	if !s.checkContentGuards(w, r, user, "message", in.Body) {
 		return
 	}
 	if _, err := s.db.Exec(`INSERT INTO messages(from_id,to_id,body) VALUES(?,?,?)`, user.ID, other, strings.TrimSpace(in.Body)); err != nil {
@@ -1449,6 +1492,9 @@ func (s *Server) createShout(w http.ResponseWriter, r *http.Request, user *User)
 	var in struct{ Body string }
 	if err := readJSON(r, &in); err != nil || strings.TrimSpace(in.Body) == "" || len(in.Body) > 300 {
 		fail(w, 400, "shout must be 1-300 characters")
+		return
+	}
+	if !s.checkContentGuards(w, r, user, "shout", in.Body) {
 		return
 	}
 	if _, err := s.db.Exec(`INSERT INTO shouts(author_id,body) VALUES(?,?)`, user.ID, strings.TrimSpace(in.Body)); err != nil {

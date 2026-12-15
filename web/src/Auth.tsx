@@ -327,7 +327,7 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
                 <span className="text-xs font-semibold text-slate-500">{password ? strength.text : ''}</span>
               </div>
               <PasswordField id="confirm" labelText={t('auth.confirmPassword')} value={confirm} onChange={setConfirm} autoComplete="new-password" />
-              {confirm && confirm !== password && <p className="text-left text-xs font-semibold text-red-500">Passwords do not match</p>}
+              {confirm && confirm !== password && <p className="text-left text-xs font-semibold text-red-600">Passwords do not match</p>}
             </>
           )}
           {showCaptcha && <Captcha value={captcha} onChange={setCaptcha} onToken={setCaptchaToken} reloadKey={captchaReload} />}
@@ -346,7 +346,7 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
             </label>
           )}
           <button type="submit" disabled={busy}
-            className="w-full touch-manipulation rounded-full bg-amber-500 py-3.5 font-bold text-white transition [-webkit-tap-highlight-color:transparent] [touch-action:manipulation] enabled:hover:bg-amber-600 active:scale-[0.98] active:bg-amber-700 disabled:opacity-50">
+            className="w-full touch-manipulation rounded-full bg-amber-700 py-3.5 font-bold text-white transition [-webkit-tap-highlight-color:transparent] [touch-action:manipulation] enabled:hover:bg-amber-600 active:scale-[0.98] active:bg-amber-700 disabled:opacity-50">
             {busy ? t('auth.pleaseWait') : mode === 'signup' ? t('auth.createAccount') : mode === 'login' ? t('auth.signIn') : mode === 'forgot' ? t('auth.createResetLink') : t('auth.setNewPassword')}
           </button>
         </form>
@@ -381,7 +381,7 @@ export function SessionsCard() {
   return (
     <div className="mt-6 border-t border-slate-200 pt-4 dark:border-slate-800">
       <h2 className="font-extrabold text-slate-900 dark:text-white">Signed-in devices</h2>
-      {message && <p className="mt-2 text-sm font-semibold text-green-600">{message}</p>}
+      {message && <p className="mt-2 text-sm font-semibold text-green-700">{message}</p>}
       <ul className="mt-3 space-y-2 text-sm">
         {sessions.map((s) => (
           <li key={s.id} className="flex flex-wrap items-center gap-2 rounded-2xl bg-slate-50 px-4 py-3 dark:bg-slate-800/60">

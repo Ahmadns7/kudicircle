@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useState, useSyncExternalStore } from 'react'
 import { clearInstallPrompt, getInstallPrompt, subscribeInstallPrompt } from './install'
-import { btnBase, card } from './ui'
+import { btnBase, card, responsiveImg } from './ui'
 import { VerifiedBadgePage } from './Trust'
 
 const FeesPage = lazy(() => import('./AdminOps').then((m) => ({ default: m.FeesPage })))
@@ -82,7 +82,7 @@ const PREVIEW_SERVICES: LandingService[] = [
 const naira = (kobo: number) =>
   '₦' + (kobo / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-const btnPrimary = `${btnBase} bg-amber-500 px-6 py-2.5 font-bold text-white hover:bg-amber-600 active:bg-amber-700`
+const btnPrimary = `${btnBase} bg-amber-700 px-6 py-2.5 font-bold text-white hover:bg-amber-600 active:bg-amber-700`
 const btnGhost = `${btnBase} border border-slate-300 px-6 py-2.5 font-bold text-slate-800 hover:bg-slate-100 active:bg-slate-200 dark:border-slate-700 dark:text-white dark:hover:bg-slate-800 dark:active:bg-slate-700`
 
 function Logo({ size = 'h-9 w-9' }: { size?: string }) {
@@ -191,7 +191,7 @@ function FreelancerCard({ f, preview, onSignup }: { f: LandingFreelancer; previe
       <div className="flex items-start gap-3">
         <span className="relative shrink-0">
           {avatar
-            ? <img src={avatar} alt="" width={48} height={48} loading="lazy" decoding="async" className="h-12 w-12 rounded-full object-cover" />
+            ? <img src={avatar} {...responsiveImg(avatar, '48px', [96, 192])} alt="" width={48} height={48} loading="lazy" decoding="async" className="h-12 w-12 rounded-full object-cover" />
             : <span aria-hidden="true" className="grid h-12 w-12 place-items-center rounded-full bg-amber-100 text-lg font-extrabold text-amber-700 dark:bg-amber-950 dark:text-amber-300">{(f.name.charAt(0) || 'K').toUpperCase()}</span>}
           {f.online && <span aria-hidden="true" className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white bg-green-500 dark:border-slate-900" />}
         </span>
@@ -199,7 +199,7 @@ function FreelancerCard({ f, preview, onSignup }: { f: LandingFreelancer; previe
           <h3 className="truncate font-extrabold text-slate-900 dark:text-white">{f.name}</h3>
           <p className="truncate text-xs text-slate-500 dark:text-slate-400">@{f.username}{f.online ? ' · online now' : ''}</p>
         </div>
-        {f.featured && <span className="shrink-0 rounded-full bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-white">Featured</span>}
+        {f.featured && <span className="shrink-0 rounded-full bg-amber-700 px-2.5 py-1 text-[11px] font-bold text-white">Featured</span>}
         {preview && <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-500 dark:bg-slate-800">Sample</span>}
       </div>
       {f.headline && <p className="mt-3 text-sm leading-relaxed">{f.headline}</p>}
@@ -222,7 +222,7 @@ function ServiceCard({ s, preview, onSignup }: { s: LandingService; preview: boo
     <li className={`${card} flex flex-col`}>
       <div className="flex items-start justify-between gap-2">
         <h3 className="font-extrabold leading-snug text-slate-900 dark:text-white">{s.title}</h3>
-        {s.featured && <span className="shrink-0 rounded-full bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-white">Featured</span>}
+        {s.featured && <span className="shrink-0 rounded-full bg-amber-700 px-2.5 py-1 text-[11px] font-bold text-white">Featured</span>}
         {preview && <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-500 dark:bg-slate-800">Sample</span>}
       </div>
       <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">by {s.freelancer} · @{s.username}</p>
@@ -577,7 +577,7 @@ export default function Landing({ onSignup, onLogin }: { onSignup: () => void; o
         </section>
         {showFees && (
           <section id="fees" className="mx-auto max-w-6xl px-5 pb-16" aria-label="Fees and limits">
-            <Suspense fallback={<p className={card}>Loading fees…</p>}><FeesPage /></Suspense>
+            <Suspense fallback={<div role="status" aria-label="Loading fees" className={card}><span className="skeleton block h-24 rounded-2xl" /></div>}><FeesPage /></Suspense>
           </section>
         )}
         {showVerified && (
@@ -602,38 +602,38 @@ export default function Landing({ onSignup, onLogin }: { onSignup: () => void; o
             <h2 className="text-sm font-extrabold uppercase tracking-wide text-slate-900 dark:text-white">Explore</h2>
             <ul className="mt-3 space-y-1 text-sm font-semibold">
               {[['Features', '#features'], ['How escrow works', '#escrow'], ['Freelancers', '#freelancers'], ['Services', '#services']].map(([label, href]) => (
-                <li key={href}><a href={href} className="inline-flex min-h-11 items-center hover:text-amber-600 dark:hover:text-amber-400">{label}</a></li>
+                <li key={href}><a href={href} className="inline-flex min-h-11 items-center hover:text-amber-700 dark:hover:text-amber-400">{label}</a></li>
               ))}
-              <li><a href="#fees" onClick={() => setShowFees(true)} className="inline-flex min-h-11 items-center hover:text-amber-600 dark:hover:text-amber-400">Fees &amp; limits</a></li>
-              <li><a href="#verified" onClick={() => setShowVerified(true)} className="inline-flex min-h-11 items-center hover:text-amber-600 dark:hover:text-amber-400">Verified badge criteria</a></li>
+              <li><a href="#fees" onClick={() => setShowFees(true)} className="inline-flex min-h-11 items-center hover:text-amber-700 dark:hover:text-amber-400">Fees &amp; limits</a></li>
+              <li><a href="#verified" onClick={() => setShowVerified(true)} className="inline-flex min-h-11 items-center hover:text-amber-700 dark:hover:text-amber-400">Verified badge criteria</a></li>
             </ul>
           </nav>
           <div>
             <h2 className="text-sm font-extrabold uppercase tracking-wide text-slate-900 dark:text-white">Get started</h2>
             <ul className="mt-3 space-y-1 text-sm font-semibold">
-              <li><button type="button" onClick={onSignup} className="inline-flex min-h-11 items-center hover:text-amber-600 dark:hover:text-amber-400">Create free account</button></li>
-              <li><button type="button" onClick={onLogin} className="inline-flex min-h-11 items-center hover:text-amber-600 dark:hover:text-amber-400">Log in</button></li>
+              <li><button type="button" onClick={onSignup} className="inline-flex min-h-11 items-center hover:text-amber-700 dark:hover:text-amber-400">Create free account</button></li>
+              <li><button type="button" onClick={onLogin} className="inline-flex min-h-11 items-center hover:text-amber-700 dark:hover:text-amber-400">Log in</button></li>
             </ul>
           </div>
           <div>
             <h2 className="text-sm font-extrabold uppercase tracking-wide text-slate-900 dark:text-white">Contact MercuReal</h2>
             <ul className="mt-3 space-y-1 text-sm font-semibold">
               <li>
-                <a href="mailto:sadiqahmadnasir7@gmail.com" className="inline-flex min-h-11 items-center break-all hover:text-amber-600 dark:hover:text-amber-400">
+                <a href="mailto:sadiqahmadnasir7@gmail.com" className="inline-flex min-h-11 items-center break-all hover:text-amber-700 dark:hover:text-amber-400">
                   sadiqahmadnasir7@gmail.com
                 </a>
               </li>
               <li>
                 <a href="https://wa.me/2347083947529" target="_blank" rel="noreferrer"
                   aria-label="Chat with MercuReal Tech Solutions on WhatsApp (opens in a new tab)"
-                  className="inline-flex min-h-11 items-center hover:text-amber-600 dark:hover:text-amber-400">
+                  className="inline-flex min-h-11 items-center hover:text-amber-700 dark:hover:text-amber-400">
                   WhatsApp: +234 708 394 7529
                 </a>
               </li>
               <li>
                 <a href="https://mercurealtechsolutions.gt.tc" target="_blank" rel="noreferrer"
                   aria-label="MercuReal Tech Solutions website (opens in a new tab)"
-                  className="inline-flex min-h-11 items-center break-all hover:text-amber-600 dark:hover:text-amber-400">
+                  className="inline-flex min-h-11 items-center break-all hover:text-amber-700 dark:hover:text-amber-400">
                   mercurealtechsolutions.gt.tc
                 </a>
               </li>

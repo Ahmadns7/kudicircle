@@ -36,9 +36,23 @@
 #   SKIP_SERVICE_CHECK=1 Skip the process/unit running checks (only when
 #                        you are certain the server is stopped some
 #                        other way, e.g. restoring on a fresh machine)
+#   AGE_IDENTITY_FILE    age identity (private key) file, required to
+#                        restore a *.age backup. Keep it OFF the VM
+#                        day-to-day; bring it only for a restore/drill.
+#   BACKUP_PASSPHRASE_FILE / BACKUP_PASSPHRASE
+#                        Passphrase for a *.enc (openssl) backup.
 #
-# This script restores the database only. To also restore uploads, stop
-# the server and extract the matching archives, e.g.:
+# Encrypted backups (circle-<timestamp>.db.gz.age / .db.gz.enc, made
+# by deploy/backup.sh with BACKUP_ENCRYPTION set) are decrypted to a
+# temp file first; checksum, integrity and confirmation checks then
+# run exactly as for plaintext backups.
+#
+# This script restores the database only. Encrypted uploads archives
+# decrypt the same way first, e.g.:
+#   age -d -i "$AGE_IDENTITY_FILE" -o uploads-<timestamp>.tar.gz \
+#       uploads-<timestamp>.tar.gz.age
+# To also restore uploads, stop the server and extract the matching
+# archives, e.g.:
 #   tar -xzf ~/mercureal-chat/backups/uploads-<timestamp>.tar.gz \
 #       -C ~/mercureal-chat/data
 #   tar -xzf ~/mercureal-chat/backups/private_uploads-<timestamp>.tar.gz \
@@ -51,7 +65,8 @@ SERVICE_NAME="${SERVICE_NAME:-mercureal-chat}"
 TARGET_DB="$DATA_DIR/circle.db"
 TMP_DB=""
 DECOMPRESSED=""
-cleanup_tmps() { rm -f "$TMP_DB" "$DECOMPRESSED"; }
+DECRYPTED=""
+cleanup_tmps() { rm -f "$TMP_DB" "$DECOMPRESSED" "$DECRYPTED"; }
 trap cleanup_tmps EXIT
 
 log() { printf '[%s] restore: %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$*"; }
@@ -63,6 +78,7 @@ if [ "$#" -ne 1 ]; then
   exit 2
 fi
 BACKUP_FILE="$1"
+ORIG_BACKUP_FILE="$1"
 
 if [ ! -f "$BACKUP_FILE" ]; then
   err "backup file not found: $BACKUP_FILE"
@@ -90,6 +106,57 @@ if [ -f "$BACKUP_FILE.sha256" ]; then
     log "WARNING: $BACKUP_FILE.sha256 exists but sha256sum is not installed; skipping checksum verification"
   fi
 fi
+
+# --- decryption (encrypted off-VM copies) -----------------------------------
+case "$BACKUP_FILE" in
+  *.age|*.enc)
+    mkdir -p "$DATA_DIR"
+    case "$BACKUP_FILE" in
+      *.gz.age|*.gz.enc) DECRYPTED="$DATA_DIR/.circle.db.restore-dec.$$.gz" ;;
+      *) DECRYPTED="$DATA_DIR/.circle.db.restore-dec.$$" ;;
+    esac
+    case "$BACKUP_FILE" in
+      *.age)
+        if ! command -v age >/dev/null 2>&1; then
+          err "'age' is not installed; cannot decrypt $BACKUP_FILE"
+          exit 1
+        fi
+        if [ -z "${AGE_IDENTITY_FILE:-}" ] || [ ! -f "$AGE_IDENTITY_FILE" ]; then
+          err "set AGE_IDENTITY_FILE to the age identity (private key) file"
+          err "that matches the recipient used at backup time."
+          exit 1
+        fi
+        if ! age -d -i "$AGE_IDENTITY_FILE" -o "$DECRYPTED" "$BACKUP_FILE"; then
+          err "age decryption FAILED for $BACKUP_FILE (wrong identity file?)"
+          exit 1
+        fi
+        ;;
+      *.enc)
+        if ! command -v openssl >/dev/null 2>&1; then
+          err "'openssl' is not installed; cannot decrypt $BACKUP_FILE"
+          exit 1
+        fi
+        if [ -n "${BACKUP_PASSPHRASE_FILE:-}" ]; then
+          PASS_ARG="file:$BACKUP_PASSPHRASE_FILE"
+        elif [ -n "${BACKUP_PASSPHRASE:-}" ]; then
+          PASS_ARG="env:BACKUP_PASSPHRASE"
+        else
+          err "set BACKUP_PASSPHRASE_FILE (preferred) or BACKUP_PASSPHRASE"
+          err "to the passphrase used at backup time."
+          exit 1
+        fi
+        if ! openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 \
+             -in "$BACKUP_FILE" -out "$DECRYPTED" -pass "$PASS_ARG"; then
+          err "openssl decryption FAILED for $BACKUP_FILE (wrong passphrase?)"
+          exit 1
+        fi
+        ;;
+    esac
+    chmod 600 "$DECRYPTED"
+    log "decrypted $ORIG_BACKUP_FILE -> temp file for integrity check"
+    BACKUP_FILE="$DECRYPTED"
+    ;;
+esac
 
 case "$BACKUP_FILE" in
   *.gz)
@@ -193,7 +260,7 @@ fi
 
 # --- confirmation ------------------------------------------------------------
 log "about to replace $TARGET_DB"
-log "         with backup $BACKUP_FILE"
+log "         with backup $ORIG_BACKUP_FILE"
 if [ "${FORCE:-}" != "1" ]; then
   if [ -t 0 ]; then
     printf 'restore: type RESTORE to continue: '

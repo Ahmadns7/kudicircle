@@ -82,7 +82,7 @@ export function OnboardingChecklist({ onNavigate }: {
           type="button"
           aria-label="Refresh checklist progress"
           onClick={load}
-          className="touch-target rounded-full px-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+          className="touch-target rounded-full px-2 text-slate-500 hover:text-slate-600 dark:hover:text-slate-200"
         >
           ↻
         </button>
@@ -91,7 +91,7 @@ export function OnboardingChecklist({ onNavigate }: {
           aria-label="Dismiss getting started checklist"
           disabled={busy === 'dismiss'}
           onClick={dismiss}
-          className="touch-target rounded-full px-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+          className="touch-target rounded-full px-2 text-slate-500 hover:text-slate-600 dark:hover:text-slate-200"
         >
           ✕
         </button>
@@ -110,7 +110,7 @@ export function OnboardingChecklist({ onNavigate }: {
           style={{ width: `${state.percent}%` }}
         />
       </div>
-      <p className="mt-1 text-right text-xs font-bold text-amber-600 dark:text-amber-400">{state.percent}%</p>
+      <p className="mt-1 text-right text-xs font-bold text-amber-700 dark:text-amber-400">{state.percent}%</p>
 
       <ol className="mt-2 space-y-2">
         {state.steps.map((step) => (

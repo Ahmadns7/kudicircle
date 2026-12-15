@@ -322,7 +322,7 @@ export function MaintenanceCard() {
       <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Mode">
         {(['maintenance', 'test'] as const).map((m) => (
           <button key={m} type="button" aria-pressed={form.mode === m} onClick={() => setForm({ ...form, mode: m })}
-            className={`min-h-11 rounded-full px-4 py-2 text-sm font-bold ${form.mode === m ? 'bg-amber-500 text-white' : 'bg-slate-100 dark:bg-slate-800'}`}>
+            className={`min-h-11 rounded-full px-4 py-2 text-sm font-bold ${form.mode === m ? 'bg-amber-700 text-white' : 'bg-slate-100 dark:bg-slate-800'}`}>
             {m === 'maintenance' ? '🛠️ Maintenance' : '🧪 Test'}
           </button>
         ))}
@@ -358,6 +358,11 @@ export function MaintenanceCard() {
 // --- 98: keyboard shortcuts help ("?" key) ---
 
 const SHORTCUTS: [string, string][] = [
+  ['g then f', 'Go to Feed'],
+  ['g then c', 'Go to Messages (chats)'],
+  ['g then j', 'Go to Freelance (jobs)'],
+  ['g then w', 'Go to Wallet'],
+  ['/', 'Focus search'],
   ['?', 'Open this keyboard shortcuts help'],
   ['Esc', 'Close dialogs and menus'],
   ['Tab / Shift+Tab', 'Move between controls'],
@@ -654,7 +659,7 @@ function DisplaySection() {
   }
 
   const seg = (active: boolean) =>
-    `min-h-11 flex-1 rounded-full px-4 py-1.5 text-sm font-semibold ${active ? 'bg-amber-500 text-white' : 'bg-slate-100 dark:bg-slate-800'}`
+    `min-h-11 flex-1 rounded-full px-4 py-1.5 text-sm font-semibold ${active ? 'bg-amber-700 text-white' : 'bg-slate-100 dark:bg-slate-800'}`
 
   return (
     <div className="space-y-6">
@@ -959,8 +964,8 @@ function AdminSection() {
                       {u.name} <span className="font-normal text-slate-500">@{u.username}</span>
                       {u.isAdmin && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-200">admin</span>}
                       {u.isBanned && <span className="ml-2 rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold text-red-700 dark:bg-red-950 dark:text-red-200">banned</span>}
-                      {u.identityVerified && <span className="ml-2 text-xs font-bold text-green-600">✓ identity</span>}
-                      {u.emailVerified && <span className="ml-2 text-xs font-bold text-green-600">✓ email</span>}
+                      {u.identityVerified && <span className="ml-2 text-xs font-bold text-green-700">✓ identity</span>}
+                      {u.emailVerified && <span className="ml-2 text-xs font-bold text-green-700">✓ email</span>}
                     </p>
                     <p className="break-all text-xs text-slate-500">{u.email} · joined {u.createdAt}{u.location ? ` · ${u.location}` : ''}</p>
                   </div>
@@ -1115,7 +1120,7 @@ export default function PlatformHub({ user }: { user: any }) {
             role="tab"
             aria-selected={tab === key}
             onClick={() => setTab(key)}
-            className={`min-h-11 rounded-full px-4 py-1.5 text-sm font-semibold ${tab === key ? 'bg-amber-500 text-white' : 'bg-slate-100 dark:bg-slate-800'}`}
+            className={`min-h-11 rounded-full px-4 py-1.5 text-sm font-semibold ${tab === key ? 'bg-amber-700 text-white' : 'bg-slate-100 dark:bg-slate-800'}`}
           >
             {label}
           </button>

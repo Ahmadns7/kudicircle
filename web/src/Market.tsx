@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Me } from './Freelance'
-import { api, btn, card, chip, input, toast } from './ui'
+import { Skeleton, api, btn, card, chip, input, responsiveImg, toast } from './ui'
 
 // Marketplace upgrades UI: milestones, packages, hourly diary, contests,
 // invites/shortlists, saved-search alerts, skill tests/badges/levels,
@@ -38,7 +38,7 @@ export function ServiceExtrasView({ serviceId, isOwner, canHire, basePrice }: {
   }, [serviceId])
   useEffect(() => { if (open) load().catch(() => {}) }, [open, load])
   if (!open) return <button className={`${chip} mt-3`} onClick={() => setOpen(true)}>📦 Packages, add-ons & FAQ</button>
-  if (!extras) return <p className="mt-3 text-sm text-slate-500">Loading packages…</p>
+  if (!extras) return <div role="status" aria-label="Loading packages" className="mt-3"><Skeleton className="h-24 rounded-2xl" /></div>
   const pkg = extras.packages.find((p) => p.id === pkgId)
   const total = (pkg ? pkg.priceKobo : basePrice) +
     extras.addons.filter((a) => addonIds.includes(a.id)).reduce((s, a) => s + a.priceKobo, 0)
@@ -296,8 +296,8 @@ export function ContestsTab({ me }: { me: Me }) {
               <div key={e.id} className="rounded-2xl border border-slate-200 p-4 dark:border-slate-800">
                 <p className="text-sm"><b>{e.freelancer}</b> · <span className="capitalize">{e.status.replaceAll('_', ' ')}</span></p>
                 <p className="mt-1 text-sm">{e.message}</p>
-                {e.imageUrl && <img loading="lazy" decoding="async" src={e.imageUrl} alt={`Contest entry by ${e.freelancer}`} width={640} height={320} className="mt-2 aspect-[2/1] h-40 w-full rounded-2xl object-cover" />}
-                {e.linkUrl && <a href={e.linkUrl} target="_blank" rel="noreferrer" className="text-sm text-amber-600 underline">{e.linkUrl}</a>}
+                {e.imageUrl && <img loading="lazy" decoding="async" src={e.imageUrl} {...responsiveImg(e.imageUrl, '(max-width: 640px) 100vw, 480px')} alt={`Contest entry by ${e.freelancer}`} width={640} height={320} className="mt-2 aspect-[2/1] h-40 w-full rounded-2xl object-cover" />}
+                {e.linkUrl && <a href={e.linkUrl} target="_blank" rel="noreferrer" className="text-sm text-amber-700 underline">{e.linkUrl}</a>}
                 {open.clientId === me.id && open.status === 'open' && (
                   <button className={`${btn} mt-2`} onClick={async () => {
                     if (!confirm(`Award ${nairaFmt(open.prizeKobo)} prize to ${e.freelancer}?`)) return
@@ -579,7 +579,7 @@ export function MarketMoreTab({ me }: { me: Me }) {
           </details>
         ))}
       </section>
-      <p className="text-xs text-slate-400">Signed in as {me.name}. Test mode: no real money.</p>
+      <p className="text-xs text-slate-500">Signed in as {me.name}. Test mode: no real money.</p>
     </div>
   )
 }

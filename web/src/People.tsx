@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ViewSkeleton, act, api, btn, btnGhost, card, chip, input, toast } from './ui'
+import { InfiniteSentinel, ViewSkeleton, act, api, btn, btnGhost, card, chip, input, responsiveImg, toast, useInfiniteList } from './ui'
 import { GuidedEmptyState } from './Onboarding'
 import type { ChatPeer } from './Messages'
 
@@ -75,7 +75,7 @@ function PersonAvatar({ person }: { person: Person }) {
   return (
     <span className="relative inline-block shrink-0">
       {person.avatarUrl
-        ? <img src={person.avatarUrl} alt="" width={112} height={112} loading="lazy" decoding="async" className="h-14 w-14 rounded-full object-cover" />
+        ? <img src={person.avatarUrl} {...responsiveImg(person.avatarUrl, '56px', [112, 224])} alt="" width={112} height={112} loading="lazy" decoding="async" className="h-14 w-14 rounded-full object-cover" />
         : <span aria-hidden="true" className="grid h-14 w-14 place-items-center rounded-full bg-amber-100 text-xl font-extrabold text-amber-700 dark:bg-amber-950 dark:text-amber-300">{person.name.charAt(0).toUpperCase()}</span>}
       {person.online && (
         <span aria-hidden="true" className="absolute bottom-0 right-0 h-3.5 w-3.5 rounded-full border-2 border-white bg-green-500 dark:border-slate-900" />
@@ -132,16 +132,28 @@ export default function PeoplePage({ me, openChat, goProfile, refreshSide }: {
         || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
   }, [people, query, filter])
 
+  const windowed = useInfiniteList(visible, 20, `${filter}:${query}`)
+
   function patchPerson(id: number, patch: Partial<Person>) {
     setPeople((prev) => prev?.map((p) => (p.id === id ? { ...p, ...patch } : p)) ?? prev)
   }
 
-  async function runAction(person: Person, action: BusyAction, fn: () => Promise<void>, fallback: string) {
+  async function runAction(person: Person, action: BusyAction, fn: () => Promise<void>, fallback: string,
+    optimistic?: Partial<Person>) {
     if (busy[person.id]) return
     setBusy((prev) => ({ ...prev, [person.id]: action }))
+    // Optimistic update (item 5); rolled back if the request fails.
+    if (optimistic) patchPerson(person.id, optimistic)
     try {
       const ok = await act(fn, fallback)
       if (ok) void refreshSide()
+      else if (optimistic) {
+        const rollback: Partial<Person> = {}
+        for (const k of Object.keys(optimistic) as (keyof Person)[]) {
+          (rollback as Record<string, unknown>)[k] = person[k]
+        }
+        patchPerson(person.id, rollback)
+      }
     } finally {
       setBusy((prev) => {
         const next = { ...prev }
@@ -170,9 +182,8 @@ export default function PeoplePage({ me, openChat, goProfile, refreshSide }: {
             className={`${btn} ${sizing}`}
             onClick={() => void runAction(person, 'friend', async () => {
               await api(`/api/friends/${person.id}/accept`, { method: 'POST' })
-              patchPerson(person.id, { friendStatus: 'accepted' })
               toast(`You and ${person.name} are now friends`, 'success')
-            }, 'Could not accept friend request')}>
+            }, 'Could not accept friend request', { friendStatus: 'accepted' })}>
             {busyHere ? 'Accepting…' : 'Accept'}
           </button>
         )
@@ -187,9 +198,8 @@ export default function PeoplePage({ me, openChat, goProfile, refreshSide }: {
             className={`${btn} ${sizing}`}
             onClick={() => void runAction(person, 'friend', async () => {
               await api(`/api/friends/${person.id}`, { method: 'POST' })
-              patchPerson(person.id, { friendStatus: 'pending_out' })
               toast(`Friend request sent to ${person.name}`, 'success')
-            }, 'Could not send friend request')}>
+            }, 'Could not send friend request', { friendStatus: 'pending_out' })}>
             {busyHere ? 'Sending…' : 'Add Friend'}
           </button>
         )
@@ -231,7 +241,7 @@ export default function PeoplePage({ me, openChat, goProfile, refreshSide }: {
           <button key={key} type="button" aria-pressed={filter === key}
             onClick={() => setFilter(key)}
             className={`min-h-11 rounded-full px-4 py-2 text-sm font-bold transition active:scale-[0.98] ${filter === key
-              ? 'bg-amber-500 text-white'
+              ? 'bg-amber-700 text-white'
               : 'border border-slate-200/80 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'}`}>
             {key === 'online' && <span aria-hidden="true" className="mr-1.5 inline-block h-2 w-2 rounded-full bg-green-500 align-middle" />}
             {label}
@@ -279,12 +289,12 @@ export default function PeoplePage({ me, openChat, goProfile, refreshSide }: {
 
         {visible.length > 0 && (
           <ul className="list-stagger space-y-3" aria-label="People on KudiCircle">
-            {visible.map((person) => {
+            {windowed.visible.map((person) => {
               const action = busy[person.id]
               const snippet = person.headline || person.status || person.bio
               const demo = isDemoPerson(person)
               return (
-                <li key={person.id} className={`${card} list-in`}>
+                <li key={person.id} className={`${card} list-in kc-cv`}>
                   <div className="flex items-start gap-3">
                     <button type="button" aria-label={`View ${person.name}'s profile`}
                       onClick={() => goProfile(person.id)}
@@ -322,7 +332,7 @@ export default function PeoplePage({ me, openChat, goProfile, refreshSide }: {
                       )}
                       {(person.location || person.online || person.followers > 0) && (
                         <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
-                          {person.online && <span className="font-semibold text-green-600 dark:text-green-400">● Online now</span>}
+                          {person.online && <span className="font-semibold text-green-700 dark:text-green-400">● Online now</span>}
                           {person.location && <span className="min-w-0 break-words">📍 {person.location}</span>}
                           {person.followers > 0 && (
                             <span>{person.followers.toLocaleString()} follower{person.followers === 1 ? '' : 's'}</span>
@@ -340,14 +350,13 @@ export default function PeoplePage({ me, openChat, goProfile, refreshSide }: {
                       className={`${person.isFollowing ? chip : btnGhost} w-full min-w-0 whitespace-nowrap px-2 text-[13px] sm:text-sm`}
                       onClick={() => void runAction(person, 'follow', async () => {
                         await api(`/api/users/${person.id}/follow`, { method: 'POST' })
-                        patchPerson(person.id, {
-                          isFollowing: !person.isFollowing,
-                          followers: Math.max(0, person.followers + (person.isFollowing ? -1 : 1)),
-                        })
                         toast(person.isFollowing
                           ? `Unfollowed ${person.name}`
                           : `Following ${person.name}`, 'success')
-                      }, person.isFollowing ? 'Could not unfollow' : 'Could not follow')}>
+                      }, person.isFollowing ? 'Could not unfollow' : 'Could not follow', {
+                        isFollowing: !person.isFollowing,
+                        followers: Math.max(0, person.followers + (person.isFollowing ? -1 : 1)),
+                      })}>
                       {action === 'follow' ? 'Updating…' : person.isFollowing ? 'Following ✓' : 'Follow'}
                     </button>
                     <button type="button" aria-label={`Message ${person.name}`}
@@ -364,6 +373,8 @@ export default function PeoplePage({ me, openChat, goProfile, refreshSide }: {
             })}
           </ul>
         )}
+        <InfiniteSentinel sentinelRef={windowed.sentinelRef} hasMore={windowed.hasMore}
+          showMore={windowed.showMore} label="Show more people" />
       </div>
     </div>
   )

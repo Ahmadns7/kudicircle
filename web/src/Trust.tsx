@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, btn, btnDanger, btnGhost, card, input, toast } from './ui'
+import { ViewSkeleton, api, btn, btnDanger, btnGhost, card, input, toast } from './ui'
 
 // Items 5, 7, 8 (frontend): shared report/block menu surfaced on posts,
 // comments, profiles, messages, jobs, services and marketplace listings;
@@ -211,7 +211,7 @@ export function VerifiedBadgePage() {
       .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Could not load'))
   }, [])
   if (error) return <p role="alert" className={card}>Could not load the verified badge criteria — {error}</p>
-  if (!data) return <p className={card} role="status">Loading verified badge criteria…</p>
+  if (!data) return <ViewSkeleton label="Loading verified badge criteria…" />
   const p = data.progress
   return (
     <div className="space-y-4">
@@ -237,7 +237,7 @@ export function VerifiedBadgePage() {
         <ul className="mt-3 space-y-3">
           {data.criteria.map((c) => (
             <li key={c.key} className="flex items-start gap-2.5 text-sm">
-              <span aria-hidden="true" className={c.done ? 'text-green-600' : 'text-slate-400'}>
+              <span aria-hidden="true" className={c.done ? 'text-green-700' : 'text-slate-500'}>
                 {c.done === undefined ? '•' : c.done ? '✓' : '○'}
               </span>
               <span>

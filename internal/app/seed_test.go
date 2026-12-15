@@ -250,8 +250,8 @@ func TestPublicLanding(t *testing.T) {
 	if status != 200 {
 		t.Fatalf("landing on empty DB: %d %s", status, body)
 	}
-	if cc := header.Get("Cache-Control"); cc != "public, max-age=60" {
-		t.Fatalf("Cache-Control = %q, want public, max-age=60", cc)
+	if cc := header.Get("Cache-Control"); cc != "public, max-age=60, stale-while-revalidate=300" {
+		t.Fatalf("Cache-Control = %q, want public, max-age=60, stale-while-revalidate=300", cc)
 	}
 	if !strings.Contains(body, `"freelancers":[]`) || !strings.Contains(body, `"services":[]`) {
 		t.Fatalf("empty landing should use [] not null: %s", body)

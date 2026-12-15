@@ -5,7 +5,7 @@ import {
 import { createPortal } from 'react-dom'
 import {
   EmptyState, UNAUTHORIZED_EVENT, ViewSkeleton,
-  act, api, btn, btnGhost, card, chip, input, toast,
+  act, api, btn, btnGhost, card, chip, input, responsiveImg, toast,
 } from './ui'
 import { ShareButtons } from './Share'
 import { ReportBlockMenu } from './Trust'
@@ -308,7 +308,7 @@ function ProfileAvatar({ profile, size = 'h-24 w-24 sm:h-28 sm:w-28' }: {
   return (
     <span className="relative inline-block shrink-0">
       {profile.avatarUrl
-        ? <img src={profile.avatarUrl} alt="" width={112} height={112} decoding="async"
+        ? <img src={profile.avatarUrl} {...responsiveImg(profile.avatarUrl, '112px', [112, 224])} alt="" width={112} height={112} decoding="async" fetchPriority="high"
             className={`${size} rounded-full object-cover ring-4 ring-white dark:ring-slate-900`} />
         : <span aria-hidden="true"
             className={`grid ${size} place-items-center rounded-full bg-amber-100 text-4xl font-extrabold text-amber-700 ring-4 ring-white dark:bg-amber-950 dark:ring-slate-900`}>
@@ -368,7 +368,7 @@ function CompletionMeter({ profile, onEdit }: { profile: ProfileData; onEdit?: (
 function SimplePostCard({ post, goProfile }: { post: SimplePost; goProfile: (id: number) => void }) {
   const author = post.author || 'KudiCircle member'
   return (
-    <article className={`${card} list-in`}>
+    <article className={`${card} list-in kc-cv`}>
       <div className="flex items-center gap-3">
         {post.authorAvatar
           ? <img src={post.authorAvatar} alt="" width={40} height={40} loading="lazy" decoding="async" className="h-10 w-10 shrink-0 rounded-full object-cover" />
@@ -386,7 +386,7 @@ function SimplePostCard({ post, goProfile }: { post: SimplePost; goProfile: (id:
       {post.title && <h3 className="mt-3 font-extrabold text-slate-900 dark:text-white">{post.title}</h3>}
       {post.body && <p className="mt-1.5 whitespace-pre-wrap break-words text-sm leading-relaxed">{post.body}</p>}
       {post.imageUrl && (
-        <img src={post.imageUrl} alt={`Photo shared by ${author}`} loading="lazy" decoding="async"
+        <img src={post.imageUrl} {...responsiveImg(post.imageUrl)} alt={`Photo shared by ${author}`} loading="lazy" decoding="async"
           className="mt-3 aspect-[16/10] max-h-80 w-full rounded-2xl object-cover" />
       )}
       {post.videoUrl && <VideoPlayer src={post.videoUrl} poster={post.videoPosterUrl} label={`Video shared by ${author}`} className="mt-3" />}
@@ -577,7 +577,7 @@ function EditProfileSheet({ profile, imageBusy, focusField, onClose, onSaved, on
           <section aria-label="Profile photos">
             <div className="relative h-28 overflow-hidden rounded-2xl">
               {profile.coverUrl
-                ? <img src={profile.coverUrl} alt="Your cover photo" className="h-full w-full object-cover" />
+                ? <img src={profile.coverUrl} {...responsiveImg(profile.coverUrl, '(max-width: 640px) 100vw, 720px')} alt="Your cover photo" loading="lazy" decoding="async" className="h-full w-full object-cover" />
                 : <div aria-hidden="true" className="h-full w-full bg-gradient-to-br from-amber-400 via-orange-500 to-amber-600" />}
               <div className="absolute bottom-2 right-2 flex gap-2">
                 <button type="button" className={chip} disabled={!!imageBusy} data-profile-field="cover"
@@ -1019,7 +1019,7 @@ export function ProfilePage({ me, userId, username, postsContent, manageContent,
         aria-label={`${profile.name}'s profile`}>
         <div className="relative h-32 sm:h-44">
           {profile.coverUrl
-            ? <img src={profile.coverUrl} alt="" decoding="async" className="h-full w-full object-cover" />
+            ? <img src={profile.coverUrl} {...responsiveImg(profile.coverUrl, '(max-width: 640px) 100vw, 720px', [320, 640, 1024])} alt="" decoding="async" fetchPriority="high" className="h-full w-full object-cover" />
             : <div aria-hidden="true" className="h-full w-full bg-gradient-to-br from-amber-400 via-orange-500 to-amber-600">
                 <span className="absolute -right-8 -top-10 h-36 w-36 rounded-full bg-white/15" />
                 <span className="absolute right-24 top-10 h-16 w-16 rounded-full bg-white/10" />
@@ -1051,7 +1051,7 @@ export function ProfilePage({ me, userId, username, postsContent, manageContent,
                 <>
                   <button type="button" aria-label="Change profile photo" disabled={!!imageBusy}
                     onClick={() => avatarRef.current?.click()}
-                    className="absolute bottom-0 right-0 grid h-9 w-9 place-items-center rounded-full border-2 border-white bg-amber-500 text-sm text-white shadow disabled:opacity-40 dark:border-slate-900">
+                    className="absolute bottom-0 right-0 grid h-9 w-9 place-items-center rounded-full border-2 border-white bg-amber-700 text-sm text-white shadow disabled:opacity-40 dark:border-slate-900">
                     📷
                   </button>
                   <input ref={avatarRef} type="file" accept="image/jpeg,image/png,image/gif,image/webp"
@@ -1085,7 +1085,7 @@ export function ProfilePage({ me, userId, username, postsContent, manageContent,
           {profile.headline && (
             <p className="mt-3 break-words font-semibold text-slate-800 dark:text-slate-100">{profile.headline}</p>
           )}
-          {profile.status && <p className="mt-1 break-words text-sm font-semibold text-amber-600 dark:text-amber-400">{profile.status}</p>}
+          {profile.status && <p className="mt-1 break-words text-sm font-semibold text-amber-700 dark:text-amber-400">{profile.status}</p>}
           {profile.bio && (
             <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed">{profile.bio}</p>
           )}
@@ -1219,7 +1219,7 @@ export function ProfilePage({ me, userId, username, postsContent, manageContent,
                   onClick={() => setTab(t.key)}
                   className={`min-h-11 shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-sm font-bold transition active:scale-[0.98] ${
                     activeTab === t.key
-                      ? 'bg-amber-500 text-white'
+                      ? 'bg-amber-700 text-white'
                       : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'}`}>
                   {t.label}
                 </button>
@@ -1351,7 +1351,7 @@ export function ProfilePage({ me, userId, username, postsContent, manageContent,
                         <button type="button" onClick={() => setLightbox(m)}
                           aria-label={`View ${m.videoUrl ? 'video' : 'photo'}${m.body ? `: ${m.body.slice(0, 60)}` : ''}`}
                           className="relative block w-full overflow-hidden rounded-2xl">
-                          <img src={m.videoPosterUrl || m.imageUrl} alt={m.body || `Media by ${profile.name}`}
+                          <img src={m.videoPosterUrl || m.imageUrl} {...responsiveImg(m.videoPosterUrl || m.imageUrl, '(max-width: 640px) 33vw, 240px', [160, 320, 640])} alt={m.body || `Media by ${profile.name}`}
                             loading="lazy" decoding="async"
                             className="aspect-square w-full bg-slate-900 object-cover transition hover:opacity-90" />
                           {m.videoUrl && <span aria-hidden="true" className="absolute left-1.5 top-1.5 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-bold text-white">▶ VIDEO</span>}
@@ -1470,7 +1470,7 @@ export function ProfilePage({ me, userId, username, postsContent, manageContent,
                             <button type="button" onClick={() => goProfile(c.authorId)}
                               className="font-bold text-slate-900 dark:text-white">{c.author}</button>{' '}
                             <span className="break-words">{c.body}</span>
-                            <span className="block text-xs text-slate-400">{formatDate(c.createdAt)}</span>
+                            <span className="block text-xs text-slate-500">{formatDate(c.createdAt)}</span>
                           </div>
                           <ReportBlockMenu targetType="wall_comment" targetId={c.id}
                             ownerId={c.authorId} meId={me.id} ownerName={c.author} />
@@ -1540,12 +1540,12 @@ export function ProfilePage({ me, userId, username, postsContent, manageContent,
             onClick={(e) => e.stopPropagation()}>
             {lightbox.videoUrl
               ? <VideoPlayer src={lightbox.videoUrl} poster={lightbox.videoPosterUrl} label={lightbox.body || `Video by ${profile.name}`} />
-              : <img src={lightbox.imageUrl} alt={lightbox.body || `Photo by ${profile.name}`}
+              : <img src={lightbox.imageUrl} {...responsiveImg(lightbox.imageUrl, '(max-width: 640px) 100vw, 512px')} alt={lightbox.body || `Photo by ${profile.name}`} decoding="async"
                   className="max-h-[70dvh] w-full object-contain bg-slate-950" />}
             <figcaption className="flex items-start gap-3 px-5 py-4">
               <span className="min-w-0 flex-1">
                 {lightbox.body && <span className="block break-words text-sm">{lightbox.body}</span>}
-                <span className="block text-xs text-slate-400">
+                <span className="block text-xs text-slate-500">
                   {profile.name}{lightbox.createdAt ? ` · ${formatDate(lightbox.createdAt)}` : ''}
                 </span>
               </span>

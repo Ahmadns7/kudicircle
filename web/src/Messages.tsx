@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { act, api, btn, chip, toast } from './ui'
+import { OUTBOX_FLUSHED_EVENT, Skeleton, act, api, btn, chip, enqueueOutbox, isNetworkError, responsiveImg, toast } from './ui'
 import { ReportBlockMenu } from './Trust'
 import { GuidedEmptyState } from './Onboarding'
 
@@ -26,6 +26,8 @@ type Msg = {
   id: number; fromId: number; toId: number; body: string; createdAt: string
   editedAt?: string; deleted: boolean; pinned: boolean; readByPeer: boolean
   reactions: Record<string, number>; myReaction?: string
+  /** Optimistic local bubble (negative id): sending or queued offline. */
+  pending?: 'sending' | 'queued'
 }
 
 type ScamWarning = { code: string; severity: string; message: string }
@@ -43,7 +45,7 @@ function Avatar({ peer, size = 'h-11 w-11' }: { peer: ChatPeer; size?: string })
   return (
     <span className="relative inline-block shrink-0">
       {peer.avatarUrl
-        ? <img src={peer.avatarUrl} alt="" width={88} height={88} loading="lazy" decoding="async" className={`${size} rounded-full object-cover`} />
+        ? <img src={peer.avatarUrl} {...responsiveImg(peer.avatarUrl, '44px', [88, 176])} alt="" width={88} height={88} loading="lazy" decoding="async" className={`${size} rounded-full object-cover`} />
         : <span className={`grid ${size} place-items-center rounded-full bg-amber-100 font-extrabold text-amber-700 dark:bg-amber-950`}>{peer.name.charAt(0).toUpperCase()}</span>}
       {peer.online && <span aria-hidden="true" className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white bg-green-500 dark:border-slate-900" />}
     </span>
@@ -124,7 +126,16 @@ export default function MessagesPage({ me, people, initialPeer, onInitialPeerCon
       api<Msg[]>(`/api/conversations/${peerId}/pinned`).catch(() => [] as Msg[]),
     ])
     if (activeIdRef.current !== peerId) return
-    setMessages(msgs)
+    setMessages((prev) => {
+      // Keep optimistic bubbles until their server copy lands (same
+      // body, timestamped at/after the temp, with clock-skew slack) —
+      // an older identical message must not swallow a queued one.
+      const temps = prev.filter((m) => m.id < 0 && m.pending &&
+        !msgs.some((srv) => srv.fromId === m.fromId && srv.body === m.body &&
+          Date.parse(srv.createdAt.replace(' ', 'T') + 'Z') >=
+            Date.parse(m.createdAt.replace(' ', 'T') + 'Z') - 5 * 60_000))
+      return [...msgs, ...temps]
+    })
     setPinned(pins)
     if (markRead) {
       void api(`/api/conversations/${peerId}/read`, { method: 'POST' })
@@ -224,24 +235,78 @@ export default function MessagesPage({ me, people, initialPeer, onInitialPeerCon
     if (!active || !draft.trim() || sending) return
     const peerId = active.id
     const body = draft.trim()
+    // Optimistic bubble (item 5): appears instantly, queued when
+    // offline (item 4), rolled back with the draft restored on a
+    // server refusal. Never queued: anything but this message POST.
+    const temp: Msg = {
+      id: -Date.now(), fromId: me.id, toId: peerId, body,
+      createdAt: new Date().toISOString().slice(0, 19).replace('T', ' '),
+      deleted: false, pinned: false, readByPeer: false, reactions: {},
+      pending: navigator.onLine ? 'sending' : 'queued',
+    }
+    setMessages((prev) => [...prev, temp])
+    setDraft('')
+    nearBottomRef.current = true
+    requestAnimationFrame(() => scrollToLatest(true))
+    composerRef.current?.focus()
+    if (!navigator.onLine) {
+      if (enqueueOutbox('message', `/api/messages/${peerId}`, { body }, 'Message')) {
+        toast('You are offline — your message is queued', 'info')
+      }
+      return
+    }
     setSending(true)
     try {
       await api(`/api/messages/${peerId}`, { method: 'POST', body: JSON.stringify({ body }) })
-      setDraft('')
       void api(`/api/conversations/${peerId}/typing`, {
         method: 'POST', body: JSON.stringify({ typing: false }),
       }).catch(() => {})
-      nearBottomRef.current = true
       await loadThread(peerId, false)
       void loadList()
       requestAnimationFrame(() => scrollToLatest(true))
-      composerRef.current?.focus()
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Could not send message', 'error')
+      if (isNetworkError(e) && enqueueOutbox('message', `/api/messages/${peerId}`, { body }, 'Message')) {
+        setMessages((prev) => prev.map((m) => (m.id === temp.id ? { ...m, pending: 'queued' } : m)))
+        toast('Connection dropped — your message is queued', 'info')
+      } else {
+        setMessages((prev) => prev.filter((m) => m.id !== temp.id)) // rollback
+        setDraft(body)
+        toast(e instanceof Error ? e.message : 'Could not send message', 'error')
+      }
     } finally {
       setSending(false)
     }
   }
+
+  // Optimistic message reaction with rollback (item 5).
+  async function reactTo(m: Msg, kind: string) {
+    const snapshot = messages
+    setMessages((prev) => prev.map((x) => {
+      if (x.id !== m.id) return x
+      const reactions = { ...x.reactions }
+      if (x.myReaction) reactions[x.myReaction] = Math.max(0, (reactions[x.myReaction] ?? 1) - 1)
+      const myReaction = x.myReaction === kind ? '' : kind
+      if (myReaction) reactions[kind] = (reactions[kind] ?? 0) + 1
+      return { ...x, reactions, myReaction }
+    }))
+    try {
+      await api(`/api/messages/item/${m.id}/reactions`, { method: 'POST', body: JSON.stringify({ kind }) })
+      await refreshThread()
+    } catch (e) {
+      setMessages(snapshot) // rollback
+      toast(e instanceof Error ? e.message : 'Could not react', 'error')
+    }
+  }
+
+  // A queued message just went out: pull the server copy in.
+  useEffect(() => {
+    const onFlushed = () => {
+      if (activeIdRef.current) void loadThread(activeIdRef.current, false).catch(() => {})
+      void loadList()
+    }
+    window.addEventListener(OUTBOX_FLUSHED_EVENT, onFlushed)
+    return () => window.removeEventListener(OUTBOX_FLUSHED_EVENT, onFlushed)
+  }, [loadThread, loadList])
 
   const refreshThread = useCallback(async () => {
     if (activeIdRef.current) await loadThread(activeIdRef.current, false).catch(() => {})
@@ -278,7 +343,16 @@ export default function MessagesPage({ me, people, initialPeer, onInitialPeerCon
             className="min-h-11 w-full rounded-full border border-slate-300 px-4 py-2 text-base outline-none focus:border-amber-500 md:text-sm dark:border-slate-700 dark:bg-slate-800 [&::-webkit-search-cancel-button]:hidden" />
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)]">
-          {listLoading && <p className="px-4 py-6 text-sm text-slate-500">Loading conversations…</p>}
+                      {listLoading && (
+              <div role="status" aria-label="Loading conversations" className="space-y-3 px-4 py-4">
+                {[0, 1, 2, 3].map((i) => (
+                  <div key={i} className="flex items-center gap-3">
+                    <Skeleton className="h-11 w-11 shrink-0 rounded-full" />
+                    <div className="flex-1 space-y-2"><Skeleton className="h-3.5 w-1/3 rounded-full" /><Skeleton className="h-3 w-2/3 rounded-full" /></div>
+                  </div>
+                ))}
+              </div>
+            )}
           {!listLoading && listError && (
             <div className="px-4 py-6">
               <p className="text-sm font-semibold text-red-600">Could not load conversations.</p>
@@ -302,14 +376,14 @@ export default function MessagesPage({ me, people, initialPeer, onInitialPeerCon
                   <span className="min-w-0 flex-1">
                     <span className="flex items-baseline gap-2">
                       <span className={`truncate ${c.unread > 0 ? 'font-extrabold text-slate-900 dark:text-white' : 'font-semibold text-slate-900 dark:text-white'}`}>{c.peerName}</span>
-                      <span className={`ml-auto shrink-0 text-xs ${c.unread > 0 ? 'font-bold text-amber-600' : 'text-slate-400'}`}>{shortTime(c.lastAt)}</span>
+                      <span className={`ml-auto shrink-0 text-xs ${c.unread > 0 ? 'font-bold text-amber-700' : 'text-slate-500'}`}>{shortTime(c.lastAt)}</span>
                     </span>
                     <span className="mt-0.5 flex items-center gap-2">
                       <span className={`truncate text-sm ${c.unread > 0 ? 'font-semibold text-slate-800 dark:text-slate-100' : 'text-slate-500'}`}>
                         {c.lastDeleted ? 'Message deleted' : `${c.lastFromId === me.id ? 'You: ' : ''}${c.lastBody}`}
                       </span>
                       {c.unread > 0 && (
-                        <span aria-label={`${c.unread} unread`} className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-amber-500 px-1 text-[11px] font-bold text-white">
+                        <span aria-label={`${c.unread} unread`} className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-amber-700 px-1 text-[11px] font-bold text-white">
                           {c.unread > 99 ? '99+' : c.unread}
                         </span>
                       )}
@@ -348,7 +422,7 @@ export default function MessagesPage({ me, people, initialPeer, onInitialPeerCon
           className="thread-in flex h-[calc(100dvh-15.5rem)] min-h-[24rem] min-w-0 flex-col md:h-auto md:min-h-0">
           <header className="sticky top-0 z-10 flex shrink-0 items-center gap-1 border-b border-slate-200 bg-white/95 px-2 py-1.5 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95">
             <button onClick={closeThread} aria-label="Back to conversations"
-              className="touch-target shrink-0 rounded-full text-xl font-bold text-amber-600 md:hidden">←</button>
+              className="touch-target shrink-0 rounded-full text-xl font-bold text-amber-700 md:hidden">←</button>
             <button onClick={() => goProfile(active.id)} className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-2xl px-1 text-left active:bg-slate-100 dark:active:bg-slate-800">
               <Avatar peer={active} size="h-10 w-10" />
               <span className="min-w-0">
@@ -385,7 +459,13 @@ export default function MessagesPage({ me, people, initialPeer, onInitialPeerCon
               nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120
             }}
             className="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain px-3 py-3 sm:px-4">
-            {threadLoading && messages.length === 0 && <p className="py-6 text-center text-sm text-slate-500">Loading messages…</p>}
+                        {threadLoading && messages.length === 0 && (
+              <div role="status" aria-label="Loading messages" className="space-y-3 py-6">
+                <Skeleton className="h-10 w-3/5 rounded-3xl" />
+                <Skeleton className="ml-auto h-10 w-1/2 rounded-3xl" />
+                <Skeleton className="h-10 w-2/5 rounded-3xl" />
+              </div>
+            )}
             {!threadLoading && messages.length === 0 && (
               <div className="mx-auto mt-6 max-w-sm rounded-3xl border border-dashed border-slate-300 p-5 text-center dark:border-slate-700">
                 <Avatar peer={active} size="h-14 w-14" />
@@ -405,18 +485,18 @@ export default function MessagesPage({ me, people, initialPeer, onInitialPeerCon
               const reactionEntries = Object.entries(m.reactions ?? {}).filter(([, n]) => n > 0)
               return (
                 <div key={m.id}>
-                  {showTime && <p className="py-1.5 text-center text-[11px] font-semibold text-slate-400">{shortTime(m.createdAt)} · {m.createdAt.slice(11, 16)} UTC</p>}
+                  {showTime && <p className="py-1.5 text-center text-[11px] font-semibold text-slate-500">{shortTime(m.createdAt)} · {m.createdAt.slice(11, 16)} UTC</p>}
                   <div className={mine ? 'flex justify-end' : 'flex items-end gap-1.5'}>
                     {!mine && <Avatar peer={active} size="h-7 w-7" />}
                     <button type="button" aria-label={m.deleted ? 'Deleted message' : `Message: ${m.body}. Tap for actions`}
                       aria-expanded={selectedId === m.id}
                       onClick={() => setSelectedId(selectedId === m.id ? null : m.id)}
                       className={`msg-in max-w-[80%] break-words rounded-3xl px-3.5 py-2 text-left text-[15px] leading-snug sm:max-w-[70%] ${mine
-                        ? 'rounded-br-md bg-amber-500 text-white active:bg-amber-600'
+                        ? 'rounded-br-md bg-amber-700 text-white active:bg-amber-800'
                         : 'rounded-bl-md bg-slate-100 text-slate-900 active:bg-slate-200 dark:bg-slate-800 dark:text-slate-100 dark:active:bg-slate-700'}`}>
                       {m.deleted ? <em className="opacity-70">Message deleted</em> : m.body}
                       {(m.editedAt || m.pinned) && !m.deleted && (
-                        <span className={`mt-0.5 block text-[11px] ${mine ? 'text-amber-100' : 'text-slate-400'}`}>
+                        <span className={`mt-0.5 block text-[11px] ${mine ? 'text-amber-100' : 'text-slate-500'}`}>
                           {m.editedAt ? 'edited' : ''}{m.editedAt && m.pinned ? ' · ' : ''}{m.pinned ? '📌 pinned' : ''}
                         </span>
                       )}
@@ -427,18 +507,20 @@ export default function MessagesPage({ me, people, initialPeer, onInitialPeerCon
                       {reactionEntries.map(([kind, n]) => `${kind}${n > 1 ? ` ${n}` : ''}`).join(' ')}
                     </p>
                   )}
-                  {mine && i === messages.length - 1 && !m.deleted && (
-                    <p className="pr-2 pt-0.5 text-right text-[11px] text-slate-400">{m.readByPeer ? '✓✓ Read' : '✓ Sent'}</p>
+                  {mine && m.pending && (
+                    <p role="status" className="pr-2 pt-0.5 text-right text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                      {m.pending === 'queued' ? '⏳ Queued — will send when online' : 'Sending…'}
+                    </p>
+                  )}
+                  {mine && !m.pending && i === messages.length - 1 && !m.deleted && (
+                    <p className="pr-2 pt-0.5 text-right text-[11px] text-slate-500">{m.readByPeer ? '✓✓ Read' : '✓ Sent'}</p>
                   )}
                   {selectedId === m.id && !m.deleted && (
                     <div className={`mt-1 flex flex-wrap items-center gap-1 ${mine ? 'justify-end' : 'pl-9'}`}>
                       {REACTIONS.map((kind) => (
                         <button key={kind} aria-label={`React ${kind}`} aria-pressed={m.myReaction === kind}
                           className={`touch-target rounded-full text-lg ${m.myReaction === kind ? 'pop bg-amber-100 dark:bg-amber-950' : ''}`}
-                          onClick={() => void act(async () => {
-                            await api(`/api/messages/item/${m.id}/reactions`, { method: 'POST', body: JSON.stringify({ kind }) })
-                            await refreshThread()
-                          }, 'Could not react')}>
+                          onClick={() => void reactTo(m, kind)}>
                           {kind}
                         </button>
                       ))}
@@ -497,7 +579,7 @@ export default function MessagesPage({ me, people, initialPeer, onInitialPeerCon
               placeholder={`Message ${active.name.split(' ')[0]}…`}
               className="max-h-[7.5rem] min-h-11 min-w-0 flex-1 resize-none rounded-3xl border border-slate-300 px-4 py-2.5 text-base outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
             <button type="submit" disabled={!draft.trim() || sending} aria-label="Send message"
-              className="grid h-11 w-11 shrink-0 touch-manipulation place-items-center rounded-full bg-amber-500 text-lg font-bold text-white transition active:scale-95 active:bg-amber-700 disabled:opacity-40">
+              className="grid h-11 w-11 shrink-0 touch-manipulation place-items-center rounded-full bg-amber-700 text-lg font-bold text-white transition active:scale-95 active:bg-amber-700 disabled:opacity-40">
               {sending ? '…' : '➤'}
             </button>
           </form>

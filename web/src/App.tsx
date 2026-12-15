@@ -1,42 +1,63 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { EmptyState, ErrorBoundary, ToastProvider, UNAUTHORIZED_EVENT, ViewSkeleton, act, api, btn, card, chip, input, toast } from './ui'
+import { EmptyState, ErrorBoundary, InfiniteSentinel, OUTBOX_FLUSHED_EVENT, OutboxIndicator, PullIndicator, ToastProvider, UNAUTHORIZED_EVENT, ViewSkeleton, act, api, btn, card, chip, enqueueOutbox, input, isNetworkError, responsiveImg, toast, useInfiniteList, usePullToRefresh } from './ui'
 import { LanguageProvider, LanguageToggle, syncLanguageFromServer, useI18n, type I18nKey } from './i18n'
 import { GuidedEmptyState, OnboardingChecklist, undismissOnboarding, type FreelanceTarget, type OnboardingTarget } from './Onboarding'
-import { ProfilePage, type MePatch } from './Profile'
+import type { MePatch } from './Profile'
 import { ReportBlockMenu, VerifiedBadgePage } from './Trust'
 import type { ChatPeer } from './Messages'
-import { StoryTray } from './Stories'
 import { VideoPicker, VideoPlayer, type VideoRef } from './Video'
 
-// Code-split: Freelance (+ Market, which it imports), Wallet and Auth are
-// separate chunks, fetched only when those views are first opened.
-const FreelanceView = lazy(() => import('./Freelance').then((m) => ({ default: m.FreelanceView })))
-const WalletView = lazy(() => import('./Freelance').then((m) => ({ default: m.WalletView })))
-const AuthScreen = lazy(() => import('./Auth').then((m) => ({ default: m.AuthScreen })))
-const SessionsCard = lazy(() => import('./Auth').then((m) => ({ default: m.SessionsCard })))
-const Landing = lazy(() => import('./Landing'))
-const AdminDashboard = lazy(() => import('./Growth').then((m) => ({ default: m.AdminDashboard })))
-const AdminOpsDashboard = lazy(() => import('./AdminOps').then((m) => ({ default: m.AdminOpsDashboard })))
-const FeesPage = lazy(() => import('./AdminOps').then((m) => ({ default: m.FeesPage })))
-const ReferralCard = lazy(() => import('./Growth').then((m) => ({ default: m.ReferralCard })))
-const PushSettingsCard = lazy(() => import('./Growth').then((m) => ({ default: m.PushSettingsCard })))
-const SecurityCenter = lazy(() => import('./Security'))
-const DiscoveryHub = lazy(() => import('./Discovery'))
-const WorkHub = lazy(() => import('./Work'))
-const SocialHub = lazy(() => import('./Social2'))
-const PlatformHub = lazy(() => import('./Platform'))
-const AnnouncementBanner = lazy(() => import('./Platform').then((m) => ({ default: m.AnnouncementBanner })))
-const MaintenanceNotice = lazy(() => import('./Platform').then((m) => ({ default: m.MaintenanceNotice })))
-const OnlineIndicator = lazy(() => import('./Platform').then((m) => ({ default: m.OnlineIndicator })))
-const KeyboardShortcutsHelp = lazy(() => import('./Platform').then((m) => ({ default: m.KeyboardShortcutsHelp })))
-const MessagesPage = lazy(() => import('./Messages'))
-const PeoplePage = lazy(() => import('./People'))
+// Code-split (item 2 audit): every heavy view is its own chunk —
+// Freelance/Wallet, Auth, Landing, Admin/Growth/AdminOps, Security,
+// Discovery, Work, Social, Platform, Messages, People, and now also
+// Profile (largest file) and Stories, which used to ship in the main
+// bundle. Eager on purpose: ui/i18n/Onboarding/Trust (report menu is
+// on every post card) and Video (small, used by the composer/feed).
+// Named loaders double as prefetchers: nav hover/focus/touchstart and
+// idle time warm the chunk before the tap (see prefetchView below).
+const loadFreelance = () => import('./Freelance')
+const loadAuth = () => import('./Auth')
+const loadLanding = () => import('./Landing')
+const loadGrowth = () => import('./Growth')
+const loadAdminOps = () => import('./AdminOps')
+const loadSecurity = () => import('./Security')
+const loadDiscovery = () => import('./Discovery')
+const loadWork = () => import('./Work')
+const loadSocial = () => import('./Social2')
+const loadPlatform = () => import('./Platform')
+const loadMessages = () => import('./Messages')
+const loadPeople = () => import('./People')
+const loadProfile = () => import('./Profile')
+const loadStories = () => import('./Stories')
+const FreelanceView = lazy(() => loadFreelance().then((m) => ({ default: m.FreelanceView })))
+const WalletView = lazy(() => loadFreelance().then((m) => ({ default: m.WalletView })))
+const AuthScreen = lazy(() => loadAuth().then((m) => ({ default: m.AuthScreen })))
+const SessionsCard = lazy(() => loadAuth().then((m) => ({ default: m.SessionsCard })))
+const Landing = lazy(loadLanding)
+const AdminDashboard = lazy(() => loadGrowth().then((m) => ({ default: m.AdminDashboard })))
+const AdminOpsDashboard = lazy(() => loadAdminOps().then((m) => ({ default: m.AdminOpsDashboard })))
+const FeesPage = lazy(() => loadAdminOps().then((m) => ({ default: m.FeesPage })))
+const ReferralCard = lazy(() => loadGrowth().then((m) => ({ default: m.ReferralCard })))
+const PushSettingsCard = lazy(() => loadGrowth().then((m) => ({ default: m.PushSettingsCard })))
+const SecurityCenter = lazy(loadSecurity)
+const DiscoveryHub = lazy(loadDiscovery)
+const WorkHub = lazy(loadWork)
+const SocialHub = lazy(loadSocial)
+const PlatformHub = lazy(loadPlatform)
+const AnnouncementBanner = lazy(() => loadPlatform().then((m) => ({ default: m.AnnouncementBanner })))
+const MaintenanceNotice = lazy(() => loadPlatform().then((m) => ({ default: m.MaintenanceNotice })))
+const OnlineIndicator = lazy(() => loadPlatform().then((m) => ({ default: m.OnlineIndicator })))
+const KeyboardShortcutsHelp = lazy(() => loadPlatform().then((m) => ({ default: m.KeyboardShortcutsHelp })))
+const MessagesPage = lazy(loadMessages)
+const PeoplePage = lazy(loadPeople)
+const ProfilePage = lazy(() => loadProfile().then((m) => ({ default: m.ProfilePage })))
+const StoryTray = lazy(() => loadStories().then((m) => ({ default: m.StoryTray })))
 
 type User = { id: number; email?: string; emailVerified?: boolean; name: string; username: string; bio: string; location: string; status: string; avatarUrl: string; online: boolean; isAdmin: boolean; friendStatus?: string; followers: number; following: number; isFollowing: boolean }
 type PollOption = { id: number; label: string; votes: number; percent: number }
 type Poll = { options: PollOption[]; totalVotes: number; myVote: number }
 type Post = { id: number; authorId: number; author: string; authorAvatar: string; authorStatus: string; authorUsername: string; title: string; body: string; type: string; imageUrl: string; videoUrl: string; videoPosterUrl: string; groupId: number; groupName: string; createdAt: string; likes: number; liked: boolean; saved: boolean; comments: number; audience: string; editedAt?: string; sharedPostId?: number; sharedPost?: Post; shares: number; reactions: Record<string, number>; myReaction?: string; poll?: Poll }
-type Comment = { id: number; authorId: number; author: string; authorAvatar: string; username: string; parentId: number; body: string; createdAt: string }
+type Comment = { id: number; authorId: number; author: string; authorAvatar: string; username: string; parentId: number; body: string; createdAt: string; queued?: boolean }
 type EventItem = { id: number; creatorId: number; creator: string; title: string; description: string; location: string; startsAt: string; going: number; interested: number; myRsvp: string }
 type Listing = { id: number; sellerId: number; seller: string; sellerAvatar: string; username: string; title: string; description: string; priceNaira: number; category: string; imageUrl: string; videoUrl: string; videoPosterUrl: string; sold: boolean; createdAt: string }
 type Group = { id: number; name: string; description: string; ownerId: number; owner: string; members: number; joined: boolean; createdAt: string }
@@ -102,6 +123,30 @@ function isPeopleRoute(pathname: string): boolean {
 
 type View = { kind: 'home' } | { kind: 'messages' } | { kind: 'people' } | { kind: 'groups' } | { kind: 'group'; group: Group } | { kind: 'profile'; userId: number; username?: string } | { kind: 'saved' } | { kind: 'search'; q: string } | { kind: 'events' } | { kind: 'marketplace' } | { kind: 'freelance' } | { kind: 'wallet' } | { kind: 'admin' } | { kind: 'fees' } | { kind: 'more'; tab: string }
 
+/** Warm the lazy chunk for a view before navigation (item 2). */
+function prefetchView(v: View) {
+  const loaders: Partial<Record<View['kind'], () => Promise<unknown>>> = {
+    home: loadStories, messages: loadMessages, people: loadPeople,
+    freelance: loadFreelance, wallet: loadFreelance, admin: loadGrowth,
+    fees: loadAdminOps, profile: loadProfile,
+  }
+  if (v.kind === 'more') {
+    const tabLoaders: Record<string, () => Promise<unknown>> = {
+      discover: loadDiscovery, work: loadWork, social: loadSocial,
+      security: loadSecurity, settings: loadPlatform,
+    }
+    void tabLoaders[v.tab]?.().catch(() => {})
+    return
+  }
+  void loaders[v.kind]?.().catch(() => {})
+}
+
+/** Spread on nav buttons: prefetch on hover, keyboard focus, touch. */
+function prefetchProps(v: View) {
+  const run = () => prefetchView(v)
+  return { onMouseEnter: run, onFocus: run, onTouchStart: run }
+}
+
 async function upload(file: File): Promise<string> {
   const form = new FormData()
   form.append('image', file)
@@ -123,7 +168,7 @@ function Avatar({ user, size = 'h-10 w-10' }: { user: { name: string; avatarUrl?
   return (
     <span className="relative inline-block shrink-0">
       {user.avatarUrl
-        ? <img src={user.avatarUrl} alt="" width={80} height={80} loading="lazy" decoding="async" className={`${size} rounded-full object-cover`} />
+        ? <img src={user.avatarUrl} {...responsiveImg(user.avatarUrl, '40px', [80, 160])} alt="" width={80} height={80} loading="lazy" decoding="async" className={`${size} rounded-full object-cover`} />
         : <span className={`grid ${size} place-items-center rounded-full bg-amber-100 font-extrabold text-amber-700 dark:bg-amber-950`}>{user.name.charAt(0).toUpperCase()}</span>}
       {user.online && <span aria-hidden="true" className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white bg-green-500 dark:border-slate-900" />}
     </span>
@@ -133,7 +178,7 @@ function Avatar({ user, size = 'h-10 w-10' }: { user: { name: string; avatarUrl?
 function RichText({ text }: { text: string }) {
   const parts = text.split(/(@[a-z0-9_]{3,30})/g)
   return <>{parts.map((part, i) => part.startsWith('@')
-    ? <span key={i} className="font-semibold text-amber-600 dark:text-amber-400">{part}</span>
+    ? <span key={i} className="font-semibold text-amber-700 dark:text-amber-400">{part}</span>
     : <span key={i}>{part}</span>)}</>
 }
 
@@ -390,6 +435,67 @@ function AppInner() {
       .finally(() => setLoading(false))
   }, [loadPosts, refreshSide, shareTarget, applyShareTarget, profileRoute, peopleRoute, go])
 
+  // Idle prefetch (item 2): warm the most likely next chunk when the
+  // browser is free — Auth for logged-out visitors, Messages/People
+  // when signed in. Skipped on data-saver / 2G connections.
+  useEffect(() => {
+    if (loading) return
+    const conn = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection
+    if (conn?.saveData || /(^|-)2g$/.test(conn?.effectiveType ?? '')) return
+    const warm = () => {
+      if (!meRef.current) void loadAuth().catch(() => {})
+      else { void loadMessages().catch(() => {}); void loadPeople().catch(() => {}) }
+    }
+    const ric = (window as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback
+    if (ric) { const id = ric(warm, { timeout: 4000 }); return () => window.cancelIdleCallback?.(id) }
+    const t = window.setTimeout(warm, 3000)
+    return () => window.clearTimeout(t)
+  }, [loading, me])
+
+  // Desktop keyboard shortcuts (item 7): g then f/c/j/w navigates,
+  // "/" focuses search, "?" help + Esc are handled in Platform/App.
+  // Never fires while typing or with modifier keys held.
+  useEffect(() => {
+    if (!me) return
+    let gAt = 0
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null
+      const typing = !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)
+      if (typing || e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.key === '/') {
+        e.preventDefault()
+        document.getElementById('kc-global-search')?.focus()
+        return
+      }
+      if (e.key === 'g') { gAt = Date.now(); return }
+      if (Date.now() - gAt > 800) return
+      const dest: Record<string, View> = {
+        f: { kind: 'home' }, c: { kind: 'messages' },
+        j: { kind: 'freelance' }, w: { kind: 'wallet' },
+      }
+      const target = dest[e.key]
+      if (target) { gAt = 0; e.preventDefault(); prefetchView(target); void go(target) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [me, go])
+
+  // A queued post/comment just went out: refresh the visible feed.
+  useEffect(() => {
+    const onFlushed = () => {
+      if (meRef.current) void act(() => loadPosts(viewRef.current), 'Could not refresh your feed')
+    }
+    window.addEventListener(OUTBOX_FLUSHED_EVENT, onFlushed)
+    return () => window.removeEventListener(OUTBOX_FLUSHED_EVENT, onFlushed)
+  }, [loadPosts])
+
+  // Pull-to-refresh on the home feed (item 7).
+  const pullRefresh = usePullToRefresh(async () => {
+    await loadPosts({ kind: 'home' })
+    await refreshSide()
+    setNewCount(0)
+  }, view.kind === 'home')
+
   // Notifications dropdown: close on outside tap/click or Escape.
   const notifsRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -485,6 +591,7 @@ function AppInner() {
       : <>
           {!['groups', 'search', 'events', 'marketplace', 'freelance', 'wallet', 'admin', 'fees', 'messages', 'more', 'people'].includes(view.kind) && (
             <PostList me={me} posts={posts}
+              listKey={`${view.kind}-${view.kind === 'group' ? view.group.id : view.kind === 'profile' ? view.userId : ''}`}
               reload={async () => { await loadPosts(view); await refreshSide() }}
               goProfile={goProfile}
               empty={view.kind === 'home' ? (
@@ -513,7 +620,7 @@ function AppInner() {
               ) : undefined} />
           )}
           {view.kind === 'search' && (
-            <PostList me={me} posts={posts} reload={async () => loadPosts(view)} goProfile={goProfile}
+            <PostList me={me} posts={posts} listKey={`search-${view.q}`} reload={async () => loadPosts(view)} goProfile={goProfile}
               empty={<GuidedEmptyState icon="🔍" title={`No posts match “${view.q}”`}
                 hint="Try a shorter search, or browse what is happening instead."
                 actions={[
@@ -604,7 +711,7 @@ function AppInner() {
             ] as [string, View][]).map(([label, target]) => {
               const active = view.kind === target.kind && (target.kind !== 'profile' || view.kind !== 'profile' || view.userId === me.id || view.username === me.username.toLowerCase())
               return (
-                <button key={label} onClick={() => go(target)} aria-current={active ? 'page' : undefined}
+                <button key={label} onClick={() => go(target)} {...prefetchProps(target)} aria-current={active ? 'page' : undefined}
                   className={`min-h-10 rounded-full px-2.5 py-1.5 transition hover:bg-slate-100/80 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white ${active ? 'bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-200/70 hover:bg-amber-50 hover:text-amber-700 dark:bg-amber-950 dark:text-amber-200 dark:ring-amber-900 dark:hover:bg-amber-950 dark:hover:text-amber-200' : ''}`}>
                   {NAV_KEYS[label] ? t(NAV_KEYS[label]) : label}
                   {label === 'Messages' && msgUnread > 0 && (
@@ -620,12 +727,12 @@ function AppInner() {
           <form role="search" className="order-5 flex min-w-0 flex-1 basis-40 items-center gap-2 md:order-3 md:ml-auto md:flex-none md:basis-auto" onSubmit={(e) => { e.preventDefault(); if (searchQ.trim()) { setShowNotifs(false); (document.activeElement as HTMLElement | null)?.blur(); go({ kind: 'search', q: searchQ.trim() }) } }}>
             <div className="relative min-w-0 flex-1 md:flex-none">
               <span aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm">🔍</span>
-              <input type="search" inputMode="search" enterKeyHint="search" autoComplete="off" aria-label={t('nav.search')} value={searchQ} onChange={(e) => setSearchQ(e.target.value)} placeholder={t('nav.searchPlaceholder')} className="min-h-11 w-full min-w-0 rounded-full border border-transparent bg-slate-100/80 py-1.5 pl-10 pr-11 text-base outline-none transition placeholder:text-slate-400 focus:border-amber-500 focus:bg-white focus:ring-4 focus:ring-amber-500/10 md:w-44 md:text-sm dark:bg-slate-800 dark:placeholder:text-slate-500 dark:focus:bg-slate-900 [&::-webkit-search-cancel-button]:hidden" />
+              <input id="kc-global-search" type="search" inputMode="search" enterKeyHint="search" autoComplete="off" aria-label={t('nav.search')} value={searchQ} onChange={(e) => setSearchQ(e.target.value)} placeholder={t('nav.searchPlaceholder')} className="min-h-11 w-full min-w-0 rounded-full border border-transparent bg-slate-100/80 py-1.5 pl-10 pr-11 text-base outline-none transition placeholder:text-slate-500 focus:border-amber-500 focus:bg-white focus:ring-4 focus:ring-amber-500/10 md:w-44 md:text-sm dark:bg-slate-800 dark:placeholder:text-slate-500 dark:focus:bg-slate-900 [&::-webkit-search-cancel-button]:hidden" />
               {searchQ && (
                 <button type="button" aria-label={t('nav.clearSearch')} onClick={() => setSearchQ('')} className="touch-target absolute right-0 top-1/2 -translate-y-1/2 rounded-full text-slate-500 dark:text-slate-400">✕</button>
               )}
             </div>
-            <button type="submit" className="min-h-11 shrink-0 rounded-full bg-amber-500 px-4 py-1.5 text-sm font-bold text-white active:bg-amber-700 md:hidden">{t('nav.search')}</button>
+            <button type="submit" className="min-h-11 shrink-0 rounded-full bg-amber-700 px-4 py-1.5 text-sm font-bold text-white active:bg-amber-700 md:hidden">{t('nav.search')}</button>
           </form>
           <div className="order-2 ml-auto md:relative md:order-4 md:ml-0" ref={notifsRef}>
             <button aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'} aria-expanded={showNotifs} onClick={() => {
@@ -661,7 +768,7 @@ function AppInner() {
                     <li key={n.id} className={n.read ? 'text-slate-500' : 'font-semibold text-slate-900 dark:text-white'}>
                       <button className="block min-h-11 w-full break-words rounded-2xl px-3 py-2.5 text-left hover:bg-slate-100 active:bg-slate-200 dark:hover:bg-slate-800 dark:active:bg-slate-700" onClick={() => { setShowNotifs(false); goProfile(n.actorId) }}>
                         {n.text}
-                        <span className="mt-0.5 block text-xs font-normal text-slate-400">{n.createdAt} UTC</span>
+                        <span className="mt-0.5 block text-xs font-normal text-slate-500">{n.createdAt} UTC</span>
                       </button>
                     </li>
                   ))}
@@ -682,6 +789,7 @@ function AppInner() {
       <ErrorBoundary fallback={null}>
         <Suspense fallback={null}><AnnouncementBanner /><MaintenanceNotice /><OnlineIndicator /><KeyboardShortcutsHelp /></Suspense>
       </ErrorBoundary>
+      <OutboxIndicator />
       {me.emailVerified === false && (
         <div className="mx-auto mt-4 flex max-w-6xl flex-wrap items-center gap-3 px-5">
           <p className="flex-1 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">
@@ -690,16 +798,17 @@ function AppInner() {
           <button className={chip} onClick={async () => { try { const r = await api<{ message: string }>('/api/auth/resend-verification', { method: 'POST' }); toast(r.message, 'success') } catch (e) { toast(e instanceof Error ? e.message : 'Could not resend', 'error') } }}>Resend link</button>
         </div>
       )}
-      <main id="main-content" tabIndex={-1} className={`mx-auto grid max-w-6xl gap-5 px-3 pt-4 pb-[calc(6.75rem+env(safe-area-inset-bottom))] outline-none sm:px-5 md:pb-10 md:pt-6 lg:gap-6 ${view.kind === 'messages' ? 'lg:grid-cols-[minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1fr)_320px]'}`}>
+      <main id="main-content" tabIndex={-1} {...pullRefresh.handlers} className={`mx-auto grid max-w-6xl gap-5 px-3 pt-4 pb-[calc(6.75rem+env(safe-area-inset-bottom))] outline-none sm:px-5 md:pb-10 md:pt-6 lg:gap-6 ${view.kind === 'messages' ? 'lg:grid-cols-[minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1fr)_320px]'}`}>
         <section key={`${view.kind}-${view.kind === 'more' ? view.tab : view.kind === 'profile' ? 'profile' : view.kind === 'group' ? view.group.id : ''}`} className="view-in min-w-0">
+          {view.kind === 'home' && <PullIndicator pull={pullRefresh.pull} refreshing={pullRefresh.refreshing} threshold={pullRefresh.threshold} />}
           {view.kind === 'home' && (
             <OnboardingChecklist onNavigate={(target: OnboardingTarget) =>
               goFreelance({ tab: target === 'freelance:jobs' ? 'jobs' : 'mine' })} />
           )}
-          {view.kind === 'home' && <StoryTray me={me} goProfile={goProfile} />}
+          {view.kind === 'home' && <ErrorBoundary fallback={null}><Suspense fallback={<ViewSkeleton label="Loading stories…" />}><StoryTray me={me} goProfile={goProfile} /></Suspense></ErrorBoundary>}
           {view.kind === 'home' && <MemoriesCard me={me} reload={async () => { await loadPosts(view); await refreshSide() }} goProfile={goProfile} />}
           {view.kind === 'home' && newCount > 0 && (
-            <button onClick={() => { setNewCount(0); void act(() => loadPosts({ kind: 'home' }), 'Could not refresh your feed') }} className="mb-4 min-h-11 w-full rounded-full bg-amber-500 py-2.5 text-sm font-bold text-white shadow-[0_1px_2px_rgb(217_119_6/0.25)]">
+            <button onClick={() => { setNewCount(0); void act(() => loadPosts({ kind: 'home' }), 'Could not refresh your feed') }} className="mb-4 min-h-11 w-full rounded-full bg-amber-700 py-2.5 text-sm font-bold text-white shadow-[0_1px_2px_rgb(217_119_6/0.25)]">
               ↑ {newCount} new post{newCount === 1 ? '' : 's'} — tap to refresh
             </button>
           )}
@@ -716,11 +825,11 @@ function AppInner() {
               {/* Find People has its own page (/people); this entry keeps
                   it reachable on mobile via More without crowding the
                   bottom nav. */}
-              <button onClick={() => go({ kind: 'people' })}
+              <button onClick={() => go({ kind: 'people' })} {...prefetchProps({ kind: 'people' })}
                 className="min-h-11 rounded-full border border-slate-200/80 bg-white px-4 py-2 text-sm font-bold text-slate-600 transition hover:bg-slate-100 active:scale-[0.98] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800">{t('nav.people')}</button>
               {([['discover','Discover'],['work','Work'],['social','Social'],['security','Security'],['verified','Verified ✓'],['settings','Settings']] as [string,string][]).map(([tab,label]) => (
-                <button key={tab} onClick={() => go({ kind: 'more', tab })} aria-current={view.tab === tab ? 'page' : undefined}
-                  className={`min-h-11 rounded-full px-4 py-2 text-sm font-bold transition active:scale-[0.98] ${view.tab === tab ? 'bg-amber-500 text-white' : 'border border-slate-200/80 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'}`}>{NAV_KEYS[label] ? t(NAV_KEYS[label]) : label}</button>
+                <button key={tab} onClick={() => go({ kind: 'more', tab })} {...prefetchProps({ kind: 'more', tab })} aria-current={view.tab === tab ? 'page' : undefined}
+                  className={`min-h-11 rounded-full px-4 py-2 text-sm font-bold transition active:scale-[0.98] ${view.tab === tab ? 'bg-amber-700 text-white' : 'border border-slate-200/80 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'}`}>{NAV_KEYS[label] ? t(NAV_KEYS[label]) : label}</button>
               ))}
             </nav>
             <ErrorBoundary>
@@ -746,6 +855,7 @@ function AppInner() {
             </div>
           )}
           {view.kind === 'profile' && (
+            <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading profile…" />}>
             <ProfilePage me={me} userId={view.userId} username={view.username}
               postsContent={<>{composerNode}{postSection}</>}
               manageContent={manageContent}
@@ -753,6 +863,7 @@ function AppInner() {
               refreshSide={refreshSide} goProfile={goProfile}
               goFreelance={() => goFreelance()}
               onResolved={onProfileResolved} onMeUpdated={mergeMe} />
+            </Suspense></ErrorBoundary>
           )}
           {view.kind === 'saved' && <h1 className="mb-6 text-2xl font-extrabold text-slate-900 dark:text-white">Saved posts</h1>}
           {view.kind === 'search' && <SearchView q={view.q} posts={posts} goProfile={goProfile} />}
@@ -816,6 +927,7 @@ function MobileNav({ view, meId, meUsername, go, msgUnread }: { view: View; meId
           <li key={item.label}>
             <button
               onClick={() => go(item.target)}
+              {...prefetchProps(item.target)}
               aria-label={item.badge ? `${item.label}, ${item.badge} unread` : item.label}
               aria-current={item.active ? 'page' : undefined}
               className={`flex min-h-14 w-full flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-semibold transition ${item.active ? 'text-amber-700 dark:text-amber-300' : 'text-slate-500 dark:text-slate-400'}`}
@@ -852,12 +964,24 @@ function Composer({ me, groupId, onPosted }: { me: User; groupId: number; onPost
   const [busy, setBusy] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   async function post() {
+    const payload = { body: draft, title, type: note ? 'note' : 'post', imageUrl, videoUrl: video.videoUrl, videoPosterUrl: video.videoPosterUrl, groupId, audience, pollOptions: pollOn ? pollOptions.filter((o) => o.trim()) : [] }
+    const clear = () => { setDraft(''); setTitle(''); setImageUrl(''); setVideo({ videoUrl: '', videoPosterUrl: '' }); setNote(false); setPollOn(false); setPollOptions(['', '']) }
+    if (!navigator.onLine) {
+      if (enqueueOutbox('post', '/api/posts', payload, note ? 'Note' : 'Post')) {
+        clear(); toast('You are offline — your post is queued and will send automatically', 'info')
+      }
+      return
+    }
     setBusy(true)
     try {
-      await api('/api/posts', { method: 'POST', body: JSON.stringify({ body: draft, title, type: note ? 'note' : 'post', imageUrl, videoUrl: video.videoUrl, videoPosterUrl: video.videoPosterUrl, groupId, audience, pollOptions: pollOn ? pollOptions.filter((o) => o.trim()) : [] }) })
-      setDraft(''); setTitle(''); setImageUrl(''); setVideo({ videoUrl: '', videoPosterUrl: '' }); setNote(false); setPollOn(false); setPollOptions(['', '']); toast(note ? 'Note published' : 'Post published', 'success')
+      await api('/api/posts', { method: 'POST', body: JSON.stringify(payload) })
+      clear(); toast(note ? 'Note published' : 'Post published', 'success')
       await onPosted()
-    } catch (e) { toast(e instanceof Error ? e.message : 'Could not post', 'error') } finally { setBusy(false) }
+    } catch (e) {
+      if (isNetworkError(e) && enqueueOutbox('post', '/api/posts', payload, note ? 'Note' : 'Post')) {
+        clear(); toast('Connection dropped — your post is queued and will send automatically', 'info')
+      } else toast(e instanceof Error ? e.message : 'Could not post', 'error')
+    } finally { setBusy(false) }
   }
   return (
     <div className={`${card} mb-4`}>
@@ -865,7 +989,7 @@ function Composer({ me, groupId, onPosted }: { me: User; groupId: number; onPost
       <textarea aria-label="Share something" value={draft} onChange={(e) => setDraft(e.target.value)} rows={note ? 6 : 3}
         placeholder={note ? 'Write your note…' : `What's on your mind, ${me.name.split(' ')[0]}?`}
         className="w-full resize-none rounded-2xl border border-slate-300 p-4 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
-      {imageUrl && <img src={imageUrl} alt="Attached photo preview" loading="lazy" decoding="async" className="mt-3 aspect-[16/10] max-h-64 w-full rounded-2xl object-cover" />}
+      {imageUrl && <img src={imageUrl} {...responsiveImg(imageUrl)} alt="Attached photo preview" loading="lazy" decoding="async" className="mt-3 aspect-[16/10] max-h-64 w-full rounded-2xl object-cover" />}
       {video.videoUrl && <VideoPlayer src={video.videoUrl} poster={video.videoPosterUrl} label="Attached video preview" className="mt-3" />}
       {pollOn && (
         <div className="mt-3 space-y-2">
@@ -874,7 +998,7 @@ function Composer({ me, groupId, onPosted }: { me: User; groupId: number; onPost
               onChange={(e) => setPollOptions(pollOptions.map((o, j) => j === i ? e.target.value : o))}
               placeholder={`Option ${i + 1}`} className={input} />
           ))}
-          {pollOptions.length < 6 && <button onClick={() => setPollOptions([...pollOptions, ''])} className="text-xs font-semibold text-amber-600">+ Add option</button>}
+          {pollOptions.length < 6 && <button onClick={() => setPollOptions([...pollOptions, ''])} className="text-xs font-semibold text-amber-700">+ Add option</button>}
         </div>
       )}
       <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -882,14 +1006,14 @@ function Composer({ me, groupId, onPosted }: { me: User; groupId: number; onPost
           onChange={async (e) => { const f = e.target.files?.[0]; if (f) { try { setImageUrl(await upload(f)) } catch (err) { toast(err instanceof Error ? err.message : 'Upload failed', 'error') } } }} />
         <button onClick={() => fileRef.current?.click()} className={chip}>📷 Photo</button>
         <VideoPicker value={video} onChange={setVideo} />
-        <button onClick={() => setNote(!note)} className={`${chip} ${note ? 'bg-amber-500 text-white' : ''}`}>📝 Note</button>
-        <button onClick={() => setPollOn(!pollOn)} className={`${chip} ${pollOn ? 'bg-amber-500 text-white' : ''}`}>📊 Poll</button>
+        <button onClick={() => setNote(!note)} className={`${chip} ${note ? 'bg-amber-700 text-white' : ''}`}>📝 Note</button>
+        <button onClick={() => setPollOn(!pollOn)} className={`${chip} ${pollOn ? 'bg-amber-700 text-white' : ''}`}>📊 Poll</button>
         <select aria-label="Audience" value={audience} onChange={(e) => setAudience(e.target.value)} className="rounded-full bg-slate-100 px-3 py-1.5 text-sm font-semibold dark:bg-slate-800">
           <option value="public">🌍 Public</option>
           <option value="friends">👥 Friends</option>
           <option value="only_me">🔒 Only me</option>
         </select>
-        {imageUrl && <button onClick={() => setImageUrl('')} className="text-xs font-semibold text-red-500">Remove photo</button>}
+        {imageUrl && <button onClick={() => setImageUrl('')} className="text-xs font-semibold text-red-600">Remove photo</button>}
         <button onClick={post} disabled={busy || (!draft.trim() && !imageUrl && !video.videoUrl) || (note && !title.trim()) || (pollOn && pollOptions.filter((o) => o.trim()).length < 2)} className={`${btn} ml-auto`}>{note ? 'Publish note' : 'Post'}</button>
       </div>
     </div>
@@ -899,7 +1023,7 @@ function Composer({ me, groupId, onPosted }: { me: User; groupId: number; onPost
 const REACTIONS: [string, string][] = [['like', '👍'], ['love', '❤️'], ['haha', '😆'], ['wow', '😮'], ['sad', '😢'], ['angry', '😠']]
 const AUDIENCE_LABEL: Record<string, string> = { public: '🌍 Public', friends: '👥 Friends', only_me: '🔒 Only me' }
 
-function PostList({ me, posts, reload, goProfile, empty }: { me: User; posts: Post[]; reload: () => Promise<void>; goProfile: (id: number) => void; empty?: ReactNode }) {
+function PostList({ me, posts, reload, goProfile, empty, listKey = '' }: { me: User; posts: Post[]; reload: () => Promise<void>; goProfile: (id: number) => void; empty?: ReactNode; listKey?: string }) {
   const [openComments, setOpenComments] = useState<number | null>(null)
   const [comments, setComments] = useState<Comment[]>([])
   const [commentDraft, setCommentDraft] = useState('')
@@ -908,6 +1032,51 @@ function PostList({ me, posts, reload, goProfile, empty }: { me: User; posts: Po
   const [shareFor, setShareFor] = useState<number | null>(null)
   const [shareDraft, setShareDraft] = useState('')
   const [editFor, setEditFor] = useState<Post | null>(null)
+  // Optimistic overrides (item 5): applied instantly, cleared once the
+  // server round-trip + reload confirms, rolled back on error.
+  const [overrides, setOverrides] = useState<Record<number, Partial<Post>>>({})
+  const merged = posts.map((p) => (overrides[p.id] ? { ...p, ...overrides[p.id] } : p))
+  const { visible, hasMore, showMore, sentinelRef } = useInfiniteList(merged, 15, listKey)
+  const clearOverride = (id: number) =>
+    setOverrides((prev) => { const next = { ...prev }; delete next[id]; return next })
+
+  async function react(p: Post, kind: string) {
+    const reactions = { ...p.reactions }
+    if (p.myReaction) reactions[p.myReaction] = Math.max(0, (reactions[p.myReaction] ?? 1) - 1)
+    const myReaction = p.myReaction === kind ? '' : kind
+    if (myReaction) reactions[kind] = (reactions[kind] ?? 0) + 1
+    setOverrides((prev) => ({ ...prev, [p.id]: { ...prev[p.id], reactions, myReaction } }))
+    setPickerFor(null)
+    try {
+      await api(`/api/posts/${p.id}/react`, { method: 'POST', body: JSON.stringify({ kind }) })
+      await reload(); clearOverride(p.id)
+    } catch (e) {
+      clearOverride(p.id) // rollback
+      toast(e instanceof Error ? e.message : 'Could not react', 'error')
+    }
+  }
+
+  async function toggleSave(p: Post) {
+    setOverrides((prev) => ({ ...prev, [p.id]: { ...prev[p.id], saved: !p.saved } }))
+    try {
+      await api(`/api/posts/${p.id}/save`, { method: 'POST' })
+      await reload(); clearOverride(p.id)
+    } catch (e) {
+      clearOverride(p.id) // rollback
+      toast(e instanceof Error ? e.message : 'Could not save post', 'error')
+    }
+  }
+
+  // Queued comment flushed: refresh the open thread's comments.
+  useEffect(() => {
+    const onFlushed = () => {
+      if (openComments !== null) {
+        void api<Comment[]>(`/api/posts/${openComments}/comments`).then(setComments).catch(() => {})
+      }
+    }
+    window.addEventListener(OUTBOX_FLUSHED_EVENT, onFlushed)
+    return () => window.removeEventListener(OUTBOX_FLUSHED_EVENT, onFlushed)
+  }, [openComments])
 
   async function toggleComments(postId: number) {
     if (openComments === postId) { setOpenComments(null); return }
@@ -917,13 +1086,39 @@ function PostList({ me, posts, reload, goProfile, empty }: { me: User; posts: Po
     }, 'Could not load comments')
   }
   async function sendComment(postId: number) {
-    if (!commentDraft.trim()) return
-    await act(async () => {
-      await api(`/api/posts/${postId}/comments`, { method: 'POST', body: JSON.stringify({ body: commentDraft, parentId: replyTo?.id ?? 0 }) })
-      setCommentDraft(''); setReplyTo(null)
+    const body = commentDraft.trim()
+    if (!body) return
+    const parentId = replyTo?.id ?? 0
+    // Optimistic comment (item 5): shows instantly; queued offline,
+    // rolled back (draft restored) on a server refusal.
+    const temp: Comment = {
+      id: -Date.now(), authorId: me.id, author: me.name, authorAvatar: me.avatarUrl,
+      username: me.username, parentId, body, createdAt: 'now',
+    }
+    setComments((prev) => [...prev, temp])
+    setCommentDraft(''); setReplyTo(null)
+    const payload = { body, parentId }
+    if (!navigator.onLine) {
+      if (enqueueOutbox('comment', `/api/posts/${postId}/comments`, payload, 'Comment')) {
+        setComments((prev) => prev.map((c) => (c.id === temp.id ? { ...c, queued: true } : c)))
+        toast('You are offline — your comment is queued', 'info')
+      }
+      return
+    }
+    try {
+      await api(`/api/posts/${postId}/comments`, { method: 'POST', body: JSON.stringify(payload) })
       setComments(await api<Comment[]>(`/api/posts/${postId}/comments`))
       await reload()
-    }, 'Could not post comment')
+    } catch (e) {
+      if (isNetworkError(e) && enqueueOutbox('comment', `/api/posts/${postId}/comments`, payload, 'Comment')) {
+        setComments((prev) => prev.map((c) => (c.id === temp.id ? { ...c, queued: true } : c)))
+        toast('Connection dropped — your comment is queued', 'info')
+      } else {
+        setComments((prev) => prev.filter((c) => c.id !== temp.id)) // rollback
+        setCommentDraft(body)
+        toast(e instanceof Error ? e.message : 'Could not post comment', 'error')
+      }
+    }
   }
   if (posts.length === 0) return <>{empty ?? <EmptyState title="Nothing here yet." hint="Posts will appear here once there is something to show." />}</>
 
@@ -932,16 +1127,16 @@ function PostList({ me, posts, reload, goProfile, empty }: { me: User; posts: Po
 
   return (
     <div className="list-stagger space-y-4">
-      {posts.map((p) => {
+      {visible.map((p) => {
         const totalReactions = Object.values(p.reactions ?? {}).reduce((a, b) => a + b, 0)
         const topReactions = REACTIONS.filter(([kind]) => (p.reactions?.[kind] ?? 0) > 0)
         return (
-        <article key={p.id} className={`${card} list-in`}>
+        <article key={p.id} className={`${card} list-in kc-cv`}>
           <div className="flex items-center gap-3">
             <button aria-label={`View ${p.author}'s profile`} onClick={() => goProfile(p.authorId)}><Avatar user={{ name: p.author, avatarUrl: p.authorAvatar }} /></button>
             <div className="min-w-0">
               <button onClick={() => goProfile(p.authorId)} className="font-bold text-slate-900 dark:text-white">{p.author}</button>
-              <span className="ml-1.5 text-xs text-slate-400">@{p.authorUsername}</span>
+              <span className="ml-1.5 text-xs text-slate-500">@{p.authorUsername}</span>
               {p.authorStatus && <span className="ml-2 text-xs text-slate-500">· {p.authorStatus}</span>}
               <p className="text-xs text-slate-500">{p.createdAt} UTC · {AUDIENCE_LABEL[p.audience] ?? p.audience}{p.editedAt ? ' · edited' : ''}{p.groupName ? ` · in ${p.groupName}` : ''}{p.type === 'note' ? ' · note' : ''}{p.sharedPost ? ' · shared a post' : ''}</p>
             </div>
@@ -949,7 +1144,7 @@ function PostList({ me, posts, reload, goProfile, empty }: { me: User; posts: Po
               <ReportBlockMenu targetType="post" targetId={p.id} ownerId={p.authorId} meId={me.id} ownerName={p.author} onBlocked={() => void reload()} />
               {p.authorId === me.id && <button onClick={() => setEditFor(editFor?.id === p.id ? null : p)} className="text-xs font-semibold text-slate-500">Edit</button>}
               {(p.authorId === me.id || me.isAdmin) && (
-                <button onClick={() => void act(async () => { await api(`/api/posts/${p.id}`, { method: 'DELETE' }); await reload() }, 'Could not delete post')} className="text-xs font-semibold text-red-500">Delete</button>
+                <button onClick={() => void act(async () => { await api(`/api/posts/${p.id}`, { method: 'DELETE' }); await reload() }, 'Could not delete post')} className="text-xs font-semibold text-red-600">Delete</button>
               )}
             </span>
           </div>
@@ -959,7 +1154,7 @@ function PostList({ me, posts, reload, goProfile, empty }: { me: User; posts: Po
             : <>
               {p.title && <h2 className="mt-4 text-xl font-extrabold text-slate-900 dark:text-white">{p.title}</h2>}
               {p.body && <p className="mt-3 whitespace-pre-wrap break-words leading-relaxed"><RichText text={p.body} /></p>}
-              {p.imageUrl && <img src={p.imageUrl} alt={p.title ? `Photo for ${p.title}` : `Photo shared by ${p.author}`} loading="lazy" decoding="async" className="mt-4 aspect-[16/10] max-h-[28rem] w-full rounded-2xl object-cover" />}
+              {p.imageUrl && <img src={p.imageUrl} {...responsiveImg(p.imageUrl)} alt={p.title ? `Photo for ${p.title}` : `Photo shared by ${p.author}`} loading="lazy" decoding="async" className="mt-4 aspect-[16/10] max-h-[28rem] w-full rounded-2xl object-cover" />}
               {p.videoUrl && <VideoPlayer src={p.videoUrl} poster={p.videoPosterUrl} label={`Video shared by ${p.author}`} className="mt-4" />}
               {p.sharedPost && <SharedEmbed post={p.sharedPost} goProfile={goProfile} meId={me.id} />}
               {p.poll && <PollView post={p} reload={reload} />}
@@ -972,22 +1167,25 @@ function PostList({ me, posts, reload, goProfile, empty }: { me: User; posts: Po
             </p>
           )}
           <div className="relative mt-3 flex flex-wrap gap-2">
-            <button key={p.myReaction ?? 'none'} onClick={() => setPickerFor(pickerFor === p.id ? null : p.id)}
-              className={`min-h-11 rounded-full px-4 py-1.5 text-sm font-semibold ${p.myReaction ? 'pop bg-amber-500 text-white' : 'bg-slate-100 dark:bg-slate-800'}`}>
+            <button key={p.myReaction ?? 'none'} aria-haspopup="true" aria-expanded={pickerFor === p.id}
+              aria-label={p.myReaction ? `Your reaction: ${p.myReaction}. Change reaction` : 'React to this post'}
+              onClick={() => setPickerFor(pickerFor === p.id ? null : p.id)}
+              className={`min-h-11 rounded-full px-4 py-1.5 text-sm font-semibold ${p.myReaction ? 'pop bg-amber-700 text-white' : 'bg-slate-100 dark:bg-slate-800'}`}>
               {p.myReaction ? `${REACTIONS.find(([k]) => k === p.myReaction)?.[1]} ${p.myReaction}` : '👍 React'} · {totalReactions}
             </button>
             {pickerFor === p.id && (
-              <span className="absolute -top-11 left-0 z-10 flex gap-1 rounded-full border border-slate-200 bg-white px-2 py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+              <span role="group" aria-label="Choose a reaction" className="absolute -top-11 left-0 z-10 flex gap-1 rounded-full border border-slate-200 bg-white px-2 py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
                 {REACTIONS.map(([kind, emoji]) => (
                   <button key={kind} title={kind} aria-label={`React ${kind}`}
-                    onClick={() => void act(async () => { await api(`/api/posts/${p.id}/react`, { method: 'POST', body: JSON.stringify({ kind }) }); setPickerFor(null); await reload() }, 'Could not react')}
+                    aria-pressed={p.myReaction === kind}
+                    onClick={() => void react(p, kind)}
                     className={`rounded-full px-1.5 text-xl transition hover:scale-125 ${p.myReaction === kind ? 'bg-amber-100 dark:bg-amber-950' : ''}`}>{emoji}</button>
                 ))}
               </span>
             )}
-            <button onClick={() => toggleComments(p.id)} className={chip}>Comments ({p.comments})</button>
+            <button onClick={() => toggleComments(p.id)} aria-expanded={openComments === p.id} className={chip}>Comments ({p.comments})</button>
             <button onClick={() => { setShareFor(shareFor === p.id ? null : p.id); setShareDraft('') }} className={chip}>↗ Share{p.shares ? ` (${p.shares})` : ''}</button>
-            <button onClick={() => void act(async () => { await api(`/api/posts/${p.id}/save`, { method: 'POST' }); await reload() }, 'Could not save post')} className={`rounded-full px-4 py-1.5 text-sm font-semibold ${p.saved ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'bg-slate-100 dark:bg-slate-800'}`}>{p.saved ? 'Saved' : 'Save'}</button>
+            <button aria-pressed={p.saved} onClick={() => void toggleSave(p)} className={`rounded-full px-4 py-1.5 text-sm font-semibold ${p.saved ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'bg-slate-100 dark:bg-slate-800'}`}>{p.saved ? 'Saved' : 'Save'}</button>
           </div>
 
           {shareFor === p.id && (
@@ -997,7 +1195,7 @@ function PostList({ me, posts, reload, goProfile, empty }: { me: User; posts: Po
               <button onClick={async () => {
                 try { await api(`/api/posts/${p.id}/share`, { method: 'POST', body: JSON.stringify({ body: shareDraft }) }); setShareFor(null); await reload() }
                 catch (e) { toast(e instanceof Error ? e.message : 'Could not share', 'error') }
-              }} className="rounded-full bg-amber-500 px-4 py-2 text-sm font-bold text-white">Share now</button>
+              }} className="rounded-full bg-amber-700 px-4 py-2 text-sm font-bold text-white">Share now</button>
             </div>
           )}
 
@@ -1007,15 +1205,16 @@ function PostList({ me, posts, reload, goProfile, empty }: { me: User; posts: Po
                 <div key={c.id}>
                   <p className="text-sm">
                     <button onClick={() => goProfile(c.authorId)} className="font-bold text-slate-900 dark:text-white">{c.author}</button>
-                    <span className="ml-1 text-xs text-slate-400">@{c.username}</span>{': '}<RichText text={c.body} />
-                    <button onClick={() => setReplyTo(c)} className="ml-2 text-xs font-semibold text-amber-600">Reply</button>
+                    <span className="ml-1 text-xs text-slate-500">@{c.username}</span>{': '}<RichText text={c.body} />
+                    {c.queued && <span className="ml-2 text-xs font-semibold text-amber-700 dark:text-amber-300">⏳ queued</span>}
+                    <button onClick={() => setReplyTo(c)} className="ml-2 text-xs font-semibold text-amber-700">Reply</button>
                     <ReportBlockMenu targetType="comment" targetId={c.id} ownerId={c.authorId} meId={me.id} ownerName={c.author} />
                   </p>
                   <div className="ml-6 mt-1.5 space-y-1.5 border-l-2 border-slate-100 pl-3 dark:border-slate-800">
                     {repliesOf(c.id).map((r) => (
                       <p key={r.id} className="text-sm">
                         <button onClick={() => goProfile(r.authorId)} className="font-bold text-slate-900 dark:text-white">{r.author}</button>
-                        <span className="ml-1 text-xs text-slate-400">@{r.username}</span>{': '}<RichText text={r.body} />
+                        <span className="ml-1 text-xs text-slate-500">@{r.username}</span>{': '}<RichText text={r.body} />
                         <ReportBlockMenu targetType="comment" targetId={r.id} ownerId={r.authorId} meId={me.id} ownerName={r.author} />
                       </p>
                     ))}
@@ -1024,7 +1223,7 @@ function PostList({ me, posts, reload, goProfile, empty }: { me: User; posts: Po
               ))}
               {replyTo && (
                 <p className="text-xs text-slate-500">Replying to <strong>{replyTo.author}</strong>
-                  <button onClick={() => setReplyTo(null)} className="ml-2 font-semibold text-red-500">cancel</button></p>
+                  <button onClick={() => setReplyTo(null)} className="ml-2 font-semibold text-red-600">cancel</button></p>
               )}
               <div className="flex gap-2">
                 <input aria-label={replyTo ? `Reply to ${replyTo.author}` : 'Write a comment'} value={commentDraft} onChange={(e) => setCommentDraft(e.target.value)}
@@ -1038,6 +1237,7 @@ function PostList({ me, posts, reload, goProfile, empty }: { me: User; posts: Po
         </article>
         )
       })}
+      <InfiniteSentinel sentinelRef={sentinelRef} hasMore={hasMore} showMore={showMore} label="Show more posts" />
     </div>
   )
 }
@@ -1049,13 +1249,13 @@ function SharedEmbed({ post, goProfile, meId }: { post: Post; goProfile: (id: nu
         <button aria-label={`View ${post.author}'s profile`} onClick={() => goProfile(post.authorId)}><Avatar user={{ name: post.author, avatarUrl: post.authorAvatar }} size="h-8 w-8" /></button>
         <span className="text-sm">
           <button onClick={() => goProfile(post.authorId)} className="font-bold text-slate-900 dark:text-white">{post.author}</button>
-          <span className="ml-1.5 text-xs text-slate-400">@{post.authorUsername} · {post.createdAt} UTC</span>
+          <span className="ml-1.5 text-xs text-slate-500">@{post.authorUsername} · {post.createdAt} UTC</span>
         </span>
         <span className="ml-auto"><ReportBlockMenu targetType="post" targetId={post.id} ownerId={post.authorId} meId={meId} ownerName={post.author} /></span>
       </div>
       {post.title && <h3 className="mt-2.5 font-extrabold text-slate-900 dark:text-white">{post.title}</h3>}
       {post.body && <p className="mt-1.5 whitespace-pre-wrap break-words text-sm leading-relaxed"><RichText text={post.body} /></p>}
-      {post.imageUrl && <img src={post.imageUrl} alt={`Photo shared by ${post.author}`} loading="lazy" decoding="async" className="mt-3 aspect-[16/10] max-h-80 w-full rounded-xl object-cover" />}
+      {post.imageUrl && <img src={post.imageUrl} {...responsiveImg(post.imageUrl)} alt={`Photo shared by ${post.author}`} loading="lazy" decoding="async" className="mt-3 aspect-[16/10] max-h-80 w-full rounded-xl object-cover" />}
       {post.videoUrl && <VideoPlayer src={post.videoUrl} poster={post.videoPosterUrl} label={`Video shared by ${post.author}`} className="mt-3" />}
     </div>
   )
@@ -1181,7 +1381,7 @@ function Shoutbox({ shouts, refresh, goProfile }: { shouts: Shout[]; refresh: ()
       </div>
       <div className="mt-3 flex gap-2">
         <input value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void send() }} aria-label="Shout something" placeholder="Shout something…" className="min-w-0 flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
-        <button onClick={() => void send()} className="rounded-full bg-amber-500 px-4 py-2 text-sm font-bold text-white">Shout</button>
+        <button onClick={() => void send()} className="rounded-full bg-amber-700 px-4 py-2 text-sm font-bold text-white">Shout</button>
       </div>
     </section>
   )
@@ -1243,7 +1443,7 @@ function EventsView({ me }: { me: User }) {
                   className={e.myRsvp === status ? btn : chip}>{status === 'going' ? '✓ Going' : '☆ Interested'}</button>
               ))}
               {(e.creatorId === me.id || me.isAdmin) && (
-                <button onClick={() => void act(async () => { await api(`/api/events/${e.id}`, { method: 'DELETE' }); await load() }, 'Could not delete event')} className="text-xs font-semibold text-red-500">Delete</button>
+                <button onClick={() => void act(async () => { await api(`/api/events/${e.id}`, { method: 'DELETE' }); await load() }, 'Could not delete event')} className="text-xs font-semibold text-red-600">Delete</button>
               )}
             </div>
           </article>
@@ -1282,7 +1482,7 @@ function MarketplaceView({ me, openChat, goProfile }: { me: User; openChat: (u: 
           <button onClick={() => fileRef.current?.click()} className={chip}>📷 Photo</button>
           <VideoPicker value={form} onChange={(v) => setForm({ ...form, ...v })} label="🎬 Product video" />
         </div>
-        {form.imageUrl && <img src={form.imageUrl} alt="Listing photo preview" loading="lazy" decoding="async" className="mt-3 aspect-[16/10] max-h-48 w-full rounded-2xl object-cover" />}
+        {form.imageUrl && <img src={form.imageUrl} {...responsiveImg(form.imageUrl, '(max-width: 640px) 100vw, 480px')} alt="Listing photo preview" loading="lazy" decoding="async" className="mt-3 aspect-[16/10] max-h-48 w-full rounded-2xl object-cover" />}
         {form.videoUrl && <VideoPlayer src={form.videoUrl} poster={form.videoPosterUrl} label="Listing video preview" className="mt-3" />}
         <button disabled={!form.title.trim() || form.priceNaira === ''} onClick={async () => {
           const priceNaira = Number(form.priceNaira)
@@ -1306,7 +1506,7 @@ function MarketplaceView({ me, openChat, goProfile }: { me: User; openChat: (u: 
           <article key={l.id} className={card}>
             {l.videoUrl
               ? <VideoPlayer src={l.videoUrl} poster={l.videoPosterUrl} label={`Video of ${l.title}`} className="mb-3" />
-              : l.imageUrl && <img src={l.imageUrl} alt={`Photo of ${l.title}`} loading="lazy" decoding="async" width={640} height={352} className={`mb-3 h-44 w-full rounded-2xl object-cover ${l.sold ? 'opacity-50 grayscale' : ''}`} />}
+              : l.imageUrl && <img src={l.imageUrl} {...responsiveImg(l.imageUrl, '(max-width: 640px) 100vw, 480px')} alt={`Photo of ${l.title}`} loading="lazy" decoding="async" width={640} height={352} className={`mb-3 h-44 w-full rounded-2xl object-cover ${l.sold ? 'opacity-50 grayscale' : ''}`} />}
             <p className="text-xl font-extrabold text-slate-900 dark:text-white">₦{l.priceNaira.toLocaleString()}{l.sold && <span className="ml-2 rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold text-red-600 dark:bg-red-950">SOLD</span>}</p>
             <h2 className="mt-1 font-bold text-slate-900 dark:text-white">{l.title}</h2>
             {l.description && <p className="mt-1 text-sm">{l.description}</p>}
@@ -1321,7 +1521,7 @@ function MarketplaceView({ me, openChat, goProfile }: { me: User; openChat: (u: 
               <ReportBlockMenu targetType="listing" targetId={l.id} ownerId={l.sellerId} meId={me.id} ownerName={l.seller} onBlocked={() => void load()} />
               {l.sellerId === me.id && <>
                 <button onClick={() => void act(async () => { await api(`/api/listings/${l.id}`, { method: 'PATCH', body: JSON.stringify({ sold: !l.sold }) }); await load() }, l.sold ? 'Could not mark available' : 'Could not mark sold')} className={`${chip} ml-auto`}>{l.sold ? 'Mark available' : 'Mark sold'}</button>
-                <button onClick={() => void act(async () => { await api(`/api/listings/${l.id}`, { method: 'DELETE' }); await load() }, 'Could not delete listing')} className="text-xs font-semibold text-red-500">Delete</button>
+                <button onClick={() => void act(async () => { await api(`/api/listings/${l.id}`, { method: 'DELETE' }); await load() }, 'Could not delete listing')} className="text-xs font-semibold text-red-600">Delete</button>
               </>}
             </div>
           </article>

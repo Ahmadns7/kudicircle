@@ -103,8 +103,8 @@ async function copyText(text: string, label: string) {
 }
 
 function Stars({ avg, count }: { avg: number; count: number }) {
-  if (!count) return <span className="text-xs text-slate-400">No ratings yet</span>
-  return <span className="text-xs font-semibold text-amber-600">★ {avg.toFixed(1)} ({count})</span>
+  if (!count) return <span className="text-xs text-slate-500">No ratings yet</span>
+  return <span className="text-xs font-semibold text-amber-700">★ {avg.toFixed(1)} ({count})</span>
 }
 
 export default function DiscoveryHub({ user }: { user: any }) {
@@ -318,7 +318,7 @@ export default function DiscoveryHub({ user }: { user: any }) {
                     <li key={`${s.type}-${s.text}-${i}`}>
                       <button className="flex min-h-11 w-full items-center justify-between px-4 text-left text-sm hover:bg-slate-50 dark:hover:bg-slate-800"
                         onClick={() => { setQ(s.text.replace(/^@/, '')); setSuggestions([]); runSearch({ q: s.text.replace(/^@/, '') }).catch(err) }}>
-                        <span>{s.text}</span><span className="text-xs capitalize text-slate-400">{s.type}</span>
+                        <span>{s.text}</span><span className="text-xs capitalize text-slate-500">{s.type}</span>
                       </button>
                     </li>
                   ))}
@@ -378,7 +378,7 @@ export default function DiscoveryHub({ user }: { user: any }) {
                       }}>✕</button>
                   </span>
                 ))}
-                <button className="text-xs font-semibold text-red-500" onClick={async () => {
+                <button className="text-xs font-semibold text-red-600" onClick={async () => {
                   await api('/api/discovery/me/recent-searches', { method: 'DELETE' }).catch(err)
                   loadRecent().catch(() => {})
                 }}>Clear all</button>
@@ -406,7 +406,7 @@ export default function DiscoveryHub({ user }: { user: any }) {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h2 className="text-xl font-extrabold text-slate-900 dark:text-white">
-                    {selShare.name} <span className="text-sm font-semibold text-slate-400">@{selShare.username}</span>
+                    {selShare.name} <span className="text-sm font-semibold text-slate-500">@{selShare.username}</span>
                   </h2>
                   {selShare.headline && <p className="text-sm text-slate-500">{selShare.headline}</p>}
                   <p className="mt-1 flex flex-wrap gap-2 text-xs">
@@ -447,7 +447,7 @@ export default function DiscoveryHub({ user }: { user: any }) {
                         <span key={skill} className={smallChip}>
                           {skill}{group ? ` · ${group.count} endorsement${group.count === 1 ? '' : 's'}` : ''}
                           {selectedId !== meId && (
-                            <button className="ml-2 font-bold text-amber-600"
+                            <button className="ml-2 font-bold text-amber-700"
                               aria-label={`${group?.endorsedByMe ? 'Remove endorsement for' : 'Endorse'} ${skill}`}
                               onClick={async () => {
                                 try {
@@ -478,7 +478,7 @@ export default function DiscoveryHub({ user }: { user: any }) {
                       <li key={p.id} className="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800">
                         <p className="font-semibold">{p.title}</p>
                         {p.description && <p className="text-sm text-slate-500">{p.description}</p>}
-                        {p.linkUrl && <a className="text-sm font-semibold text-amber-600" href={p.linkUrl} target="_blank" rel="noreferrer">View work ↗</a>}
+                        {p.linkUrl && <a className="text-sm font-semibold text-amber-700" href={p.linkUrl} target="_blank" rel="noreferrer">View work ↗</a>}
                       </li>
                     ))}
                   </ul>
@@ -494,7 +494,7 @@ export default function DiscoveryHub({ user }: { user: any }) {
                       <p className="text-sm">“{rec.body}”</p>
                       <p className="mt-1 text-xs text-slate-500">— {rec.author} (@{rec.username}){rec.status !== 'visible' ? ` · ${rec.status}` : ''}</p>
                       {(rec.subjectId === meId || rec.authorId === meId) && rec.status !== 'requested' && (
-                        <button className="mt-1 text-xs font-semibold text-amber-600" onClick={async () => {
+                        <button className="mt-1 text-xs font-semibold text-amber-700" onClick={async () => {
                           try {
                             await api(`/api/discovery/recommendations/${rec.id}`, {
                               method: 'PATCH', body: JSON.stringify({ hidden: rec.status !== 'hidden' }),
@@ -546,7 +546,7 @@ export default function DiscoveryHub({ user }: { user: any }) {
                         <div className="min-w-0 flex-1">
                           <button className="font-bold text-slate-900 hover:underline dark:text-white"
                             onClick={() => openProfile(u.userId)}>{u.name}</button>
-                          <span className="text-sm text-slate-400"> @{u.username}{u.online ? ' · online' : ''}</span>
+                          <span className="text-sm text-slate-500"> @{u.username}{u.online ? ' · online' : ''}</span>
                           {u.headline && <p className="truncate text-sm text-slate-500">{u.headline}</p>}
                           <p className="flex flex-wrap gap-2 text-xs text-slate-500">
                             <Stars avg={u.ratingAvg} count={u.ratingCount} />
@@ -581,11 +581,11 @@ export default function DiscoveryHub({ user }: { user: any }) {
                   <h2 className="font-extrabold text-slate-900 dark:text-white">Compare freelancers</h2>
                   <table className="mt-3 w-full min-w-[560px] text-left text-sm">
                     <thead><tr>
-                      <th className="p-2 text-slate-400"> </th>
+                      <th className="p-2 text-slate-500"> </th>
                       {compared.map((f) => (
                         <th key={f.userId} className="p-2">
                           <button className="font-extrabold hover:underline" onClick={() => openProfile(f.userId)}>{f.name}</button>
-                          <span className="block text-xs font-semibold text-slate-400">@{f.username}</span>
+                          <span className="block text-xs font-semibold text-slate-500">@{f.username}</span>
                         </th>
                       ))}
                     </tr></thead>
@@ -628,7 +628,7 @@ export default function DiscoveryHub({ user }: { user: any }) {
                           <p className="font-bold text-slate-900 dark:text-white">{sv.title}{sv.featured ? ' ⭐' : ''}</p>
                           <p className="truncate text-sm text-slate-500">{sv.description}</p>
                           <p className="flex flex-wrap gap-2 text-xs text-slate-500">
-                            <button className="font-semibold text-amber-600" onClick={() => openProfile(sv.freelancerId)}>{sv.freelancer}</button>
+                            <button className="font-semibold text-amber-700" onClick={() => openProfile(sv.freelancerId)}>{sv.freelancer}</button>
                             <Stars avg={sv.ratingAvg} count={sv.ratingCount} />
                             <span>{sv.deliveryDays} day delivery</span>
                             {sv.skills.slice(0, 4).map((sk) => <span key={sk} className={smallChip}>{sk}</span>)}
@@ -651,7 +651,7 @@ export default function DiscoveryHub({ user }: { user: any }) {
                           <p className="font-bold text-slate-900 dark:text-white">{j.title}{j.featured ? ' ⭐' : ''}</p>
                           <p className="truncate text-sm text-slate-500">{j.description}</p>
                           <p className="flex flex-wrap gap-2 text-xs text-slate-500">
-                            <button className="font-semibold text-amber-600" onClick={() => openProfile(j.clientId)}>{j.client}</button>
+                            <button className="font-semibold text-amber-700" onClick={() => openProfile(j.clientId)}>{j.client}</button>
                             <Stars avg={j.ratingAvg} count={j.ratingCount} />
                             {j.deadline && <span>by {j.deadline.slice(0, 10)}</span>}
                             {j.skills.slice(0, 4).map((sk) => <span key={sk} className={smallChip}>{sk}</span>)}
@@ -677,7 +677,7 @@ export default function DiscoveryHub({ user }: { user: any }) {
                 : <ul className="mt-3 space-y-3">{people.map((p) => (
                   <li key={p.userId}>
                     <button className="font-bold hover:underline" onClick={() => openProfile(p.userId)}>{p.name}</button>
-                    <span className="text-sm text-slate-400"> @{p.username}</span>
+                    <span className="text-sm text-slate-500"> @{p.username}</span>
                     {p.headline && <p className="truncate text-sm text-slate-500">{p.headline}</p>}
                     <p className="text-xs text-slate-500">{p.reasons.join(' · ')}</p>
                   </li>
@@ -724,7 +724,7 @@ export default function DiscoveryHub({ user }: { user: any }) {
             <section className={card} aria-label="Profile completeness">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="font-extrabold text-slate-900 dark:text-white">Profile completeness</h2>
-                <span className="text-2xl font-extrabold text-amber-600">{completeness.score}%</span>
+                <span className="text-2xl font-extrabold text-amber-700">{completeness.score}%</span>
               </div>
               <div className="mt-2 h-3 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800" role="progressbar"
                 aria-valuenow={completeness.score} aria-valuemin={0} aria-valuemax={100} aria-label="Profile completeness">
@@ -734,7 +734,7 @@ export default function DiscoveryHub({ user }: { user: any }) {
                 {completeness.items.map((item) => (
                   <li key={item.key} className="flex items-start gap-2 text-sm">
                     <span aria-hidden="true">{item.done ? '✅' : item.earned > 0 ? '🟡' : '⬜'}</span>
-                    <span><b>{item.label}</b> <span className="text-slate-400">({item.earned}/{item.points})</span>
+                    <span><b>{item.label}</b> <span className="text-slate-500">({item.earned}/{item.points})</span>
                       {!item.done && <span className="block text-xs text-slate-500">{item.hint}</span>}</span>
                   </li>
                 ))}
@@ -817,8 +817,8 @@ export default function DiscoveryHub({ user }: { user: any }) {
                   {v.anonymous
                     ? <span className="font-semibold text-slate-500">Anonymous viewer</span>
                     : <button className="font-bold hover:underline" onClick={() => { setTab('discover'); openProfile(v.userId) }}>
-                        {v.name} <span className="font-semibold text-slate-400">@{v.username}</span></button>}
-                  <span className="text-xs text-slate-400">last viewed {v.viewedAt}</span>
+                        {v.name} <span className="font-semibold text-slate-500">@{v.username}</span></button>}
+                  <span className="text-xs text-slate-500">last viewed {v.viewedAt}</span>
                 </li>
               ))}</ul>}
           </section>
@@ -845,7 +845,7 @@ export default function DiscoveryHub({ user }: { user: any }) {
                   <p className="text-sm">{rec.status === 'requested' ? '⏳ Requested from ' + rec.author : `“${rec.body}”`}</p>
                   <p className="mt-1 text-xs text-slate-500">— {rec.author} · {rec.status}</p>
                   {rec.status !== 'requested' && (
-                    <button className="mt-1 text-xs font-semibold text-amber-600" onClick={async () => {
+                    <button className="mt-1 text-xs font-semibold text-amber-700" onClick={async () => {
                       try {
                         await api(`/api/discovery/recommendations/${rec.id}`, {
                           method: 'PATCH', body: JSON.stringify({ hidden: rec.status !== 'hidden' }),
@@ -940,9 +940,9 @@ export default function DiscoveryHub({ user }: { user: any }) {
             <section key={collection.id} className={card} aria-label={`Collection ${collection.name}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-extrabold text-slate-900 dark:text-white">
-                  📁 {collection.name} <span className="text-sm font-semibold text-slate-400">({collection.items.length})</span>
+                  📁 {collection.name} <span className="text-sm font-semibold text-slate-500">({collection.items.length})</span>
                 </h3>
-                <button className="min-h-11 text-sm font-semibold text-red-500" onClick={async () => {
+                <button className="min-h-11 text-sm font-semibold text-red-600" onClick={async () => {
                   if (!confirm(`Delete collection “${collection.name}”?`)) return
                   try {
                     await api(`/api/discovery/me/collections/${collection.id}`, { method: 'DELETE' })
@@ -960,7 +960,7 @@ export default function DiscoveryHub({ user }: { user: any }) {
                       : <span className="font-bold">{item.title}</span>}
                     <span className="text-slate-500">{item.subtitle}</span>
                     {item.priceKobo ? <span className="font-semibold">{naira(item.priceKobo)}</span> : null}
-                    <button className="ml-auto min-h-11 font-semibold text-red-500"
+                    <button className="ml-auto min-h-11 font-semibold text-red-600"
                       aria-label={`Remove ${item.title} from ${collection.name}`}
                       onClick={async () => {
                         try {

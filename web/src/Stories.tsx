@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { act, api, btn, card, chip, input, toast } from './ui'
+import { act, api, btn, card, chip, input, responsiveImg, toast } from './ui'
 import { VideoPicker, type VideoRef } from './Video'
 
 // Stories: tray + full-screen viewer anchored to the TOP of the
@@ -35,7 +35,7 @@ const STORY_MS = 5000
 
 function Avatar({ name, avatarUrl, size = 'h-10 w-10' }: { name: string; avatarUrl?: string; size?: string }) {
   return avatarUrl
-    ? <img src={avatarUrl} alt="" width={80} height={80} loading="lazy" decoding="async" className={`${size} shrink-0 rounded-full object-cover`} />
+    ? <img src={avatarUrl} {...responsiveImg(avatarUrl, '40px', [80, 160])} alt="" width={80} height={80} loading="lazy" decoding="async" className={`${size} shrink-0 rounded-full object-cover`} />
     : <span className={`grid ${size} shrink-0 place-items-center rounded-full bg-amber-100 font-extrabold text-amber-700 dark:bg-amber-950`}>{name.charAt(0).toUpperCase()}</span>
 }
 
@@ -212,7 +212,7 @@ export function StoryViewer({ groups, startAuthor, meId, goProfile, onClose, onC
             aria-label={`Video story by ${story.author}`}
             className="max-h-full w-full object-contain" />
         ) : story.imageUrl ? (
-          <img src={story.imageUrl} alt={`Story photo by ${story.author}`} decoding="async"
+          <img src={story.imageUrl} {...responsiveImg(story.imageUrl, '(max-width: 640px) 100vw, 480px')} alt={`Story photo by ${story.author}`} decoding="async"
             className="max-h-full w-full object-contain" />
         ) : null}
         {story.body && (
@@ -346,7 +346,7 @@ export function StoryTray({ me, goProfile }: { me: { id: number }; goProfile: (i
     <div className={`${card} mb-6`}>
       <div className="flex gap-4 overflow-x-auto pb-1">
         <button onClick={() => setAdding(!adding)} className="flex w-16 shrink-0 flex-col items-center gap-1.5 text-xs font-semibold">
-          <span className="grid h-14 w-14 place-items-center rounded-full border-2 border-dashed border-amber-500 text-2xl text-amber-600">+</span>
+          <span className="grid h-14 w-14 place-items-center rounded-full border-2 border-dashed border-amber-500 text-2xl text-amber-700">+</span>
           Your story
         </button>
         {tray.map((g) => {
@@ -372,7 +372,7 @@ export function StoryTray({ me, goProfile }: { me: { id: number }; goProfile: (i
             {video.videoUrl
               ? <video src={video.videoUrl} poster={video.videoPosterUrl || undefined} controls playsInline preload="metadata" className="max-h-56 w-full rounded-2xl object-contain" />
               : imageUrl
-                ? <img src={imageUrl} alt="Story photo preview" className="max-h-56 w-full rounded-2xl object-cover" />
+                ? <img src={imageUrl} {...responsiveImg(imageUrl, '(max-width: 640px) 100vw, 480px')} alt="Story photo preview" loading="lazy" decoding="async" className="max-h-56 w-full rounded-2xl object-cover" />
                 : <p className="min-h-24 whitespace-pre-wrap break-words text-center text-2xl font-bold">{draft || 'Your story text'}</p>}
             {caption && <p className="mt-2 text-center text-sm font-semibold">{caption}</p>}
           </div>
@@ -458,7 +458,7 @@ export function HighlightsRow({ userId, meId, goProfile }: { userId: number; meI
             aria-label={`View highlight ${st.highlightTitle || 'story'}`}>
             <span className="rounded-full bg-gradient-to-tr from-amber-400 to-orange-600 p-0.5">
               {st.videoPosterUrl || st.imageUrl
-                ? <img src={st.videoPosterUrl || st.imageUrl} alt="" loading="lazy" className="h-14 w-14 rounded-full object-cover" />
+                ? <img src={st.videoPosterUrl || st.imageUrl} {...responsiveImg(st.videoPosterUrl || st.imageUrl, '56px', [112, 224])} alt="" loading="lazy" decoding="async" className="h-14 w-14 rounded-full object-cover" />
                 : <span className={`grid h-14 w-14 place-items-center rounded-full bg-gradient-to-br ${BG[st.bgColor] ?? BG.amber} text-lg text-white`}>⭐</span>}
             </span>
             <span className="w-full truncate text-center">{st.highlightTitle || 'Highlight'}</span>

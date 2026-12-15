@@ -283,7 +283,7 @@ export function LanguageToggle({ compact = false }: { compact?: boolean }) {
   const { lang, setLang, t } = useI18n()
   const seg = (active: boolean) =>
     `min-h-11 rounded-full ${compact ? 'px-2.5' : 'px-4'} py-1.5 text-sm font-bold transition ${
-      active ? 'bg-amber-500 text-white' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`
+      active ? 'bg-amber-700 text-white' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`
   return (
     <div role="group" aria-label={t('lang.choose')}
       className="inline-flex items-center gap-1 rounded-full border border-slate-300 p-0.5 dark:border-slate-700">

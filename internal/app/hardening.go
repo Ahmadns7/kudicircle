@@ -31,9 +31,13 @@ import (
 // pointing at another host) will be blocked by img-src.
 const contentSecurityPolicy = "default-src 'self'; img-src 'self' data: blob:; " +
 	"style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; " +
+	"font-src 'self' data:; media-src 'self' blob:; worker-src 'self' blob:; " +
+	"manifest-src 'self'; frame-src 'none'; " +
 	"frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
 
-const permissionsPolicy = "camera=(), microphone=(), geolocation=(), payment=()"
+const permissionsPolicy = "camera=(), microphone=(), geolocation=(), payment=(), " +
+	"usb=(), bluetooth=(), serial=(), hid=(), midi=(), display-capture=(), " +
+	"browsing-topics=(), interest-cohort=()"
 
 // requestIsHTTPS reports whether this request arrived over HTTPS, directly
 // or via a TLS-terminating proxy/tunnel that sets X-Forwarded-Proto. Used
@@ -63,6 +67,7 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
+		h.Set("X-Permitted-Cross-Domain-Policies", "none")
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			// API responses carry per-user (authenticated) data and
 			// must never be stored by shared/browser caches. Handlers
@@ -89,6 +94,10 @@ const (
 	// normal mutation rate.
 	apiMutationLimit  = 600 // per minute per IP, all mutating /api routes
 	authMutationLimit = 120 // per minute per IP, mutating /api/auth routes
+	// Read ceiling: generous for the SPA's polling (and shared NAT),
+	// stops scripted scraping loops. Per-user content limits and the
+	// feed/landing caches (perf.go/abuse.go) do the finer work.
+	apiGetLimit = 3000 // per minute per IP, GET /api routes
 	// Blanket request-body ceiling for mutating /api routes. The largest
 	// legitimate body is a contract delivery (16MB cap in the handler);
 	// JSON bodies are capped at 1MB by readJSON and image uploads at 6MB
@@ -124,20 +133,32 @@ func (s *Server) allowAPIMutation(r *http.Request) bool {
 // cookie is the second layer. Safe methods and non-API paths pass through.
 func (s *Server) apiGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/") &&
+			!s.rateLimitAuth("api-get:"+s.clientIP(r), apiGetLimit, time.Minute) {
+			failTooMany(w, 60, "too many requests, slow down")
+			return
+		}
 		if isMutatingMethod(r.Method) && strings.HasPrefix(r.URL.Path, "/api/") {
 			if !checkOrigin(r) || strings.EqualFold(r.Header.Get("Sec-Fetch-Site"), "cross-site") {
 				fail(w, http.StatusForbidden, "cross-origin request blocked")
 				return
 			}
 			if !s.allowAPIMutation(r) {
-				fail(w, http.StatusTooManyRequests, "too many requests, slow down")
+				failTooMany(w, 60, "too many requests, slow down")
 				return
 			}
 			if r.Body != nil {
 				r.Body = http.MaxBytesReader(w, r.Body, apiMaxBodyBytes)
 			}
 		}
-		next.ServeHTTP(w, r)
+		rec := &statusRecorder{ResponseWriter: w}
+		next.ServeHTTP(rec, r)
+		// A successful write invalidates the landing/feed response
+		// caches (perf.go) so no read serves pre-write data.
+		if isMutatingMethod(r.Method) && strings.HasPrefix(r.URL.Path, "/api/") &&
+			rec.status != 0 && rec.status < 400 {
+			s.invalidateResponseCaches()
+		}
 		// Flush Web Push queued by notifications created in this request
 		// (notifyTx rows commit with their handler transaction).
 		if isMutatingMethod(r.Method) && strings.HasPrefix(r.URL.Path, "/api/") {
@@ -452,11 +473,17 @@ func (s *Server) serveUpload(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "not found")
 		return
 	}
+	// Responsive variant (?w=320 etc., perf.go). Falls through to the
+	// original for GIF/WebP/video or when the source is already small.
+	if s.serveThumb(w, r, name, full, info) {
+		return
+	}
 	h := w.Header()
 	h.Set("Content-Type", contentType)
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
-	h.Set("Cache-Control", "public, max-age=604800")
+	// Random upload names never change content: cache forever.
+	h.Set("Cache-Control", uploadCacheHeader)
 	h.Set("Content-Disposition", `inline; filename="`+name+`"`)
 	h.Set("ETag", fmt.Sprintf(`"%x-%x"`, info.Size(), info.ModTime().UnixNano()))
 	f, err := os.Open(full)

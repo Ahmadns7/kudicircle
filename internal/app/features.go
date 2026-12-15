@@ -203,56 +203,10 @@ func validAudience(a string) bool {
 
 // --- post enrichment (reactions, poll, shared original) ---
 
+// enrichPosts is implemented batched in perf.go (enrichPostsBatched):
+// a fixed handful of IN queries per page instead of 4-6 per post.
 func (s *Server) enrichPosts(posts []Post, viewer *User) {
-	for i := range posts {
-		p := &posts[i]
-		p.Reactions = map[string]int{}
-		if rows, err := s.db.Query(`SELECT kind,COUNT(*) FROM reactions WHERE post_id=? GROUP BY kind`, p.ID); err == nil {
-			for rows.Next() {
-				var kind string
-				var n int
-				if rows.Scan(&kind, &n) == nil {
-					p.Reactions[kind] = n
-				}
-			}
-			rows.Close()
-		}
-		_ = s.db.QueryRow(`SELECT kind FROM reactions WHERE post_id=? AND user_id=?`, p.ID, viewer.ID).Scan(&p.MyReaction)
-		// poll
-		if rows, err := s.db.Query(`SELECT o.id,o.label,(SELECT COUNT(*) FROM poll_votes v WHERE v.option_id=o.id)
-			FROM poll_options o WHERE o.post_id=? ORDER BY o.sort,o.id`, p.ID); err == nil {
-			var opts []PollOption
-			total := 0
-			for rows.Next() {
-				var o PollOption
-				if rows.Scan(&o.ID, &o.Label, &o.Votes) == nil {
-					opts = append(opts, o)
-					total += o.Votes
-				}
-			}
-			rows.Close()
-			if len(opts) > 0 {
-				for j := range opts {
-					if total > 0 {
-						opts[j].Percent = float64(opts[j].Votes) * 100 / float64(total)
-					}
-				}
-				poll := &Poll{Options: opts, TotalVotes: total}
-				_ = s.db.QueryRow(`SELECT option_id FROM poll_votes WHERE post_id=? AND user_id=?`, p.ID, viewer.ID).Scan(&poll.MyVote)
-				p.Poll = poll
-			}
-		}
-		// shared original (one level; only if still public/visible)
-		if p.SharedPostID != 0 {
-			if _, _, ok := s.canViewPost(viewer, p.SharedPostID); ok {
-				if shared, err := s.fetchPosts(viewer, `WHERE p.id=?`, p.SharedPostID); err == nil && len(shared) == 1 {
-					orig := shared[0]
-					orig.SharedPost = nil
-					p.SharedPost = &orig
-				}
-			}
-		}
-	}
+	s.enrichPostsBatched(posts, viewer)
 }
 
 // --- stories ---
@@ -290,6 +244,9 @@ func (s *Server) createStory(w http.ResponseWriter, r *http.Request, user *User)
 	}
 	if !validVideoURL(in.VideoURL) || !validPosterURL(in.VideoPosterURL) {
 		fail(w, 400, "invalid video")
+		return
+	}
+	if !s.checkContentGuards(w, r, user, "story", in.Body+" "+in.Caption) {
 		return
 	}
 	res, err := s.db.Exec(`INSERT INTO stories(author_id,body,image_url,video_url,video_poster_url,audience,bg_color,caption,expires_at)
@@ -462,6 +419,9 @@ func (s *Server) sharePost(w http.ResponseWriter, r *http.Request, user *User) {
 		rootID = sharedID
 		author = s.postAuthor(rootID)
 	}
+	if !s.checkContentGuards(w, r, user, "post", in.Body) {
+		return
+	}
 	res, err := s.db.Exec(`INSERT INTO posts(author_id,body,type,audience,shared_post_id) VALUES(?,?,'share','public',?)`,
 		user.ID, in.Body, rootID)
 	if err != nil {
@@ -505,6 +465,10 @@ func (s *Server) editPost(w http.ResponseWriter, r *http.Request, user *User) {
 	}
 	if in.Body == "" && imageURL == "" && sharedID == 0 {
 		fail(w, 400, "post body cannot be empty")
+		return
+	}
+	// Edits get the spam-link filter (not the creation rate limit).
+	if !s.checkSpamLinks(w, r, user, "post", in.Title+" "+in.Body) {
 		return
 	}
 	if _, err := s.db.Exec(`UPDATE posts SET body=?,title=?,audience=?,edited_at=datetime('now') WHERE id=? AND author_id=?`,

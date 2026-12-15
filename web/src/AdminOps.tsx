@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { EmptyState, api, btn, btnDanger, btnGhost, card, chip, input, toast } from './ui'
+import { EmptyState, ViewSkeleton, api, btn, btnDanger, btnGhost, card, chip, input, toast } from './ui'
 import { MaintenanceCard } from './Platform'
 
 // Items 13–16 UI: public fee transparency page (15), admin cash-out
@@ -37,7 +37,7 @@ export function FeesPage() {
     api<PublicFees>('/api/public/fees').then(setData).catch((e) => setError(e instanceof Error ? e.message : 'Could not load fees'))
   }, [])
   if (error) return <div className={card} role="alert"><p className="font-semibold">Could not load the fee list.</p><p className="mt-1 text-sm text-slate-500">{error}</p></div>
-  if (!data) return <p className={card}>Loading fees…</p>
+  if (!data) return <ViewSkeleton label="Loading fees…" />
   const ex = data.workedExample
   const lim = data.limits
   return (
@@ -52,7 +52,7 @@ export function FeesPage() {
           {data.items.map((f) => (
             <li key={f.key} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-3">
               <span className="min-w-40 font-bold text-slate-900 dark:text-white">{f.label}</span>
-              <span className="font-extrabold text-amber-600 dark:text-amber-400">
+              <span className="font-extrabold text-amber-700 dark:text-amber-400">
                 {f.percent !== undefined ? `${f.percent.toFixed(2).replace(/\.?0+$/, '')}%` : naira(f.flatKobo ?? 0)}
                 {f.days ? ` / ${f.days} days` : ''}
               </span>
@@ -60,7 +60,7 @@ export function FeesPage() {
             </li>
           ))}
         </ul>
-        {data.updatedAt && <p className="mt-2 text-xs text-slate-400">Live settings, last updated {data.updatedAt} UTC. The fee you see before confirming is the fee you pay.</p>}
+        {data.updatedAt && <p className="mt-2 text-xs text-slate-500">Live settings, last updated {data.updatedAt} UTC. The fee you see before confirming is the fee you pay.</p>}
       </section>
 
       <section className={`${card} mt-4`} aria-label="Worked example">
@@ -190,7 +190,7 @@ export function CashoutQueue() {
               </p>
               <p className="mt-1">
                 <b>{naira(c.amountKobo)}</b> <span className="text-slate-500">(fee {naira(c.feeKobo)}, net {naira(c.netKobo)})</span>{' '}
-                <span className="capitalize">{c.status}</span> <span className="text-xs text-slate-400">#{c.id} · {c.createdAt} UTC</span>
+                <span className="capitalize">{c.status}</span> <span className="text-xs text-slate-500">#{c.id} · {c.createdAt} UTC</span>
               </p>
               {c.riskFlags && (
                 <p className="mt-1 flex flex-wrap gap-1">
@@ -212,7 +212,7 @@ export function CashoutQueue() {
       )}
       {summary && summary.audit.length > 0 && (
         <details className="mt-4">
-          <summary className="cursor-pointer text-sm font-bold text-amber-600 dark:text-amber-400">Cash-out audit log ({summary.audit.length})</summary>
+          <summary className="cursor-pointer text-sm font-bold text-amber-700 dark:text-amber-400">Cash-out audit log ({summary.audit.length})</summary>
           <ul className="mt-2 space-y-1 text-xs text-slate-500">
             {summary.audit.map((a) => (
               <li key={a.id}>{a.createdAt} UTC · <b>{a.admin}</b> {pretty(a.action)} cash-out #{a.cashoutId} — {a.detail}</li>
@@ -284,7 +284,7 @@ function UsersTab() {
               <span className="min-w-48 flex-1">
                 <b className="text-slate-900 dark:text-white">{u.name}</b>{' '}
                 <span className="text-slate-500">@{u.username} · {u.email} · joined {u.createdAt} UTC</span>
-                <span className="block text-xs text-slate-400">
+                <span className="block text-xs text-slate-500">
                   {u.isAdmin ? 'admin · ' : ''}{u.isBanned ? 'banned · ' : ''}{u.emailVerified ? 'email verified' : 'email unverified'}{u.identityVerified ? ' · identity verified' : ''}{u.location ? ` · ${u.location}` : ''}
                 </span>
               </span>
@@ -376,7 +376,7 @@ function ModerationTab() {
       <div className="mt-3 flex flex-wrap gap-2">
         {['open', 'actioned', 'dismissed', 'all'].map((s) => (
           <button key={s} aria-pressed={status === s} onClick={() => setStatus(s)}
-            className={`min-h-11 rounded-full px-4 py-2 text-sm font-bold capitalize ${status === s ? 'bg-amber-500 text-white' : 'bg-slate-100 dark:bg-slate-800'}`}>{s}</button>
+            className={`min-h-11 rounded-full px-4 py-2 text-sm font-bold capitalize ${status === s ? 'bg-amber-700 text-white' : 'bg-slate-100 dark:bg-slate-800'}`}>{s}</button>
         ))}
         <input aria-label="Moderator note for the next action" value={note} onChange={(e) => setNote(e.target.value)}
           maxLength={1000} placeholder="Note for the next action (optional)"
@@ -476,9 +476,101 @@ function FlagsTab() {
   )
 }
 
+// --- 12: admin audit log viewer (filterable, paged) ---
+
+type AuditEntry = {
+  id: number; adminId: number; adminName: string; adminUsername?: string
+  action: string; targetType: string; targetId: number; detail: string; createdAt: string
+}
+
+function AuditTab() {
+  const [entries, setEntries] = useState<AuditEntry[]>([])
+  const [total, setTotal] = useState<number | null>(null)
+  const [q, setQ] = useState('')
+  const [action, setAction] = useState('')
+  const [targetType, setTargetType] = useState('')
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const [busy, setBusy] = useState(false)
+  const PAGE = 50
+
+  const load = useCallback(async (offset: number) => {
+    const params = new URLSearchParams({ limit: String(PAGE), offset: String(offset) })
+    if (q.trim()) params.set('q', q.trim())
+    if (action.trim()) params.set('action', action.trim())
+    if (targetType.trim()) params.set('targetType', targetType.trim())
+    if (from) params.set('from', from)
+    if (to) params.set('to', to)
+    try {
+      const d = await api<{ entries: AuditEntry[]; total: number }>(`/api/admin/audit-log?${params}`)
+      setTotal(d.total)
+      setEntries((prev) => (offset === 0 ? d.entries : [...prev, ...d.entries]))
+    } catch (e) {
+      // Fallback until registerAuditLogRoutes is wired in app.go: the
+      // older endpoint only supports an exact-action filter.
+      if ((e as { status?: number }).status !== 404) throw e
+      const old = new URLSearchParams({ limit: String(PAGE) })
+      if (action.trim()) old.set('action', action.trim())
+      const d = await api<{ entries: AuditEntry[] }>(`/api/admin/platform/audit-log?${old}`)
+      setTotal(null)
+      setEntries(d.entries)
+    }
+  }, [q, action, targetType, from, to])
+  useEffect(() => { load(0).catch(err) }, [load])
+
+  const field = 'min-h-11 rounded-full border border-slate-300 px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-800'
+  return (
+    <section className={card} aria-label="Admin audit log">
+      <h2 className="font-extrabold text-slate-900 dark:text-white">
+        Audit log{total !== null ? ` (${num(total)} matching)` : ''}
+      </h2>
+      <p className="mt-1 text-sm text-slate-500">Every recorded admin action, newest first. Times are UTC.</p>
+      <form className="mt-3 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); setBusy(true); load(0).catch(err).finally(() => setBusy(false)) }}>
+        <input aria-label="Search audit log" value={q} onChange={(e) => setQ(e.target.value)}
+          placeholder="Search action, detail or admin…" className={`${field} min-w-48 flex-1`} />
+        <input aria-label="Exact action filter" value={action} onChange={(e) => setAction(e.target.value)}
+          placeholder="action e.g. user.banned" className={field} />
+        <input aria-label="Target type filter" value={targetType} onChange={(e) => setTargetType(e.target.value)}
+          placeholder="target e.g. user" className={field} />
+        <label className="flex items-center gap-1 text-xs font-semibold text-slate-500">
+          From <input aria-label="Audit log from date" type="date" value={from} onChange={(e) => setFrom(e.target.value)} className={field} />
+        </label>
+        <label className="flex items-center gap-1 text-xs font-semibold text-slate-500">
+          To <input aria-label="Audit log to date" type="date" value={to} onChange={(e) => setTo(e.target.value)} className={field} />
+        </label>
+        <button className={btn} type="submit" disabled={busy}>Filter</button>
+        {(q || action || targetType || from || to) && (
+          <button className={btnGhost} type="button"
+            onClick={() => { setQ(''); setAction(''); setTargetType(''); setFrom(''); setTo('') }}>Clear</button>
+        )}
+      </form>
+      {entries.length === 0 ? <div className="mt-4"><EmptyState title="No audit entries match these filters." /></div> : (
+        <ul className="mt-4 space-y-2">
+          {entries.map((a) => (
+            <li key={a.id} className="rounded-2xl bg-slate-50 px-4 py-3 text-sm dark:bg-slate-800/60">
+              <b className="text-slate-900 dark:text-white">{pretty(a.action)}</b>{' '}
+              <span className="text-slate-500">
+                by {a.adminName || `admin #${a.adminId}`}{a.adminUsername ? ` (@${a.adminUsername})` : ''}
+                {a.targetType ? ` · ${pretty(a.targetType)} #${a.targetId}` : ''} · {a.createdAt} UTC
+              </span>
+              {a.detail && <span className="block break-words text-slate-500">{a.detail}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {total !== null && entries.length < total && (
+        <button className={`${btnGhost} mt-4`} disabled={busy}
+          onClick={() => { setBusy(true); load(entries.length).catch(err).finally(() => setBusy(false)) }}>
+          Load more ({num(entries.length)} of {num(total)})
+        </button>
+      )}
+    </section>
+  )
+}
+
 export function AdminOpsDashboard() {
   const [data, setData] = useState<Dashboard | null>(null)
-  const [tab, setTab] = useState<'overview' | 'cashouts' | 'users' | 'disputes' | 'moderation' | 'flags'>('overview')
+  const [tab, setTab] = useState<'overview' | 'cashouts' | 'users' | 'disputes' | 'moderation' | 'flags' | 'audit'>('overview')
   const load = useCallback(async () => setData(await api<Dashboard>('/api/admin/dashboard')), [])
   useEffect(() => { load().catch(err) }, [load])
   const q = data?.queues ?? {}
@@ -489,13 +581,14 @@ export function AdminOpsDashboard() {
     ['disputes', `Disputes${q.disputesOpen ? ` (${q.disputesOpen})` : ''}`],
     ['moderation', `Moderation${q.reportsOpen ? ` (${q.reportsOpen})` : ''}`],
     ['flags', `Flags${(q.abuseFlagsOpen ?? 0) + (q.referralsFlagged ?? 0) ? ` (${(q.abuseFlagsOpen ?? 0) + (q.referralsFlagged ?? 0)})` : ''}`],
+    ['audit', 'Audit log'],
   ]
   return (
     <div className="mt-4">
       <nav aria-label="Admin sections" className="mb-4 flex flex-wrap gap-2">
         {tabs.map(([key, label]) => (
           <button key={key} aria-pressed={tab === key} onClick={() => setTab(key)}
-            className={`min-h-11 rounded-full px-4 py-2 text-sm font-bold ${tab === key ? 'bg-amber-500 text-white' : 'bg-slate-100 dark:bg-slate-800'}`}>{label}</button>
+            className={`min-h-11 rounded-full px-4 py-2 text-sm font-bold ${tab === key ? 'bg-amber-700 text-white' : 'bg-slate-100 dark:bg-slate-800'}`}>{label}</button>
         ))}
         <button className={`${chip} ml-auto`} onClick={() => load().catch(err)}>↻ Refresh</button>
       </nav>
@@ -536,13 +629,14 @@ export function AdminOpsDashboard() {
               </div>
             </section>
           </div>
-        ) : <p className={card}>Loading admin overview…</p>
+        ) : <ViewSkeleton label="Loading admin overview…" />
       )}
       {tab === 'cashouts' && <CashoutQueue />}
       {tab === 'users' && <UsersTab />}
       {tab === 'disputes' && <DisputesTab />}
       {tab === 'moderation' && <ModerationTab />}
       {tab === 'flags' && <FlagsTab />}
+      {tab === 'audit' && <AuditTab />}
     </div>
   )
 }

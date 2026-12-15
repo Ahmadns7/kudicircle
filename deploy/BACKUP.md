@@ -38,9 +38,8 @@ Files (UTC timestamps, mode `0600`, backup dir mode `0700`):
 
 Backups contain password hashes and private contract-delivery files:
 treat every backup file as a secret. Backups on the same VM do not
-survive losing the VM — copy `~/mercureal-chat/backups/` off the VM
-regularly (e.g. `rsync -a ubuntu@VM:~/mercureal-chat/backups/ ./`),
-encrypt before third-party storage, and test a restore occasionally.
+survive losing the VM — use the encrypted off-VM copy below, and run
+the restore drill regularly.
 
 Useful commands:
 
@@ -58,6 +57,145 @@ Environment overrides for `backup.sh`: `DATA_DIR`, `BACKUP_DIR`,
 sqlite3 nor python3 exists it refuses to copy a live WAL database;
 stop the server and use `STOPPED_COPY=1` for an unverified plain copy
 (saved as `*.db.unverified`, exit non-zero so you notice).
+
+## Encrypted off-VM copy
+
+`backup.sh` can encrypt every artifact and copy the encrypted files
+off the VM after each run. Plaintext artifacts stay in `BACKUP_DIR`
+(the admin download and local restore use them); **only encrypted
+files leave the VM**. If `OFFVM_TARGET` is set without encryption the
+run refuses to copy plaintext and exits non-zero, unless you
+explicitly set `OFFVM_ALLOW_PLAINTEXT=1`.
+
+Encrypted files: `circle-<timestamp>.db.gz.age` (or `.enc`),
+`uploads-<timestamp>.tar.gz.age`, etc., each with a `.sha256`
+sidecar. They rotate together with their plaintext set.
+
+### Option A: age (preferred)
+
+Only the age **public** key (recipient) lives on the VM, so a VM
+compromise cannot decrypt off-VM backups. Generate the keypair on
+your own machine, keep the identity file in a password manager /
+offline, and put only the recipient on the VM:
+
+```bash
+# On your own machine (not the VM):
+age-keygen -o kudicircle-backup-identity.txt
+# prints: Public key: age1...   <- this goes on the VM
+# kudicircle-backup-identity.txt is the PRIVATE key: store it safely,
+# never commit it, never leave it on the VM day-to-day.
+```
+
+### Option B: openssl passphrase
+
+`BACKUP_ENCRYPTION=openssl` uses AES-256-CBC + PBKDF2 (600k
+iterations). It works everywhere but has no AEAD and the passphrase
+must live on the VM, so age is preferred. Put the passphrase in a
+mode-`0600` file (`BACKUP_PASSPHRASE_FILE`), not in shell history.
+
+### Configure (systemd)
+
+Create `~/mercureal-chat/backup.env` (mode `0600`, never committed;
+`kudicircle-backup.service` already loads it if present):
+
+```ini
+# age + rclone (e.g. Backblaze B2 / S3 / Drive remote named "b2"):
+BACKUP_ENCRYPTION=age
+AGE_RECIPIENT=age1replacewithyourpublickey
+OFFVM_TARGET=b2:kudicircle-backups
+OFFVM_METHOD=rclone
+```
+
+```ini
+# openssl + scp to another machine:
+BACKUP_ENCRYPTION=openssl
+BACKUP_PASSPHRASE_FILE=/home/ubuntu/mercureal-chat/backup-passphrase.txt
+OFFVM_TARGET=user@backup-host:/srv/kudicircle-backups
+OFFVM_METHOD=scp
+OFFVM_SSH_IDENTITY=/home/ubuntu/.ssh/id_ed25519
+```
+
+Then `sudo systemctl daemon-reload` (only if the unit file changed),
+run one backup by hand, and confirm the encrypted files arrived:
+
+```bash
+chmod 600 ~/mercureal-chat/backup.env
+sudo systemctl start kudicircle-backup.service
+journalctl -u kudicircle-backup.service -n 50 --no-pager
+# expect lines: encrypted: ...db.gz.age / off-VM copy: ... -> <target>
+rclone ls b2:kudicircle-backups   # or check the scp destination
+```
+
+Exact environment variables (all optional; defaults in `backup.sh`):
+
+| Variable | Meaning |
+|---|---|
+| `BACKUP_ENCRYPTION` | `none` (default), `age`, or `openssl` |
+| `AGE_RECIPIENT` | age public key (`age1...`) on the VM |
+| `AGE_RECIPIENT_FILE` | file with one age recipient per line |
+| `BACKUP_PASSPHRASE_FILE` | file whose first line is the openssl passphrase (0600) |
+| `BACKUP_PASSPHRASE` | openssl passphrase directly (file preferred) |
+| `OFFVM_TARGET` | rclone remote path (`b2:kudicircle-backups`) or scp target (`user@host:/path`) |
+| `OFFVM_METHOD` | `rclone`, `scp`, or `auto` (default: `@` in target → scp, else rclone) |
+| `OFFVM_SSH_IDENTITY` | SSH key file for scp |
+| `OFFVM_ALLOW_PLAINTEXT=1` | explicitly allow unencrypted off-VM copies (not recommended) |
+| `AGE_IDENTITY_FILE` | age **private** key file — restore/drill only, keep off the VM |
+
+A failed encryption or off-VM copy keeps the local backup but makes
+the run exit non-zero, so it shows up in the journal instead of
+failing silently. rclone remotes are configured once with
+`rclone config` as the `ubuntu` user (its config holds storage
+credentials — treat `~/.config/rclone/rclone.conf` as a secret).
+
+## Restore drill (prove backups work)
+
+`deploy/restore-drill.sh` copies the newest backup to a temp
+directory, verifies checksum, decrypts/decompresses if needed, and
+runs `integrity_check` + `foreign_key_check` + per-table row counts
+on the **copy**. It never reads or writes live data, and deletes the
+temp copy afterwards. Exit 0 = the backup restores cleanly.
+
+```bash
+# Plaintext latest backup:
+~/mercureal-chat/deploy/restore-drill.sh
+
+# Encrypted copy (bring the key only for the drill, remove after):
+AGE_IDENTITY_FILE=~/kudicircle-backup-identity.txt \
+  ~/mercureal-chat/deploy/restore-drill.sh
+# or: BACKUP_PASSPHRASE_FILE=~/mercureal-chat/backup-passphrase.txt \
+#       ~/mercureal-chat/deploy/restore-drill.sh
+
+# A specific file (e.g. one downloaded from off-VM storage):
+~/mercureal-chat/deploy/restore-drill.sh /tmp/circle-20261215T002336Z.db.gz.age
+```
+
+Expect a final `DRILL PASSED` line with row counts (including
+`users=N`). Run it **monthly**, after changing backup
+encryption/keys/targets, and before relying on a backup for a
+migration. A failed drill means backups are broken — fix that before
+you need them. Also drill an off-VM copy occasionally (download one
+first): that proves the remote copy and the key, not just the local
+files.
+
+## Restoring an encrypted backup
+
+Same runbook as below; `restore.sh` decrypts `.age`/`.enc` inputs
+first (checksum is verified on the encrypted file, integrity on the
+decrypted database):
+
+```bash
+sudo systemctl stop mercureal-chat
+AGE_IDENTITY_FILE=~/kudicircle-backup-identity.txt FORCE=1 \
+  ~/mercureal-chat/deploy/restore.sh \
+  ~/mercureal-chat/backups/circle-20261215T002336Z.db.gz.age
+# openssl instead: BACKUP_PASSPHRASE_FILE=... with a .db.gz.enc file
+sudo systemctl start mercureal-chat
+~/mercureal-chat/deploy/healthcheck.sh
+```
+
+Encrypted uploads archives decrypt the same way before extracting:
+`age -d -i "$AGE_IDENTITY_FILE" -o uploads-<timestamp>.tar.gz uploads-<timestamp>.tar.gz.age`
+(or `openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass file:...`).
 
 ## Download the latest backup (admin only)
 
@@ -162,7 +300,7 @@ uptime monitor pinging `https://kudicircle.duckdns.org/healthz`.
 
 ```bash
 cd ~/mercureal-chat
-chmod +x deploy/backup.sh deploy/restore.sh deploy/healthcheck.sh deploy/uptime-alert.sh
+chmod +x deploy/backup.sh deploy/restore.sh deploy/restore-drill.sh deploy/healthcheck.sh deploy/uptime-alert.sh
 sudo cp deploy/kudicircle-backup.service deploy/kudicircle-backup.timer \
         deploy/kudicircle-uptime.service deploy/kudicircle-uptime.timer \
         /etc/systemd/system/

@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ErrorBoundary, Skeleton, ViewSkeleton, api, btn, card, chip, input, toast } from './ui'
+import { ErrorBoundary, InfiniteSentinel, Skeleton, ViewSkeleton, api, btn, card, chip, input, responsiveImg, toast, useInfiniteList } from './ui'
 import { GuidedEmptyState, type FreelanceTarget } from './Onboarding'
 import { ShareButtons } from './Share'
 import { ReportBlockMenu, StepUpPrompt, stepUpReady } from './Trust'
@@ -9,18 +9,22 @@ import { VideoPicker, VideoPlayer } from './Video'
 
 // All Market UI is a separate chunk, loaded when Freelance first opens
 // (a static import of any Market export would defeat the split).
-const ContestsTab = lazy(() => import('./Market').then((m) => ({ default: m.ContestsTab })))
-const OffersTab = lazy(() => import('./Market').then((m) => ({ default: m.OffersTab })))
-const MarketMoreTab = lazy(() => import('./Market').then((m) => ({ default: m.MarketMoreTab })))
-const ServiceExtrasView = lazy(() => import('./Market').then((m) => ({ default: m.ServiceExtrasView })))
-const ContractMarketTools = lazy(() => import('./Market').then((m) => ({ default: m.ContractMarketTools })))
-const BadgesLine = lazy(() => import('./Market').then((m) => ({ default: m.BadgesLine })))
-const FavoriteButton = lazy(() => import('./Market').then((m) => ({ default: m.FavoriteButton })))
-const SendOfferButton = lazy(() => import('./Market').then((m) => ({ default: m.SendOfferButton })))
+// Named loaders double as tab-hover/touch prefetchers (item 2).
+const loadMarket = () => import('./Market')
+const loadAdminOps = () => import('./AdminOps')
+const loadGrowth = () => import('./Growth')
+const ContestsTab = lazy(() => loadMarket().then((m) => ({ default: m.ContestsTab })))
+const OffersTab = lazy(() => loadMarket().then((m) => ({ default: m.OffersTab })))
+const MarketMoreTab = lazy(() => loadMarket().then((m) => ({ default: m.MarketMoreTab })))
+const ServiceExtrasView = lazy(() => loadMarket().then((m) => ({ default: m.ServiceExtrasView })))
+const ContractMarketTools = lazy(() => loadMarket().then((m) => ({ default: m.ContractMarketTools })))
+const BadgesLine = lazy(() => loadMarket().then((m) => ({ default: m.BadgesLine })))
+const FavoriteButton = lazy(() => loadMarket().then((m) => ({ default: m.FavoriteButton })))
+const SendOfferButton = lazy(() => loadMarket().then((m) => ({ default: m.SendOfferButton })))
 // Growth cards (referrals + push) are their own chunk too.
-const CashoutQueue = lazy(() => import('./AdminOps').then((m) => ({ default: m.CashoutQueue })))
-const ReferralCard = lazy(() => import('./Growth').then((m) => ({ default: m.ReferralCard })))
-const PushSettingsCard = lazy(() => import('./Growth').then((m) => ({ default: m.PushSettingsCard })))
+const CashoutQueue = lazy(() => loadAdminOps().then((m) => ({ default: m.CashoutQueue })))
+const ReferralCard = lazy(() => loadGrowth().then((m) => ({ default: m.ReferralCard })))
+const PushSettingsCard = lazy(() => loadGrowth().then((m) => ({ default: m.PushSettingsCard })))
 
 // Freelancing + test-mode wallet for KudiCircle. Original UI.
 // All money is integer kobo from the API; displayed as ₦ with 2 decimals.
@@ -49,8 +53,8 @@ function TestModeBanner() {
 }
 
 function Stars({ avg, count }: { avg: number; count: number }) {
-  if (!count) return <span className="text-xs text-slate-400">No ratings yet</span>
-  return <span className="text-xs font-semibold text-amber-600">★ {avg.toFixed(1)} ({count} review{count === 1 ? '' : 's'})</span>
+  if (!count) return <span className="text-xs text-slate-500">No ratings yet</span>
+  return <span className="text-xs font-semibold text-amber-700">★ {avg.toFixed(1)} ({count} review{count === 1 ? '' : 's'})</span>
 }
 
 // --- types ---
@@ -152,13 +156,13 @@ function txMeta(kind: string, amountKobo: number): { icon: WalletIconName; label
   const k = kind.toLowerCase()
   if (k.includes('refund')) return { icon: 'refund', label: 'Refund', tint: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-300' }
   if (k.includes('deposit')) return { icon: 'deposit', label: 'Deposit', tint: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-300' }
-  if (k.includes('cashout') || k.includes('cash_out') || k.includes('withdraw')) return { icon: 'cashout', label: 'Cash-out', tint: 'bg-amber-50 text-amber-600 dark:bg-amber-950 dark:text-amber-300' }
+  if (k.includes('cashout') || k.includes('cash_out') || k.includes('withdraw')) return { icon: 'cashout', label: 'Cash-out', tint: 'bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300' }
   if (k.includes('escrow') && (k.includes('release') || k.includes('payout') || k.includes('paid'))) return { icon: 'unlock', label: 'Escrow release', tint: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-300' }
   if (k.includes('escrow') || k.includes('hold')) return { icon: 'lock', label: 'Escrow', tint: 'bg-orange-50 text-orange-600 dark:bg-orange-950 dark:text-orange-300' }
   if (k.includes('commission') || k.includes('fee')) return { icon: 'percent', label: 'Fee', tint: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-300' }
-  if (k.includes('featured')) return { icon: 'star', label: 'Featured', tint: 'bg-amber-50 text-amber-600 dark:bg-amber-950 dark:text-amber-300' }
+  if (k.includes('featured')) return { icon: 'star', label: 'Featured', tint: 'bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300' }
   if (k.includes('referral') || k.includes('bonus') || k.includes('reward')) return { icon: 'gift', label: 'Reward', tint: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-300' }
-  if (k.includes('contest') || k.includes('prize')) return { icon: 'star', label: 'Contest', tint: 'bg-amber-50 text-amber-600 dark:bg-amber-950 dark:text-amber-300' }
+  if (k.includes('contest') || k.includes('prize')) return { icon: 'star', label: 'Contest', tint: 'bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300' }
   return amountKobo >= 0
     ? { icon: 'in', label: 'Money in', tint: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-300' }
     : { icon: 'out', label: 'Money out', tint: 'bg-rose-50 text-rose-500 dark:bg-rose-950 dark:text-rose-300' }
@@ -288,7 +292,7 @@ export function WalletView({ me }: { me: Me }) {
       <nav aria-label="Wallet actions" className="list-in grid grid-cols-3 gap-2 sm:gap-3">
         <button type="button" aria-pressed={panel === 'deposit'} className={quickAction(panel === 'deposit')}
           onClick={() => { setPanel('deposit'); scrollTo(panelRef) }}>
-          <span className="grid h-10 w-10 place-items-center rounded-full bg-amber-500 text-white"><WalletIcon name="deposit" /></span>
+          <span className="grid h-10 w-10 place-items-center rounded-full bg-amber-700 text-white"><WalletIcon name="deposit" /></span>
           {t('wallet.deposit')}
         </button>
         <button type="button" aria-pressed={panel === 'cashout'} className={quickAction(panel === 'cashout')}
@@ -309,7 +313,7 @@ export function WalletView({ me }: { me: Me }) {
           {panel === 'deposit' ? (
             <>
               <h2 className="flex items-center gap-2 text-lg font-extrabold text-slate-900 dark:text-white">
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-amber-50 text-amber-600 dark:bg-amber-950 dark:text-amber-300"><WalletIcon name="deposit" /></span>
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300"><WalletIcon name="deposit" /></span>
                 {t('wallet.addTestMoney')}
               </h2>
               <p className="mt-2 text-sm text-slate-500">
@@ -331,7 +335,7 @@ export function WalletView({ me }: { me: Me }) {
               <label className="mt-4 block text-sm font-semibold text-slate-700 dark:text-slate-200">
                 {t('wallet.amount')}
                 <span className="relative mt-1.5 block">
-                  <span aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-lg font-extrabold text-slate-400">₦</span>
+                  <span aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-lg font-extrabold text-slate-500">₦</span>
                   <input aria-label="Deposit amount in naira" inputMode="decimal" value={depositAmt}
                     onChange={(e) => setDepositAmt(e.target.value)} placeholder="0.00"
                     className={`${input} h-14 pl-9 text-lg font-extrabold tabular-nums sm:text-lg`} />
@@ -412,7 +416,7 @@ export function WalletView({ me }: { me: Me }) {
               <label className="mt-4 block text-sm font-semibold text-slate-700 dark:text-slate-200">
                 {t('wallet.amount')}
                 <span className="relative mt-1.5 block">
-                  <span aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-lg font-extrabold text-slate-400">₦</span>
+                  <span aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-lg font-extrabold text-slate-500">₦</span>
                   <input aria-label="Cash-out amount in naira" inputMode="decimal" value={cashoutAmt}
                     onChange={(e) => setCashoutAmt(e.target.value)} placeholder="0.00"
                     className={`${input} h-14 pl-9 text-lg font-extrabold tabular-nums sm:text-lg`} />
@@ -439,7 +443,7 @@ export function WalletView({ me }: { me: Me }) {
               )}
               <div className="mt-4 rounded-2xl border border-slate-200 p-4 [&_input]:max-w-full dark:border-slate-800">
                 <p className="mb-3 flex items-center gap-2 text-sm font-extrabold text-slate-900 dark:text-white">
-                  <WalletIcon name="shield" className="h-5 w-5 text-amber-600 dark:text-amber-400" /> Confirm it&apos;s you
+                  <WalletIcon name="shield" className="h-5 w-5 text-amber-700 dark:text-amber-400" /> Confirm it&apos;s you
                 </p>
                 <StepUpPrompt totpEnabled={totpEnabled} password={stepPassword} setPassword={setStepPassword}
                   code={stepCode} setCode={setStepCode} actionLabel="this cash-out" />
@@ -473,7 +477,7 @@ export function WalletView({ me }: { me: Me }) {
           <ul className="list-stagger mt-2 divide-y divide-slate-100 dark:divide-slate-800">
             {wallet.cashouts.map((c) => (
               <li key={c.id} className="list-in flex items-center gap-3 py-3">
-                <span aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-amber-50 text-amber-600 dark:bg-amber-950 dark:text-amber-300">
+                <span aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
                   <WalletIcon name="cashout" />
                 </span>
                 <div className="min-w-0 flex-1">
@@ -528,11 +532,11 @@ export function WalletView({ me }: { me: Me }) {
                         {funded ? 'You funded' : 'Earning'}
                       </span>
                     </p>
-                    <p className="mt-0.5 text-xs text-slate-400">Contract #{c.id} · {(c.commissionBps / 100).toFixed(2)}% commission on release</p>
+                    <p className="mt-0.5 text-xs text-slate-500">Contract #{c.id} · {(c.commissionBps / 100).toFixed(2)}% commission on release</p>
                   </div>
                   <p className="shrink-0 text-right">
                     <span className="block font-extrabold tabular-nums text-slate-900 dark:text-white">{naira(c.remainingKobo ?? c.amountKobo)}</span>
-                    <span className="block text-[11px] font-semibold text-slate-400">in escrow</span>
+                    <span className="block text-[11px] font-semibold text-slate-500">in escrow</span>
                   </p>
                 </li>
               )
@@ -568,7 +572,7 @@ export function WalletView({ me }: { me: Me }) {
       <section aria-label="Fees" className={`${card} list-in`}>
         <h2 className="flex items-center gap-2 text-lg font-extrabold text-slate-900 dark:text-white">
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-300"><WalletIcon name="percent" /></span>
-          Fees <span className="text-sm font-semibold text-slate-400">(test mode)</span>
+          Fees <span className="text-sm font-semibold text-slate-500">(test mode)</span>
         </h2>
         <dl className="mt-3 grid grid-cols-2 gap-2">
           {([
@@ -579,7 +583,7 @@ export function WalletView({ me }: { me: Me }) {
           ] as [string, string, WalletIconName][]).map(([label, value, icon]) => (
             <div key={label} className="min-w-0 rounded-2xl bg-slate-50 px-4 py-3 dark:bg-slate-800/60">
               <dt className="flex items-center gap-1.5 text-xs font-semibold text-slate-500">
-                <WalletIcon name={icon} className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" /> {label}
+                <WalletIcon name={icon} className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" /> {label}
               </dt>
               <dd className="mt-1 break-words font-extrabold tabular-nums text-slate-900 dark:text-white">{value}</dd>
             </div>
@@ -621,7 +625,7 @@ export function WalletView({ me }: { me: Me }) {
                       )}
                     </p>
                     {tx.memo && <p className="mt-0.5 break-words text-sm text-slate-500">{tx.memo}</p>}
-                    <p className="mt-0.5 text-xs text-slate-400">
+                    <p className="mt-0.5 text-xs text-slate-500">
                       <time title={`${tx.createdAt} UTC`}>{formatTxDate(tx.createdAt)}</time>
                       {tx.contractId > 0 ? ` · contract #${tx.contractId}` : ''} · balance {naira(tx.balanceAfterKobo)}
                     </p>
@@ -677,7 +681,7 @@ function AdminMoney() {
       <button className={`${chip} mt-3`} onClick={async () => {
         try { setBooks(await api('/api/admin/check-books')) } catch (e) { err(e) }
       }}>Check books</button>
-      {books && <p className={`mt-2 text-sm font-semibold ${books.ok ? 'text-green-600' : 'text-red-500'}`}>
+      {books && <p className={`mt-2 text-sm font-semibold ${books.ok ? 'text-green-700' : 'text-red-600'}`}>
         {books.ok ? '✓ Ledger balances and stored balances match.' : '⚠ ' + books.problems.join('; ')}
       </p>}
 
@@ -775,7 +779,11 @@ export function FreelanceView({ me, goProfile, openChat, target, onTargetConsume
       <TestModeBanner />
       <div className="mb-5 flex flex-wrap gap-2">
         {([['freelancers', t('jobs.freelancers')], ['services', t('jobs.services')], ['jobs', t('jobs.jobs')], ['contests', t('jobs.contests')], ['offers', t('jobs.offers')], ['contracts', t('jobs.myContracts')], ['more', t('jobs.alertsAnalytics')], ['mine', t('jobs.myProfile')]] as const).map(([key, label]) => (
-          <button key={key} onClick={() => setTab(key)} aria-pressed={tab === key} className={tab === key ? btn : chip}>{label}</button>
+          <button key={key} onClick={() => setTab(key)} aria-pressed={tab === key}
+            onMouseEnter={() => { if (key === 'contests' || key === 'offers' || key === 'more') void loadMarket().catch(() => {}) }}
+            onTouchStart={() => { if (key === 'contests' || key === 'offers' || key === 'more') void loadMarket().catch(() => {}) }}
+            onFocus={() => { if (key === 'contests' || key === 'offers' || key === 'more') void loadMarket().catch(() => {}) }}
+            className={tab === key ? btn : chip}>{label}</button>
         ))}
       </div>
       {tab === 'freelancers' && <FreelancersTab goProfile={goProfile} me={me} goMine={() => setTab('mine')} />}
@@ -795,11 +803,11 @@ function FreelancerCard({ f, goProfile, me }: { f: Freelancer; goProfile: (id: n
     <article className={card}>
       <div className="flex items-center gap-3">
         {f.avatarUrl
-          ? <img loading="lazy" decoding="async" src={f.avatarUrl} alt="" width={48} height={48} className="h-12 w-12 rounded-full object-cover" />
+          ? <img loading="lazy" decoding="async" src={f.avatarUrl} {...responsiveImg(f.avatarUrl, '48px', [96, 192])} alt="" width={48} height={48} className="h-12 w-12 rounded-full object-cover" />
           : <span className="grid h-12 w-12 place-items-center rounded-full bg-amber-100 font-extrabold text-amber-700 dark:bg-amber-950">{f.name.charAt(0).toUpperCase()}</span>}
         <div className="min-w-0 flex-1">
           <button onClick={() => goProfile(f.userId)} className="block truncate font-extrabold text-slate-900 dark:text-white">
-            {f.name}{f.featured && <span className="ml-2 rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-white">Featured</span>}
+            {f.name}{f.featured && <span className="ml-2 rounded-full bg-amber-700 px-2 py-0.5 text-[11px] font-bold text-white">Featured</span>}
           </button>
           <p className="truncate text-sm text-slate-500">{f.headline}</p>
           <p className="text-xs text-slate-500">@{f.username} · {f.availability}{f.online ? ' · online' : ''} · {f.completedCount} completed</p>
@@ -817,9 +825,9 @@ function FreelancerCard({ f, goProfile, me }: { f: Freelancer; goProfile: (id: n
         <div className="mt-3 grid grid-cols-3 gap-2">
           {f.portfolio.slice(0, 6).map((p, i) => (
             <div key={i} className="min-w-0">
-              {p.imageUrl && <img loading="lazy" decoding="async" src={p.imageUrl} alt={p.title ? `Portfolio: ${p.title}` : 'Portfolio image'} width={320} height={160} className="h-20 w-full rounded-2xl object-cover" />}
+              {p.imageUrl && <img loading="lazy" decoding="async" src={p.imageUrl} {...responsiveImg(p.imageUrl, '(max-width: 640px) 100vw, 320px')} alt={p.title ? `Portfolio: ${p.title}` : 'Portfolio image'} width={320} height={160} className="h-20 w-full rounded-2xl object-cover" />}
               <p className="mt-1 truncate text-xs font-semibold">{p.linkUrl
-                ? <a href={p.linkUrl} target="_blank" rel="noreferrer" className="text-amber-600 underline">{p.title}</a>
+                ? <a href={p.linkUrl} target="_blank" rel="noreferrer" className="text-amber-700 underline">{p.title}</a>
                 : p.title}</p>
             </div>
           ))}
@@ -843,7 +851,7 @@ function FreelancerCard({ f, goProfile, me }: { f: Freelancer; goProfile: (id: n
       {f.reviews && f.reviews.length > 0 && (
         <ul className="mt-3 space-y-1 text-sm">
           {f.reviews.slice(0, 3).map((r) => (
-            <li key={r.id}><span className="font-semibold text-amber-600">{'★'.repeat(r.stars)}</span> {r.body} <span className="text-xs text-slate-400">— {r.reviewer}</span></li>
+            <li key={r.id}><span className="font-semibold text-amber-700">{'★'.repeat(r.stars)}</span> {r.body} <span className="text-xs text-slate-500">— {r.reviewer}</span></li>
           ))}
         </ul>
       )}
@@ -906,6 +914,7 @@ function ServicesTab({ me, goProfile, focusServiceId, goMine, goJobs }: { me: Me
     setServices(await api<Service[]>(`/api/services?q=${encodeURIComponent(q)}`))
   }, [q])
   useEffect(() => { load().catch(() => setServices([])) }, [load])
+  const windowed = useInfiniteList(services, 12, q)
   // Arrived via a shared /share/services/{id} link: scroll to that card.
   useEffect(() => {
     if (!focusServiceId || services.length === 0) return
@@ -929,14 +938,14 @@ function ServicesTab({ me, goProfile, focusServiceId, goMine, goJobs }: { me: Me
                   ]} />
           </div>
         )}
-        {services.map((sv) => (
+        {windowed.visible.map((sv) => (
           <article key={sv.id} id={`service-${sv.id}`}
-            className={`${card} ${focusServiceId === sv.id ? 'ring-2 ring-amber-500' : ''}`}>
+            className={`${card} kc-cv ${focusServiceId === sv.id ? 'ring-2 ring-amber-500' : ''}`}>
             {sv.videoUrl
               ? <VideoPlayer src={sv.videoUrl} poster={sv.videoPosterUrl} label={`Video for ${sv.title}`} className="mb-3" />
-              : sv.images[0] && <img loading="lazy" decoding="async" src={sv.images[0]} alt={`Photo for ${sv.title}`} width={640} height={320} className="mb-3 h-40 w-full rounded-2xl object-cover" />}
+              : sv.images[0] && <img loading="lazy" decoding="async" src={sv.images[0]} {...responsiveImg(sv.images[0], '(max-width: 640px) 100vw, 480px')} alt={`Photo for ${sv.title}`} width={640} height={320} className="mb-3 h-40 w-full rounded-2xl object-cover" />}
             <p className="text-xl font-extrabold text-slate-900 dark:text-white">{naira(sv.priceKobo)}
-              {sv.featured && <span className="ml-2 rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-white">Featured</span>}</p>
+              {sv.featured && <span className="ml-2 rounded-full bg-amber-700 px-2 py-0.5 text-[11px] font-bold text-white">Featured</span>}</p>
             <h3 className="mt-1 font-bold text-slate-900 dark:text-white">{sv.title}</h3>
             <p className="mt-1 text-sm">{sv.description}</p>
             <p className="mt-2 text-xs text-slate-500">{sv.deliveryDays}-day delivery · {sv.skills.join(', ')}</p>
@@ -963,6 +972,8 @@ function ServicesTab({ me, goProfile, focusServiceId, goMine, goJobs }: { me: Me
           </article>
         ))}
       </div>
+      <InfiniteSentinel sentinelRef={windowed.sentinelRef} hasMore={windowed.hasMore}
+        showMore={windowed.showMore} label="Show more services" />
     </div>
   )
 }
@@ -989,6 +1000,7 @@ function JobsTab({ me, goProfile, openChat, goMine, openJobId }: {
   useEffect(() => { load().catch(() => {}) }, [load])
   const open = useCallback(async (id: number) => { setOpeningId(id); try { setOpenJob(await api<Job>(`/api/jobs/${id}`)) } catch (e) { err(e) } finally { setOpeningId(null) } }, [])
   // Arrived via a shared /share/jobs/{id} link: open that job once.
+  const windowed = useInfiniteList(jobs, 15, q)
   const openedDeepLink = useRef(0)
   useEffect(() => {
     if (openJobId && openedDeepLink.current !== openJobId) {
@@ -1025,7 +1037,7 @@ function JobsTab({ me, goProfile, openChat, goMine, openJobId }: {
             {mine.map((j) => (
               <article key={j.id} className={card}>
                 <p className="font-bold text-slate-900 dark:text-white">{j.title}
-                  {j.featured && <span className="ml-2 rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-white">Featured</span>}</p>
+                  {j.featured && <span className="ml-2 rounded-full bg-amber-700 px-2 py-0.5 text-[11px] font-bold text-white">Featured</span>}</p>
                 <p className="text-sm text-slate-500">{naira(j.budgetKobo)} · {j.status} · {j.proposalCount} proposals</p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   <button className={chip} disabled={openingId === j.id} onClick={() => open(j.id)}>{openingId === j.id ? t('jobs.opening') : t('jobs.viewProposals')}</button>
@@ -1067,10 +1079,10 @@ function JobsTab({ me, goProfile, openChat, goMine, openJobId }: {
                   { label: '🛠️ List a service', onClick: goMine },
                 ]} />
         )}
-        {jobs.map((j) => (
-          <article key={j.id} className={card}>
+        {windowed.visible.map((j) => (
+          <article key={j.id} className={`${card} kc-cv`}>
             <p className="text-lg font-extrabold text-slate-900 dark:text-white">{naira(j.budgetKobo)}
-              {j.featured && <span className="ml-2 rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-white">Featured</span>}</p>
+              {j.featured && <span className="ml-2 rounded-full bg-amber-700 px-2 py-0.5 text-[11px] font-bold text-white">Featured</span>}</p>
             <h3 className="mt-1 font-bold text-slate-900 dark:text-white">{j.title}</h3>
             <p className="mt-1 text-sm">{j.description}</p>
             <p className="mt-2 text-xs text-slate-500">{j.skills.join(', ')}{j.deadline ? ` · deadline ${j.deadline}` : ''} · {j.proposalCount} proposals</p>
@@ -1086,6 +1098,8 @@ function JobsTab({ me, goProfile, openChat, goMine, openJobId }: {
           </article>
         ))}
       </div>
+      <InfiniteSentinel sentinelRef={windowed.sentinelRef} hasMore={windowed.hasMore}
+        showMore={windowed.showMore} label="Show more jobs" />
       {openJob && <JobDetail me={me} job={openJob} close={() => setOpenJob(null)} reload={async () => { await load(); await open(openJob.id) }} openChat={openChat} goMine={() => { setOpenJob(null); goMine() }} />}
     </div>
   )
@@ -1298,11 +1312,11 @@ function ContractDetail({ me, contract: c, refresh, openChat }: {
         <div key={d.id} className="mt-3 rounded-2xl bg-slate-50 p-4 dark:bg-slate-800">
           <p className="text-sm"><b>Delivery</b> · {d.createdAt} UTC</p>
           {d.note && <p className="mt-1 text-sm">{d.note}</p>}
-          {d.linkUrl && <a href={d.linkUrl} target="_blank" rel="noreferrer" className="text-sm font-semibold text-amber-600 underline">{d.linkUrl}</a>}
+          {d.linkUrl && <a href={d.linkUrl} target="_blank" rel="noreferrer" className="text-sm font-semibold text-amber-700 underline">{d.linkUrl}</a>}
           <div className="mt-2 flex flex-wrap gap-2">
             {d.files.map((f) => (
               <a key={f.id} href={f.url} target="_blank" rel="noreferrer">
-                <img loading="lazy" decoding="async" src={f.url} alt="Delivery file" width={96} height={96} className="h-24 w-24 rounded-2xl object-cover" />
+                <img loading="lazy" decoding="async" src={f.url} {...responsiveImg(f.url, '96px', [96, 192])} alt="Delivery file" width={96} height={96} className="h-24 w-24 rounded-2xl object-cover" />
               </a>
             ))}
           </div>
@@ -1415,8 +1429,8 @@ function ContractDetail({ me, contract: c, refresh, openChat }: {
       <ErrorBoundary fallback={null}><Suspense fallback={null}><ContractMarketTools me={me} contract={c} refresh={refresh} /></Suspense></ErrorBoundary>
       {c.reviews?.map((r) => (
         <p key={r.id} className="mt-2 text-sm">
-          <span className="font-semibold text-amber-600">{'★'.repeat(r.stars)}</span> {r.body}
-          <span className="text-xs text-slate-400"> — {r.reviewer}</span>
+          <span className="font-semibold text-amber-700">{'★'.repeat(r.stars)}</span> {r.body}
+          <span className="text-xs text-slate-500"> — {r.reviewer}</span>
         </p>
       ))}
     </div>
@@ -1443,7 +1457,7 @@ function MyFreelanceTab({ me }: { me: Me }) {
     setServices(await api<Service[]>('/api/services?mine=1').catch(() => []))
   }, [me.id])
   useEffect(() => { load() }, [load])
-  if (!loaded) return <p className={card}>Loading…</p>
+  if (!loaded) return <ViewSkeleton label="Loading contracts…" />
   return (
     <div>
       <div className={card}>
@@ -1506,7 +1520,7 @@ function MyFreelanceTab({ me }: { me: Me }) {
               await load(); toast('Freelancer profile saved', 'success')
             } catch (e) { err(e) }
           }}>Save profile</button>
-          {profile && <button className="text-sm font-semibold text-red-500" onClick={async () => {
+          {profile && <button className="text-sm font-semibold text-red-600" onClick={async () => {
             if (!confirm('Remove your freelancer profile? Services will be paused.')) return
             try { await api('/api/me/freelancer', { method: 'DELETE' }); await load() } catch (e) { err(e) }
           }}>Remove profile</button>}
@@ -1534,7 +1548,7 @@ function MyFreelanceTab({ me }: { me: Me }) {
           </select>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          {svc.images.map((img) => <img loading="lazy" decoding="async" key={img} src={img} alt="Service photo" width={64} height={64} className="h-16 w-16 rounded-2xl object-cover" />)}
+          {svc.images.map((img) => <img loading="lazy" decoding="async" key={img} src={img} {...responsiveImg(img, '64px', [64, 128])} alt="Service photo" width={64} height={64} className="h-16 w-16 rounded-2xl object-cover" />)}
           <label className={`${chip} cursor-pointer`}>📷 Images (max 3)
             <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" className="hidden"
               onChange={async (e) => {
@@ -1571,7 +1585,7 @@ function MyFreelanceTab({ me }: { me: Me }) {
             <div key={sv.id} className="flex flex-wrap items-center gap-2 text-sm">
               <span className="min-w-0 flex-1">
                 <b>{sv.title}</b> · {naira(sv.priceKobo)} · {sv.status}
-                {sv.featured && <span className="ml-2 rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-white">Featured</span>}
+                {sv.featured && <span className="ml-2 rounded-full bg-amber-700 px-2 py-0.5 text-[11px] font-bold text-white">Featured</span>}
               </span>
               <button className={chip} onClick={() => {
                 setEditingSvc(sv.id)

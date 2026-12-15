@@ -343,7 +343,7 @@ func (s *Server) uploadVideo(w http.ResponseWriter, r *http.Request, user *User)
 		defer poster.Close()
 		if ph.Size > 0 && ph.Size <= maxVideoPosterByte {
 			if data, rerr := io.ReadAll(io.LimitReader(poster, maxVideoPosterByte+1)); rerr == nil && len(data) <= maxVideoPosterByte {
-				if img, problem := processImage(data, 1280, 80); problem == "" {
+				if img, problem := processImage(data, 1280, 80); problem == "" && !s.posterBlocked(r, user, data, img.data) {
 					praw := make([]byte, 16)
 					if _, rerr := rand.Read(praw); rerr == nil {
 						pname := hex.EncodeToString(praw) + img.ext

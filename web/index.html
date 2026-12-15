@@ -6,6 +6,17 @@
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#020617" />
     <meta name="color-scheme" content="light dark" />
+    <!-- Apply the saved theme before first paint (no dark-mode flash).
+         Mirrors applyTheme() in web/src/theme.ts / Platform.tsx;
+         harmless if a CSP blocks inline scripts. -->
+    <script>
+      try {
+        var t = localStorage.getItem('kc-theme')
+        var dark = t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.classList.toggle('dark', dark)
+        document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
+      } catch (e) {}
+    </script>
 
     <title>KudiCircle — Social, Freelancing, Wallet &amp; Escrow</title>
     <meta name="description" content="KudiCircle brings your social circle and your hustle together: post, join groups and message friends, hire freelancers or sell services, and pay through a wallet with escrow. By MercuReal Tech Solutions — currently in test mode." />
@@ -46,6 +57,7 @@
   </head>
   <body>
     <div id="root"></div>
+    <noscript><p style="padding:2rem;font-family:system-ui">KudiCircle needs JavaScript enabled to run. Please enable it and reload.</p></noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

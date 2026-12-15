@@ -60,7 +60,24 @@ type landingResponse struct {
 
 const landingLimit = 6
 
+// publicLanding serves the landing payload from the 60s server-side
+// cache (perf.go) with public cache headers + ETag/304. Any successful
+// mutation invalidates the cache, so stats/showcase stay fresh.
 func (s *Server) publicLanding(w http.ResponseWriter, r *http.Request) {
+	body, etag := s.landingCached(s.buildLanding)
+	h := w.Header()
+	h.Set("Content-Type", "application/json")
+	h.Set("Cache-Control", "public, max-age=60, stale-while-revalidate=300")
+	h.Set("ETag", etag)
+	if ifNoneMatch(r, etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(body)
+}
+
+func (s *Server) buildLanding() landingResponse {
 	var stats landingStats
 	// Each count is a single indexed-ish aggregate; if one fails the zero
 	// value is served rather than failing the whole landing page.
@@ -93,9 +110,7 @@ func (s *Server) publicLanding(w http.ResponseWriter, r *http.Request) {
 		}
 		rows.Close()
 	}
-	for i := range freelancers {
-		s.attachPortfolio(&freelancers[i])
-	}
+	s.attachPortfolios(freelancers) // one batched query (perf.go)
 
 	// queryServices does not dereference its *User argument (it is kept in
 	// the signature for the authenticated callers), so nil is safe here.
@@ -108,11 +123,9 @@ func (s *Server) publicLanding(w http.ResponseWriter, r *http.Request) {
 		services = []service{}
 	}
 
-	// Public, slowly-changing data: let browsers/CDNs cache it briefly.
-	w.Header().Set("Cache-Control", "public, max-age=60")
-	writeJSON(w, 200, landingResponse{
+	return landingResponse{
 		Stats:       stats,
 		Freelancers: freelancers,
 		Services:    services,
-	})
+	}
 }

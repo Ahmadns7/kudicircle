@@ -4,9 +4,13 @@ import './index.css'
 import App from './App.tsx'
 import { initInstallPromptCapture } from './install'
 import { applyTheme } from './theme'
-import { toast } from './ui'
+import { initOfflineQueue, toast } from './ui'
 
 applyTheme()
+
+// Offline outbox: retry queued posts/comments/messages on reconnect
+// (never money actions — see the allowlist in ui.tsx).
+initOfflineQueue()
 
 // Capture the PWA install prompt as early as possible; Landing shows the
 // install banner when one is available (see install.ts).

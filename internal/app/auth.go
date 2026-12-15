@@ -943,6 +943,8 @@ WHERE lower(trim(u.email))=? OR lower(u.username)=? LIMIT 1`, identifier, identi
 	// recording this login, deliver after the session starts below.
 	loginAlert := s.prepareLoginAlert(r, u.ID)
 	s.recordSecurityEventReq(r, u.ID, "login", "Signed in")
+	// Anomaly check (abuse.go) must run before failure rows are cleared.
+	loginAnomalies := s.loginAnomalies(r, &u, identifier, ip)
 	_, _ = s.db.Exec(`DELETE FROM login_attempts WHERE identifier=? AND success=0`, identifier)
 	u.IsAdmin, u.Online, u.EmailVerified = admin == 1, true, verified == 1
 	_, _ = s.db.Exec(`UPDATE users SET last_seen=datetime('now') WHERE id=?`, u.ID)
@@ -952,6 +954,7 @@ WHERE lower(trim(u.email))=? OR lower(u.username)=? LIMIT 1`, identifier, identi
 		return
 	}
 	s.deliverLoginAlert(r, &u, loginAlert)
+	s.reportLoginAnomalies(r, &u, loginAnomalies)
 	writeJSON(w, 200, u)
 }
 

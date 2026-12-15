@@ -19,6 +19,31 @@
 #                    means count-based rotation only. When set, backups
 #                    older than this are also deleted.
 #   DB_PATH          Database file (default: $DATA_DIR/circle.db)
+#   BACKUP_ENCRYPTION  none (default) | age | openssl. When set, every
+#                    artifact also gets an encrypted copy
+#                    (<file>.age / <file>.enc, plus .sha256 sidecar)
+#                    next to the plaintext one. Plaintext stays on the
+#                    VM (the admin backup download and local restore
+#                    use it); only encrypted copies leave the VM.
+#   AGE_RECIPIENT    age public key (age1...) for BACKUP_ENCRYPTION=age.
+#                    Only the PUBLIC key lives on the VM; keep the
+#                    identity (private key) off the VM.
+#   AGE_RECIPIENT_FILE  File with one age recipient per line (instead
+#                    of AGE_RECIPIENT).
+#   BACKUP_PASSPHRASE_FILE  File whose first line is the passphrase for
+#                    BACKUP_ENCRYPTION=openssl (mode 0600, never
+#                    committed). Preferred over the env var below.
+#   BACKUP_PASSPHRASE  Passphrase for BACKUP_ENCRYPTION=openssl.
+#   OFFVM_TARGET     Off-VM destination: an rclone remote path
+#                    (e.g. b2:kudicircle-backups) or an scp target
+#                    (e.g. user@host:/srv/kudicircle-backups).
+#   OFFVM_METHOD     rclone | scp | auto (default auto: target with
+#                    '@' means scp, otherwise rclone).
+#   OFFVM_SSH_IDENTITY  SSH key file for OFFVM_METHOD=scp (optional).
+#   OFFVM_ALLOW_PLAINTEXT=1  Allow copying UNENCRYPTED backups off the
+#                    VM. Without it, OFFVM_TARGET + no encryption
+#                    refuses to copy (backups contain password hashes
+#                    and private files) and the run exits non-zero.
 #   STOPPED_COPY=1   Last-resort fallback: assert the server is stopped and
 #                    plain-copy the DB. Only used when neither the sqlite3
 #                    CLI nor python3 is available. The copy cannot be
@@ -48,6 +73,9 @@ BACKUP_DIR="${BACKUP_DIR:-$HOME/mercureal-chat/backups}"
 RETENTION_COUNT="${RETENTION_COUNT:-14}"
 RETENTION_DAYS="${RETENTION_DAYS:-}"
 DB_PATH="${DB_PATH:-$DATA_DIR/circle.db}"
+BACKUP_ENCRYPTION="${BACKUP_ENCRYPTION:-none}"
+OFFVM_TARGET="${OFFVM_TARGET:-}"
+OFFVM_METHOD="${OFFVM_METHOD:-auto}"
 
 log() { printf '[%s] backup: %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$*"; }
 err() { printf '[%s] backup: ERROR: %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$*" >&2; }
@@ -75,6 +103,51 @@ if ! command -v gzip >/dev/null 2>&1; then
   err "gzip not found; install it (e.g. 'sudo apt install gzip')"
   exit 2
 fi
+
+# Validate encryption config up front: a misconfigured run must fail
+# loudly here, never silently produce plaintext-only backups.
+case "$BACKUP_ENCRYPTION" in
+  none) ;;
+  age)
+    if ! command -v age >/dev/null 2>&1; then
+      err "BACKUP_ENCRYPTION=age but 'age' is not installed (e.g. 'sudo apt install age')"
+      exit 2
+    fi
+    if [ -z "${AGE_RECIPIENT:-}" ] && [ -z "${AGE_RECIPIENT_FILE:-}" ]; then
+      err "BACKUP_ENCRYPTION=age needs AGE_RECIPIENT or AGE_RECIPIENT_FILE"
+      exit 2
+    fi
+    if [ -n "${AGE_RECIPIENT_FILE:-}" ] && [ ! -f "$AGE_RECIPIENT_FILE" ]; then
+      err "AGE_RECIPIENT_FILE not found: $AGE_RECIPIENT_FILE"
+      exit 2
+    fi
+    ;;
+  openssl)
+    if ! command -v openssl >/dev/null 2>&1; then
+      err "BACKUP_ENCRYPTION=openssl but 'openssl' is not installed"
+      exit 2
+    fi
+    if [ -z "${BACKUP_PASSPHRASE:-}" ] && [ -z "${BACKUP_PASSPHRASE_FILE:-}" ]; then
+      err "BACKUP_ENCRYPTION=openssl needs BACKUP_PASSPHRASE_FILE (preferred) or BACKUP_PASSPHRASE"
+      exit 2
+    fi
+    if [ -n "${BACKUP_PASSPHRASE_FILE:-}" ] && [ ! -s "$BACKUP_PASSPHRASE_FILE" ]; then
+      err "BACKUP_PASSPHRASE_FILE missing or empty: $BACKUP_PASSPHRASE_FILE"
+      exit 2
+    fi
+    ;;
+  *)
+    err "BACKUP_ENCRYPTION must be none, age or openssl, got '$BACKUP_ENCRYPTION'"
+    exit 2
+    ;;
+esac
+case "$OFFVM_METHOD" in
+  auto|rclone|scp) ;;
+  *)
+    err "OFFVM_METHOD must be auto, rclone or scp, got '$OFFVM_METHOD'"
+    exit 2
+    ;;
+esac
 
 mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR" 2>/dev/null || true
@@ -239,6 +312,7 @@ else
 fi
 log "database backup: $DB_BACKUP ($(stat -c '%s' "$DB_BACKUP" 2>/dev/null || stat -f '%z' "$DB_BACKUP") bytes)"
 write_checksum "$DB_BACKUP" || FAILURES=1
+ARTIFACTS=("$DB_BACKUP")
 
 # --- uploads archives ------------------------------------------------------
 for dir in uploads private_uploads; do
@@ -257,6 +331,7 @@ for dir in uploads private_uploads; do
       mv "$tmp_tar" "$archive"
       log "$dir archive: $archive"
       write_checksum "$archive" || FAILURES=1
+      ARTIFACTS+=("$archive")
     else
       err "failed to archive $DATA_DIR/$dir (file changed during read?)"
       rm -f "$tmp_tar"
@@ -266,6 +341,131 @@ for dir in uploads private_uploads; do
     log "skipping $dir: $DATA_DIR/$dir does not exist"
   fi
 done
+
+# --- encryption + off-VM copy ----------------------------------------------
+# Encrypted copies sit next to the plaintext artifacts; only encrypted
+# files (or, with OFFVM_ALLOW_PLAINTEXT=1, plaintext) are copied off
+# the VM. Failures here keep the local backup but exit non-zero.
+ENC_ARTIFACTS=()
+encrypt_file() {
+  local src="$1" out tmp
+  case "$BACKUP_ENCRYPTION" in
+    age)
+      out="$src.age"; tmp="$out.tmp.$$"
+      if [ -n "${AGE_RECIPIENT_FILE:-}" ]; then
+        age -R "$AGE_RECIPIENT_FILE" -o "$tmp" "$src" || { rm -f "$tmp"; return 1; }
+      else
+        age -r "$AGE_RECIPIENT" -o "$tmp" "$src" || { rm -f "$tmp"; return 1; }
+      fi
+      # The identity key is deliberately NOT on this VM, so a decrypt
+      # round-trip cannot be verified here; check the age header.
+      # deploy/restore-drill.sh verifies decryption where the key lives.
+      if ! head -c 64 "$tmp" | grep -q 'age-encryption.org'; then
+        err "encrypted file $out has no age header; discarding"
+        rm -f "$tmp"; return 1
+      fi
+      ;;
+    openssl)
+      out="$src.enc"; tmp="$out.tmp.$$"
+      # NOTE: openssl enc has no AEAD mode; age is preferred. PBKDF2
+      # with a high iteration count + AES-256-CBC is the fallback.
+      if [ -n "${BACKUP_PASSPHRASE_FILE:-}" ]; then
+        openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 \
+          -in "$src" -out "$tmp" -pass "file:$BACKUP_PASSPHRASE_FILE" \
+          || { rm -f "$tmp"; return 1; }
+      else
+        openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 \
+          -in "$src" -out "$tmp" -pass env:BACKUP_PASSPHRASE \
+          || { rm -f "$tmp"; return 1; }
+      fi
+      if [ "$(head -c 8 "$tmp")" != "Salted__" ]; then
+        err "encrypted file $out has no openssl Salted__ header; discarding"
+        rm -f "$tmp"; return 1
+      fi
+      ;;
+    *) return 0 ;;
+  esac
+  chmod 600 "$tmp"
+  mv "$tmp" "$out"
+  log "encrypted: $out"
+  write_checksum "$out" || FAILURES=1
+  ENC_ARTIFACTS+=("$out")
+}
+
+if [ "$BACKUP_ENCRYPTION" != "none" ]; then
+  for artifact in "${ARTIFACTS[@]}"; do
+    if ! encrypt_file "$artifact"; then
+      err "encryption FAILED for $artifact"
+      FAILURES=1
+    fi
+  done
+fi
+
+copy_offvm() {
+  local file="$1" method="$OFFVM_METHOD"
+  if [ "$method" = "auto" ]; then
+    case "$OFFVM_TARGET" in
+      *@*) method="scp" ;;
+      *) method="rclone" ;;
+    esac
+  fi
+  case "$method" in
+    rclone)
+      if ! command -v rclone >/dev/null 2>&1; then
+        err "OFFVM_TARGET set but rclone is not installed"
+        return 1
+      fi
+      rclone copy "$file" "$OFFVM_TARGET" --no-traverse
+      ;;
+    scp)
+      if ! command -v scp >/dev/null 2>&1; then
+        err "OFFVM_TARGET set but scp is not installed"
+        return 1
+      fi
+      local scp_args=(-p)
+      if [ -n "${OFFVM_SSH_IDENTITY:-}" ]; then
+        scp_args+=(-i "$OFFVM_SSH_IDENTITY")
+      fi
+      scp "${scp_args[@]}" "$file" "${OFFVM_TARGET%/}/"
+      ;;
+  esac
+}
+
+if [ -n "$OFFVM_TARGET" ]; then
+  OFFVM_FILES=()
+  if [ "$BACKUP_ENCRYPTION" != "none" ]; then
+    for artifact in "${ENC_ARTIFACTS[@]}"; do
+      OFFVM_FILES+=("$artifact")
+      [ -f "$artifact.sha256" ] && OFFVM_FILES+=("$artifact.sha256")
+    done
+    if [ "${#OFFVM_FILES[@]}" -eq 0 ]; then
+      err "encryption produced no files; nothing copied off-VM"
+      FAILURES=1
+    fi
+  elif [ "${OFFVM_ALLOW_PLAINTEXT:-}" = "1" ]; then
+    log "WARNING: copying UNENCRYPTED backups off-VM (OFFVM_ALLOW_PLAINTEXT=1)"
+    for artifact in "${ARTIFACTS[@]}"; do
+      OFFVM_FILES+=("$artifact")
+      [ -f "$artifact.sha256" ] && OFFVM_FILES+=("$artifact.sha256")
+    done
+  else
+    err "OFFVM_TARGET is set but BACKUP_ENCRYPTION=none; refusing to copy"
+    err "plaintext backups (password hashes + private files) off the VM."
+    err "Set BACKUP_ENCRYPTION=age (preferred) or openssl, or explicitly"
+    err "accept the risk with OFFVM_ALLOW_PLAINTEXT=1."
+    FAILURES=1
+  fi
+  if [ "${#OFFVM_FILES[@]}" -gt 0 ]; then
+    for file in "${OFFVM_FILES[@]}"; do
+      if copy_offvm "$file"; then
+        log "off-VM copy: $(basename "$file") -> $OFFVM_TARGET"
+      else
+        err "off-VM copy FAILED: $file -> $OFFVM_TARGET"
+        FAILURES=1
+      fi
+    done
+  fi
+fi
 
 # --- rotation: keep the newest RETENTION_COUNT backup sets ------------------
 # A "set" is one database backup (circle-<token>.db.gz, or legacy
@@ -288,7 +488,23 @@ delete_set() {
            "$BACKUP_DIR/uploads-$token.tar.gz" \
            "$BACKUP_DIR/uploads-$token.tar.gz.sha256" \
            "$BACKUP_DIR/private_uploads-$token.tar.gz" \
-           "$BACKUP_DIR/private_uploads-$token.tar.gz.sha256"; do
+           "$BACKUP_DIR/private_uploads-$token.tar.gz.sha256" \
+           "$BACKUP_DIR/circle-$token.db.gz.age" \
+           "$BACKUP_DIR/circle-$token.db.gz.age.sha256" \
+           "$BACKUP_DIR/circle-$token.db.gz.enc" \
+           "$BACKUP_DIR/circle-$token.db.gz.enc.sha256" \
+           "$BACKUP_DIR/circle-$token.db.unverified.age" \
+           "$BACKUP_DIR/circle-$token.db.unverified.age.sha256" \
+           "$BACKUP_DIR/circle-$token.db.unverified.enc" \
+           "$BACKUP_DIR/circle-$token.db.unverified.enc.sha256" \
+           "$BACKUP_DIR/uploads-$token.tar.gz.age" \
+           "$BACKUP_DIR/uploads-$token.tar.gz.age.sha256" \
+           "$BACKUP_DIR/uploads-$token.tar.gz.enc" \
+           "$BACKUP_DIR/uploads-$token.tar.gz.enc.sha256" \
+           "$BACKUP_DIR/private_uploads-$token.tar.gz.age" \
+           "$BACKUP_DIR/private_uploads-$token.tar.gz.age.sha256" \
+           "$BACKUP_DIR/private_uploads-$token.tar.gz.enc" \
+           "$BACKUP_DIR/private_uploads-$token.tar.gz.enc.sha256"; do
     if [ -f "$f" ]; then
       rm -f "$f"
       log "rotated out: $f"
@@ -324,7 +540,13 @@ if [ -n "$RETENTION_DAYS" ] && [ "$RETENTION_DAYS" -gt 0 ]; then
        -o -name 'circle-*.db.unverified.sha256' \
        -o -name 'uploads-*.tar.gz' -o -name 'uploads-*.tar.gz.sha256' \
        -o -name 'private_uploads-*.tar.gz' \
-       -o -name 'private_uploads-*.tar.gz.sha256' \) \
+       -o -name 'private_uploads-*.tar.gz.sha256' \
+       -o -name 'circle-*.age' -o -name 'circle-*.age.sha256' \
+       -o -name 'circle-*.enc' -o -name 'circle-*.enc.sha256' \
+       -o -name 'uploads-*.age' -o -name 'uploads-*.age.sha256' \
+       -o -name 'uploads-*.enc' -o -name 'uploads-*.enc.sha256' \
+       -o -name 'private_uploads-*.age' -o -name 'private_uploads-*.age.sha256' \
+       -o -name 'private_uploads-*.enc' -o -name 'private_uploads-*.enc.sha256' \) \
     -mmin +"$RETENTION_MINUTES" -print -delete |
     while IFS= read -r deleted; do
       log "rotated out (age): $deleted"
@@ -336,7 +558,7 @@ if [ "$UNVERIFIED" -ne 0 ]; then
   exit 1
 fi
 if [ "$FAILURES" -ne 0 ]; then
-  err "database backup succeeded but an archive/checksum step failed (see above)"
+  err "database backup succeeded but an archive/checksum/encryption/off-VM step failed (see above)"
   exit 1
 fi
 

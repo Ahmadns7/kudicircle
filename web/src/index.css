@@ -254,3 +254,25 @@ html.kc-text-xl{font-size:125%}
 html.kc-reduce-motion{scroll-behavior:auto}
 html.kc-reduce-motion *,html.kc-reduce-motion *::before,html.kc-reduce-motion *::after{animation-duration:.01ms!important;transition-duration:.01ms!important;animation-iteration-count:1!important}
 html.kc-data-saver .decorative{display:none}
+
+/* ---- Perf/UX/a11y batch (items 6-8) ---- */
+/* Windowing: off-screen list cards skip layout/paint until near the
+   viewport; intrinsic size keeps the scrollbar stable. */
+.kc-cv { content-visibility: auto; contain-intrinsic-size: auto 220px; }
+/* Contrast: slate-400 placeholder/muted text on white is ~2.6:1. */
+::placeholder { color: #64748b; }
+:root.dark ::placeholder { color: #94a3b8; }
+/* Tap feedback audit: links and summary rows get the same no-flash /
+   no-double-tap-zoom treatment buttons already had. */
+a, summary, label { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+a:active { opacity: 0.75; }
+/* Keyboard focus must survive `outline-none` utilities and stay
+   visible on amber surfaces too (double ring via box-shadow). */
+:focus-visible {
+  outline: 3px solid var(--kc-focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px rgb(245 158 11 / 0.25);
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-spin { animation: none; }
+}

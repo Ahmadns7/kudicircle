@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { EmptyState, api, btn, btnDanger, btnGhost, card, input, toast } from './ui'
+import { EmptyState, ViewSkeleton, api, btn, btnDanger, btnGhost, card, input, toast } from './ui'
 import { VerifiedBadgePage } from './Trust'
 
 // Batch A (features 1-20): Security Center — 2FA + recovery codes,
@@ -32,7 +32,7 @@ type Report = {
   id: number; reporter?: string; targetType: string; targetId: number; targetUser?: string
   reason: string; details: string; snapshot?: string; status: string; adminNote?: string; createdAt: string
 }
-type Session = { id: number; device: string; ip: string; createdAt: string; lastUsedAt: string; remember: boolean; current: boolean }
+type Session = { id: number; device: string; ip: string; createdAt: string; lastUsedAt: string; lastSeenAt?: string; expiresAt?: string; remember: boolean; current: boolean }
 
 const REPORT_REASONS = [
   'spam', 'scam_fraud', 'harassment', 'hate', 'sexual_content', 'violence',
@@ -189,7 +189,7 @@ export default function SecurityCenter({ user }: { user: any }) {
     )
   }
   if (!status || !checkup) {
-    return <div className={card} role="status"><p className="text-sm text-slate-500">Loading your security settings…</p></div>
+    return <ViewSkeleton label="Loading your security settings…" />
   }
 
   const scorePct = Math.round((checkup.score / Math.max(1, checkup.maxScore)) * 100)
@@ -442,20 +442,62 @@ export default function SecurityCenter({ user }: { user: any }) {
         </div>
       </Section>
 
-      {/* 16. Sessions with device labels */}
-      <Section title="Active sessions" hint="Devices currently signed in to your account.">
+      {/* 16. Sessions with device labels + revoke (item 12) */}
+      <Section title="Active sessions" hint="Devices currently signed in to your account. Revoke any you do not recognise.">
         {sessions.length === 0 ? <EmptyState title="No active sessions found." /> : (
-          <ul className="space-y-2">
-            {sessions.map((s) => (
-              <li key={s.id} className="rounded-2xl bg-slate-50 px-4 py-3 text-sm dark:bg-slate-800">
-                <span className="font-bold">{s.device}</span>
-                {s.current && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-900 dark:text-amber-100">This device</span>}
-                <span className="block text-slate-500">
-                  {s.ip || 'unknown IP'} · since {s.createdAt || 'unknown'}{s.remember ? ' · remember me' : ''}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <>
+            <ul className="space-y-2">
+              {sessions.map((s) => (
+                <li key={s.id} className="flex flex-wrap items-center gap-2 rounded-2xl bg-slate-50 px-4 py-3 text-sm dark:bg-slate-800">
+                  <span className="min-w-48 flex-1">
+                    <span className="font-bold">{s.device}</span>
+                    {s.current && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-900 dark:text-amber-100">This device</span>}
+                    <span className="block text-slate-500">
+                      {s.ip || 'unknown IP'} · signed in {s.createdAt || 'unknown'} UTC
+                      {(s.lastSeenAt || s.lastUsedAt) ? ` · last seen ${s.lastSeenAt || s.lastUsedAt} UTC` : ''}
+                      {s.remember ? ' · remember me' : ''}
+                    </span>
+                  </span>
+                  <button type="button" className={btnDanger} disabled={busy}
+                    onClick={() => {
+                      if (!window.confirm(s.current
+                        ? 'Sign out this device? You will need to sign in again.'
+                        : `Sign out ${s.device}? That device will need to sign in again.`)) return
+                      void run(async () => {
+                        try {
+                          await api(`/api/me/devices/${s.id}`, { method: 'DELETE' })
+                        } catch (e) {
+                          // Fallback until registerAuditLogRoutes is wired.
+                          if ((e as { status?: number }).status !== 404) throw e
+                          await api(`/api/auth/sessions/${s.id}`, { method: 'DELETE' })
+                        }
+                        if (s.current) { window.location.reload(); return }
+                        await load()
+                      }, 'Device signed out.')
+                    }}>
+                    Revoke
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {sessions.some((s) => !s.current) && (
+              <button type="button" className={btnGhost} disabled={busy}
+                onClick={() => {
+                  if (!window.confirm('Sign out all other devices? This device stays signed in.')) return
+                  void run(async () => {
+                    try {
+                      await post('/api/me/devices/revoke-others', {})
+                    } catch (e) {
+                      if ((e as { status?: number }).status !== 404) throw e
+                      await post('/api/auth/logout-all?keepCurrent=1', {})
+                    }
+                    await load()
+                  }, 'All other devices signed out.')
+                }}>
+                Sign out all other devices
+              </button>
+            )}
+          </>
         )}
       </Section>
 

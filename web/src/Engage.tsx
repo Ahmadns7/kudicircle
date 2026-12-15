@@ -61,7 +61,7 @@ export function EngageSettingsCard() {
 
   const seg = (active: boolean) =>
     `min-h-11 flex-1 rounded-full px-4 py-1.5 text-sm font-semibold ${
-      active ? 'bg-amber-500 text-white' : 'bg-slate-100 dark:bg-slate-800'}`
+      active ? 'bg-amber-700 text-white' : 'bg-slate-100 dark:bg-slate-800'}`
 
   return (
     <div className="space-y-6">

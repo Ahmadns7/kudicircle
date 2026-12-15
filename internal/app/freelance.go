@@ -433,9 +433,7 @@ func (s *Server) listFreelancers(w http.ResponseWriter, r *http.Request, user *U
 		}
 		out = filtered
 	}
-	for i := range out {
-		s.attachPortfolio(&out[i])
-	}
+	s.attachPortfolios(out) // one batched query (perf.go)
 	writeJSON(w, 200, out)
 }
 
@@ -461,9 +459,7 @@ func (s *Server) recommendedFreelancers(w http.ResponseWriter, r *http.Request, 
 			out = append(out, f)
 		}
 	}
-	for i := range out {
-		s.attachPortfolio(&out[i])
-	}
+	s.attachPortfolios(out) // one batched query (perf.go)
 	writeJSON(w, 200, out)
 }
 
@@ -652,17 +648,7 @@ func (s *Server) queryServices(_ *User, where string, args ...any) []service {
 			out = append(out, sv)
 		}
 	}
-	for i := range out {
-		if rows, err := s.db.Query(`SELECT image_url FROM service_images WHERE service_id=? ORDER BY sort,id LIMIT 3`, out[i].ID); err == nil {
-			for rows.Next() {
-				var img string
-				if rows.Scan(&img) == nil {
-					out[i].Images = append(out[i].Images, img)
-				}
-			}
-			rows.Close()
-		}
-	}
+	s.attachServiceImages(out) // one batched query (perf.go)
 	return out
 }
 
@@ -1113,6 +1099,9 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request, user *User) {
 		fail(w, 400, msg)
 		return
 	}
+	if !s.checkContentGuards(w, r, user, "job", in.Title+" "+in.Description) {
+		return
+	}
 	res, err := s.db.Exec(`INSERT INTO jobs(client_id,title,description,skills_json,budget_kobo,deadline)
 		VALUES(?,?,?,?,?,?)`, user.ID, in.Title, in.Description, skillsJSON(skills), budget, strings.TrimSpace(in.Deadline))
 	if err != nil {
@@ -1156,6 +1145,9 @@ func (s *Server) updateJob(w http.ResponseWriter, r *http.Request, user *User) {
 	}
 	if in.Status != "open" && in.Status != "closed" {
 		fail(w, 400, "status must be open or closed")
+		return
+	}
+	if !s.checkSpamLinks(w, r, user, "job", in.Title+" "+in.Description) {
 		return
 	}
 	res, err := s.db.Exec(`UPDATE jobs SET title=?,description=?,skills_json=?,budget_kobo=?,deadline=?,
@@ -1810,6 +1802,13 @@ func (s *Server) contractDeliver(w http.ResponseWriter, r *http.Request, user *U
 			s.releaseUploadQuota(quotaID)
 			cleanup()
 			fail(w, 400, problem)
+			return
+		}
+		if s.imageBlocked(data, img.data) {
+			s.releaseUploadQuota(quotaID)
+			cleanup()
+			s.recordAbuseEvent(r, user.ID, "image_blocklisted", "delivery image matched the image hash blocklist")
+			fail(w, 400, "that image can't be uploaded")
 			return
 		}
 		raw := make([]byte, 16)

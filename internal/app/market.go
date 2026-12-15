@@ -1237,9 +1237,7 @@ func (s *Server) listFavorites(w http.ResponseWriter, r *http.Request, user *Use
 			out = append(out, f)
 		}
 	}
-	for i := range out {
-		s.attachPortfolio(&out[i])
-	}
+	s.attachPortfolios(out) // one batched query (perf.go)
 	writeJSON(w, 200, out)
 }
 
