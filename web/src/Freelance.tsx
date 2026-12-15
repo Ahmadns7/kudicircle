@@ -339,7 +339,7 @@ export function FreelanceView({ me, goProfile, openChat }: {
       </div>
       {tab === 'freelancers' && <FreelancersTab goProfile={goProfile} me={me} />}
       {tab === 'services' && <ServicesTab me={me} goProfile={goProfile} />}
-      {tab === 'jobs' && <JobsTab me={me} goProfile={goProfile} openChat={openChat} />}
+      {tab === 'jobs' && <JobsTab me={me} goProfile={goProfile} openChat={openChat} goMine={() => setTab('mine')} />}
       {tab === 'contests' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading contests…" />}><ContestsTab me={me} /></Suspense></ErrorBoundary>}
       {tab === 'offers' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading offers…" />}><OffersTab me={me} /></Suspense></ErrorBoundary>}
       {tab === 'contracts' && <ContractsTab me={me} openChat={openChat} />}
@@ -488,8 +488,8 @@ function ServicesTab({ me, goProfile }: { me: Me; goProfile: (id: number) => voi
   )
 }
 
-function JobsTab({ me, goProfile, openChat }: {
-  me: Me; goProfile: (id: number) => void
+function JobsTab({ me, goProfile, openChat, goMine }: {
+  me: Me; goProfile: (id: number) => void; goMine: () => void
   openChat: (u: { id: number; name: string; username: string; avatarUrl: string }) => void
 }) {
   const [jobs, setJobs] = useState<Job[]>([])
@@ -497,6 +497,7 @@ function JobsTab({ me, goProfile, openChat }: {
   const [q, setQ] = useState('')
   const [form, setForm] = useState({ title: '', description: '', skills: '', budget: '', deadline: '' })
   const [openJob, setOpenJob] = useState<Job | null>(null)
+  const [openingId, setOpeningId] = useState<number | null>(null)
   const load = useCallback(async () => {
     const [all, my] = await Promise.all([
       api<Job[]>(`/api/jobs?q=${encodeURIComponent(q)}`),
@@ -505,7 +506,7 @@ function JobsTab({ me, goProfile, openChat }: {
     setJobs(all); setMine(my)
   }, [q])
   useEffect(() => { load().catch(() => {}) }, [load])
-  const open = async (id: number) => { try { setOpenJob(await api<Job>(`/api/jobs/${id}`)) } catch (e) { err(e) } }
+  const open = async (id: number) => { setOpeningId(id); try { setOpenJob(await api<Job>(`/api/jobs/${id}`)) } catch (e) { err(e) } finally { setOpeningId(null) } }
   return (
     <div>
       <div className={`${card} mb-5`}>
@@ -538,7 +539,7 @@ function JobsTab({ me, goProfile, openChat }: {
                   {j.featured && <span className="ml-2 rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-white">Featured</span>}</p>
                 <p className="text-sm text-slate-500">{naira(j.budgetKobo)} · {j.status} · {j.proposalCount} proposals</p>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <button className={chip} onClick={() => open(j.id)}>View proposals</button>
+                  <button className={chip} disabled={openingId === j.id} onClick={() => open(j.id)}>{openingId === j.id ? 'Opening…' : 'View proposals'}</button>
                   {j.status === 'open' && <button className={chip} onClick={async () => {
                     try { await api(`/api/jobs/${j.id}/feature`, { method: 'POST', body: '{}' }, idem()); await load() } catch (e) { err(e) }
                   }}>⭐ Feature (₦1,000 / 7 days)</button>}
@@ -569,18 +570,18 @@ function JobsTab({ me, goProfile, openChat }: {
             <p className="mt-2 text-xs text-slate-500">{j.skills.join(', ')}{j.deadline ? ` · deadline ${j.deadline}` : ''} · {j.proposalCount} proposals</p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <button onClick={() => goProfile(j.clientId)} className="text-sm font-semibold">{j.client}</button>
-              <button className={`${btn} ml-auto`} onClick={() => open(j.id)}>{j.clientId === me.id ? 'View proposals' : 'Apply'}</button>
+              <button className={`${btn} ml-auto`} disabled={openingId === j.id} onClick={() => open(j.id)}>{openingId === j.id ? 'Opening…' : j.clientId === me.id ? 'View proposals' : j.myProposal ? 'Your proposal' : 'Apply'}</button>
             </div>
           </article>
         ))}
       </div>
-      {openJob && <JobDetail me={me} job={openJob} close={() => setOpenJob(null)} reload={async () => { await load(); await open(openJob.id) }} openChat={openChat} />}
+      {openJob && <JobDetail me={me} job={openJob} close={() => setOpenJob(null)} reload={async () => { await load(); await open(openJob.id) }} openChat={openChat} goMine={() => { setOpenJob(null); goMine() }} />}
     </div>
   )
 }
 
-function JobDetail({ me, job, close, reload, openChat }: {
-  me: Me; job: Job; close: () => void; reload: () => Promise<void>
+function JobDetail({ me, job, close, reload, openChat, goMine }: {
+  me: Me; job: Job; close: () => void; reload: () => Promise<void>; goMine: () => void
   openChat: (u: { id: number; name: string; username: string; avatarUrl: string }) => void
 }) {
   const [form, setForm] = useState({
@@ -589,8 +590,18 @@ function JobDetail({ me, job, close, reload, openChat }: {
     deliveryDays: job.myProposal?.deliveryDays ?? 3,
   })
   const isOwner = job.clientId === me.id
+  const [sending, setSending] = useState(false)
+  const [hasProfile, setHasProfile] = useState<boolean | null>(null)
+  useEffect(() => { if (!isOwner) api(`/api/freelancers/${me.id}`).then(() => setHasProfile(true)).catch(() => setHasProfile(false)) }, [me.id, isOwner])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
+    document.addEventListener('keydown', onKey)
+    document.body.style.overflow = 'hidden'
+    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = '' }
+  }, [close])
   return (
-    <div className={`${card} mt-5`}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label={job.title} onClick={close}>
+    <div className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-t-3xl bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl dark:bg-slate-900 sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">{job.title}</h3>
@@ -602,6 +613,12 @@ function JobDetail({ me, job, close, reload, openChat }: {
       {!isOwner && job.status === 'open' && (
         <div className="mt-4">
           <h4 className="font-bold text-slate-900 dark:text-white">{job.myProposal ? 'Your proposal' : 'Send a proposal'}</h4>
+          {hasProfile === false && !job.myProposal && (
+            <div className="mt-2 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">
+              <p>You need a freelancer profile before you can apply.</p>
+              <button className={`${btn} mt-2`} onClick={goMine}>Create my freelancer profile</button>
+            </div>
+          )}
           {job.myProposal && job.myProposal.status !== 'pending'
             ? <p className="mt-1 text-sm capitalize text-slate-500">Status: {job.myProposal.status}</p>
             : <>
@@ -616,16 +633,19 @@ function JobDetail({ me, job, close, reload, openChat }: {
                   className="w-32 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
-                <button className={btn} disabled={!form.price} onClick={async () => {
+                <button className={btn} disabled={!form.price || sending} onClick={async () => {
+                  setSending(true)
                   try {
                     if (job.myProposal) {
                       await api(`/api/proposals/${job.myProposal.id}`, { method: 'PATCH', body: JSON.stringify(form) })
+                      toast('Proposal updated', 'success')
                     } else {
                       await api(`/api/jobs/${job.id}/proposals`, { method: 'POST', body: JSON.stringify(form) })
+                      toast('Proposal sent!', 'success')
                     }
                     await reload()
-                  } catch (e) { err(e) }
-                }}>{job.myProposal ? 'Update proposal' : 'Send proposal'}</button>
+                  } catch (e) { err(e) } finally { setSending(false) }
+                }}>{sending ? 'Sending…' : job.myProposal ? 'Update proposal' : 'Send proposal'}</button>
                 {job.myProposal && (
                   <button className={chip} onClick={async () => {
                     try { await api(`/api/proposals/${job.myProposal!.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'withdrawn' }) }); await reload() } catch (e) { err(e) }
@@ -657,6 +677,7 @@ function JobDetail({ me, job, close, reload, openChat }: {
           ))}
         </div>
       )}
+    </div>
     </div>
   )
 }

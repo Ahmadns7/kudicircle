@@ -327,7 +327,7 @@ function AppInner() {
       {me.emailVerified === false && (
         <div className="mx-auto mt-4 flex max-w-6xl flex-wrap items-center gap-3 px-5">
           <p className="flex-1 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">
-            Please verify your email address. Until email delivery is connected, the verification link is in the server log (ask the admin).
+            Please verify your email address — check your inbox (and spam) for the verification link.
           </p>
           <button className={chip} onClick={async () => { try { const r = await api<{ message: string }>('/api/auth/resend-verification', { method: 'POST' }); toast(r.message, 'success') } catch (e) { toast(e instanceof Error ? e.message : 'Could not resend', 'error') } }}>Resend link</button>
         </div>

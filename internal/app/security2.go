@@ -770,7 +770,7 @@ func (s *Server) secChangeEmail(w http.ResponseWriter, r *http.Request, user *Us
 	s.recordSecurityEventReq(r, user.ID, "email_change_requested", "confirmation sent to new address")
 	writeJSON(w, 200, map[string]any{
 		"ok":      true,
-		"message": "Confirmation link created for the new address (check the server log until email is connected). It expires in 24 hours; your email does not change until you confirm.",
+		"message": "Confirmation link sent to the new address — check its inbox (and spam). It expires in 24 hours; your email does not change until you confirm.",
 	})
 }
 

@@ -997,7 +997,7 @@ func (s *Server) forgotPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{
 		"ok":      true,
-		"message": "If an account matches, a password reset link has been created. It expires in 1 hour. (No email service is connected yet — the link is in the server log for the admin.)",
+		"message": "If an account matches, a password reset link has been sent — check your inbox (and spam). It expires in 1 hour.",
 	})
 }
 
@@ -1070,7 +1070,7 @@ func (s *Server) resendVerification(w http.ResponseWriter, r *http.Request, user
 	if token, err := s.issueAuthToken(user.ID, "verify", verifyTTL); err == nil {
 		sendAuthEmail(user.Email, "Verify your KudiCircle email", s.baseURL(r)+"/?verify="+token)
 	}
-	writeJSON(w, 200, map[string]any{"ok": true, "message": "Verification link created (check the server log until email is connected)."})
+	writeJSON(w, 200, map[string]any{"ok": true, "message": "Verification link sent — check your inbox (and spam)."})
 }
 
 // adminPasswordResets lists pending reset requests (metadata only — the
