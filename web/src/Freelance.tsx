@@ -429,7 +429,7 @@ function FreelancerCard({ f, goProfile, me }: { f: Freelancer; goProfile: (id: n
         </div>
       )}
       <div className="mt-3">
-        <ShareButtons path={`/share/profile/${f.userId}`} label={`Share ${f.name}'s profile`}
+        <ShareButtons path={`/share/profile/${f.username || f.userId}`} label={`Share ${f.name}'s profile`}
           text={`${f.name} — ${f.headline} on KudiCircle:`} />
       </div>
       {me && me.id !== f.userId && (

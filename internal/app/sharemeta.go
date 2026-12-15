@@ -172,6 +172,11 @@ WHERE u.is_banned=0 AND u.deactivated_at='' AND u.privacy_visibility='public' AN
 			Scan(&name, &username, &bio, &avatar, &headline)
 	}
 	if err == nil {
+		// Canonicalise to the username slug: numeric ids still resolve
+		// (old links), but shared/canonical URLs don't advertise them.
+		if username != "" {
+			meta.URL = s.baseURL(r) + "/share/profile/" + url.PathEscape(username)
+		}
 		meta.Title = truncateRunes(name, 60)
 		if username != "" {
 			meta.Title += " (@" + username + ")"

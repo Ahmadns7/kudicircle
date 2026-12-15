@@ -954,7 +954,7 @@ function ProfileView({ me, userId, setMe, openChat, refreshSide, goProfile, goFr
           }} className={chip}>🚀 Getting started</button>
         </>}
         <ShareButtons
-          path={`/share/profile/${profile.id}`}
+          path={`/share/profile/${profile.username || profile.id}`}
           label={isMe ? 'Share my profile' : `Share ${profile.name}'s profile`}
           text={isMe
             ? `Find me on KudiCircle — @${profile.username}. Social, freelancing and escrow in one place:`
