@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNod
 import { EmptyState, ErrorBoundary, ToastProvider, UNAUTHORIZED_EVENT, ViewSkeleton, act, api, btn, card, chip, input, toast } from './ui'
 import { LanguageProvider, LanguageToggle, syncLanguageFromServer, useI18n, type I18nKey } from './i18n'
 import { GuidedEmptyState, OnboardingChecklist, undismissOnboarding, type FreelanceTarget, type OnboardingTarget } from './Onboarding'
-import { ShareButtons } from './Share'
+import { ProfilePage, type MePatch } from './Profile'
 import { ReportBlockMenu, VerifiedBadgePage } from './Trust'
 import type { ChatPeer } from './Messages'
 
@@ -28,6 +28,7 @@ const MaintenanceNotice = lazy(() => import('./Platform').then((m) => ({ default
 const OnlineIndicator = lazy(() => import('./Platform').then((m) => ({ default: m.OnlineIndicator })))
 const KeyboardShortcutsHelp = lazy(() => import('./Platform').then((m) => ({ default: m.KeyboardShortcutsHelp })))
 const MessagesPage = lazy(() => import('./Messages'))
+const PeoplePage = lazy(() => import('./People'))
 
 type User = { id: number; email?: string; emailVerified?: boolean; name: string; username: string; bio: string; location: string; status: string; avatarUrl: string; online: boolean; isAdmin: boolean; friendStatus?: string; followers: number; following: number; isFollowing: boolean }
 type PollOption = { id: number; label: string; votes: number; percent: number }
@@ -86,7 +87,19 @@ function clearShareTarget() {
   }
 }
 
-type View = { kind: 'home' } | { kind: 'messages' } | { kind: 'groups' } | { kind: 'group'; group: Group } | { kind: 'profile'; userId: number } | { kind: 'saved' } | { kind: 'search'; q: string } | { kind: 'events' } | { kind: 'marketplace' } | { kind: 'freelance' } | { kind: 'wallet' } | { kind: 'admin' } | { kind: 'fees' } | { kind: 'more'; tab: string }
+/** Direct profile URL: /@username (canonical) or /profile/username. */
+function parseProfileRoute(pathname: string): string | null {
+  const m = pathname.match(/^\/@([A-Za-z0-9_]+)\/?$/)
+    ?? pathname.match(/^\/profile\/([A-Za-z0-9_]+)\/?$/)
+  return m ? m[1].toLowerCase() : null
+}
+
+/** Direct Find People URL: /people. */
+function isPeopleRoute(pathname: string): boolean {
+  return /^\/people\/?$/.test(pathname)
+}
+
+type View = { kind: 'home' } | { kind: 'messages' } | { kind: 'people' } | { kind: 'groups' } | { kind: 'group'; group: Group } | { kind: 'profile'; userId: number; username?: string } | { kind: 'saved' } | { kind: 'search'; q: string } | { kind: 'events' } | { kind: 'marketplace' } | { kind: 'freelance' } | { kind: 'wallet' } | { kind: 'admin' } | { kind: 'fees' } | { kind: 'more'; tab: string }
 
 async function upload(file: File): Promise<string> {
   const form = new FormData()
@@ -136,7 +149,7 @@ export default function App() {
 // Item 11: desktop nav labels -> i18n keys (unknown labels, e.g. new
 // sections from other batches, fall back to their English label).
 const NAV_KEYS: Record<string, I18nKey> = {
-  Feed: 'nav.feed', Messages: 'nav.messages', Groups: 'nav.groups', Saved: 'nav.saved',
+  Feed: 'nav.feed', Messages: 'nav.messages', People: 'nav.people', Groups: 'nav.groups', Saved: 'nav.saved',
   Events: 'nav.events', Marketplace: 'nav.marketplace',
   Freelance: 'nav.freelance', Wallet: 'nav.wallet',
   Discover: 'nav.discover', Work: 'nav.work', Social: 'nav.social',
@@ -161,6 +174,11 @@ function AppInner() {
   const [searchQ, setSearchQ] = useState('')
   const [freelanceTarget, setFreelanceTarget] = useState<FreelanceTarget | null>(null)
   const [shareTarget] = useState<ShareTarget | null>(() => captureShareTarget())
+  // Direct /@username (or /profile/username) link, captured once; it is
+  // applied after auth (boot session check or sign-in) below.
+  const [profileRoute] = useState<string | null>(() => parseProfileRoute(window.location.pathname))
+  // Direct /people link, captured once and applied after auth below.
+  const [peopleRoute] = useState<boolean>(() => isPeopleRoute(window.location.pathname))
   const [newCount, setNewCount] = useState(0)
   const [postsLoading, setPostsLoading] = useState(false)
   // Logged-out routing: Landing by default; a CTA sets authMode to open
@@ -194,12 +212,17 @@ function AppInner() {
     if (failed) toast('Some content could not load — check your connection and try again', 'error')
   }, [])
 
+  const meRef = useRef<User | null>(null)
+  const peopleRef = useRef<User[]>([])
+  const viewRef = useRef<View>(view)
+
   const loadPosts = useCallback(async (v: View, showSkeleton = false) => {
     if (showSkeleton) setPostsLoading(true)
     try {
       if (v.kind === 'home') setPosts(await api<Post[]>('/api/posts'))
       else if (v.kind === 'group') setPosts(await api<Post[]>(`/api/groups/${v.group.id}/posts`))
-      else if (v.kind === 'profile') setPosts(await api<Post[]>(`/api/users/${v.userId}/posts`))
+      else if (v.kind === 'profile' && v.userId > 0) setPosts(await api<Post[]>(`/api/users/${v.userId}/posts`))
+      else if (v.kind === 'profile') setPosts([])
       else if (v.kind === 'saved') setPosts(await api<Post[]>('/api/saved'))
       else if (v.kind === 'search') setPosts((await api<{ posts: Post[] }>(`/api/search?q=${encodeURIComponent(v.q)}`)).posts)
     } finally {
@@ -208,11 +231,46 @@ function AppInner() {
   }, [])
 
   const go = useCallback(async (v: View) => {
+    // URL sync: profiles live at /@username, Find People at /people,
+    // everything else at /. Only the pathname is touched, so
+    // ?reset/?verify/?ref auth entry and /share/... capture are never
+    // clobbered here. A profile whose username is not known yet keeps
+    // the current URL until the profile page resolves it and replaces
+    // it (onProfileResolved). Navigating to the URL already shown
+    // (boot, back button) never stacks another history entry.
+    if (v.kind === 'people') {
+      if (!isPeopleRoute(window.location.pathname)) {
+        window.history.pushState(null, '', '/people')
+      }
+    } else if (v.kind === 'profile' && v.username) {
+      const target = `/@${v.username}`
+      if (window.location.pathname !== target) {
+        // Already on a profile URL for this person (/profile/x, boot,
+        // back button): canonicalise in place instead of stacking
+        // another history entry.
+        if (parseProfileRoute(window.location.pathname) === v.username.toLowerCase()) {
+          window.history.replaceState(null, '', target)
+        } else {
+          window.history.pushState(null, '', target)
+        }
+      }
+    } else if (v.kind !== 'profile' && window.location.pathname !== '/') {
+      window.history.pushState(null, '', '/')
+    }
     setView(v)
     window.scrollTo({ top: 0 })
     const ok = await act(() => loadPosts(v, true), 'Could not load posts')
     if (!ok) setPosts([])
   }, [loadPosts])
+
+  // Existing goProfile(id) callers keep working: resolve the username
+  // from me/people when known so the URL updates immediately.
+  const goProfile = useCallback((id: number) => {
+    const known = meRef.current?.id === id
+      ? meRef.current
+      : peopleRef.current.find((person) => person.id === id)
+    void go({ kind: 'profile', userId: id, username: known?.username })
+  }, [go])
 
   const clearFreelanceTarget = useCallback(() => setFreelanceTarget(null), [])
   const goFreelance = useCallback((target?: FreelanceTarget) => {
@@ -225,16 +283,64 @@ function AppInner() {
     clearShareTarget()
     if (target.kind === 'freelance') { goFreelance(target.target); return }
     if (target.kind === 'profile') { void go({ kind: 'profile', userId: target.userId }); return }
-    try {
-      const found = (await api<{ users: User[] }>(`/api/search?q=${encodeURIComponent(target.username)}`)).users
-      const match = found.find((u) => u.username.toLowerCase() === target.username)
-      if (match) { void go({ kind: 'profile', userId: match.id }); return }
-    } catch { /* fall through to feed */ }
-    void act(() => loadPosts({ kind: 'home' }), 'Could not load your feed')
-  }, [go, goFreelance, loadPosts])
+    void go({ kind: 'profile', userId: 0, username: target.username })
+  }, [go, goFreelance])
 
-  const meRef = useRef<User | null>(null)
   useEffect(() => { meRef.current = me }, [me])
+  useEffect(() => { peopleRef.current = people }, [people])
+  useEffect(() => { viewRef.current = view }, [view])
+
+  // Profile page resolved its canonical id/username: fix the URL in
+  // place and load that person's posts if we arrived by username.
+  const onProfileResolved = useCallback((p: { id: number; username: string }) => {
+    const current = viewRef.current
+    if (current.kind !== 'profile') return
+    const target = `/@${p.username}`
+    if (window.location.pathname !== target) {
+      window.history.replaceState(null, '', target)
+    }
+    if (current.userId !== p.id || current.username !== p.username) {
+      const next: View = { kind: 'profile', userId: p.id, username: p.username }
+      viewRef.current = next
+      setView(next)
+      if (current.userId !== p.id) {
+        void act(() => loadPosts(next, true), 'Could not load posts')
+      }
+    }
+  }, [loadPosts])
+
+  const mergeMe = useCallback((patch: MePatch) => {
+    setMe((prev) => {
+      if (!prev) return prev
+      const next = { ...prev }
+      for (const [key, value] of Object.entries(patch)) {
+        if (value !== undefined) (next as Record<string, unknown>)[key] = value
+      }
+      meRef.current = next
+      return next
+    })
+  }, [])
+
+  // Back/forward: /@username entries reopen that profile, /people
+  // reopens Find People, and / from either of those is home.
+  useEffect(() => {
+    const onPopState = () => {
+      if (!meRef.current) return
+      const route = parseProfileRoute(window.location.pathname)
+      if (route) {
+        const known = meRef.current.username.toLowerCase() === route
+          ? meRef.current
+          : peopleRef.current.find((person) => person.username.toLowerCase() === route)
+        void go({ kind: 'profile', userId: known?.id ?? 0, username: route })
+      } else if (isPeopleRoute(window.location.pathname)) {
+        void go({ kind: 'people' })
+      } else if (viewRef.current.kind === 'profile' || viewRef.current.kind === 'people') {
+        void go({ kind: 'home' })
+      }
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [go])
   // Item 11: account language preference wins on sign-in/boot.
   const meId = me?.id
   useEffect(() => { if (meId) void syncLanguageFromServer() }, [meId])
@@ -261,7 +367,18 @@ function AppInner() {
     api<User>('/api/me')
       .then((user) => {
         setMe(user)
-        if (shareTarget) void applyShareTarget(shareTarget)
+        meRef.current = user
+        if (profileRoute) {
+          clearShareTarget()
+          void go({
+            kind: 'profile',
+            userId: user.username.toLowerCase() === profileRoute ? user.id : 0,
+            username: profileRoute,
+          })
+        } else if (peopleRoute) {
+          clearShareTarget()
+          void go({ kind: 'people' })
+        } else if (shareTarget) void applyShareTarget(shareTarget)
         else void act(() => loadPosts({ kind: 'home' }), 'Could not load your feed')
         void refreshSide()
       })
@@ -270,7 +387,7 @@ function AppInner() {
         else toast('Could not check your session — check your connection and reload', 'error')
       })
       .finally(() => setLoading(false))
-  }, [loadPosts, refreshSide, shareTarget, applyShareTarget])
+  }, [loadPosts, refreshSide, shareTarget, applyShareTarget, profileRoute, peopleRoute, go])
 
   // Notifications dropdown: close on outside tap/click or Escape.
   const notifsRef = useRef<HTMLDivElement>(null)
@@ -318,9 +435,23 @@ function AppInner() {
     setAuthMode(null)
     setAuthEntry(false)
     setMe(user)
-    const target = shareTarget ?? captureShareTarget()
-    if (target) void applyShareTarget(target)
-    else void act(() => loadPosts({ kind: 'home' }), 'Could not load your feed')
+    meRef.current = user
+    const route = parseProfileRoute(window.location.pathname)
+    if (route) {
+      clearShareTarget()
+      void go({
+        kind: 'profile',
+        userId: user.username.toLowerCase() === route ? user.id : 0,
+        username: route,
+      })
+    } else if (isPeopleRoute(window.location.pathname)) {
+      clearShareTarget()
+      void go({ kind: 'people' })
+    } else {
+      const target = shareTarget ?? captureShareTarget()
+      if (target) void applyShareTarget(target)
+      else void act(() => loadPosts({ kind: 'home' }), 'Could not load your feed')
+    }
     void refreshSide()
   }
 
@@ -335,6 +466,87 @@ function AppInner() {
   }
   const consumeInitialPeer = useCallback(() => setInitialPeer(null), [])
   const onMsgUnreadTotal = useCallback((total: number) => setMsgUnread(total), [])
+
+  // Profile page: App keeps owning the composer/post list and the
+  // own-profile manage cards; ProfilePage renders them in its Posts
+  // tab and About > Manage section respectively.
+  const isOwnProfile = !!me && view.kind === 'profile'
+    && (view.userId === me.id
+      || (!!view.username && view.username === me.username.toLowerCase()))
+  const composerNode = me && (view.kind === 'home'
+    || (view.kind === 'group' && view.group.joined) || isOwnProfile)
+    ? <Composer me={me} groupId={view.kind === 'group' ? view.group.id : 0}
+        onPosted={async () => { await loadPosts(view) }} />
+    : null
+  const postSection = !me ? null
+    : postsLoading && !['groups', 'events', 'marketplace', 'freelance', 'wallet', 'admin', 'fees', 'messages', 'more', 'people'].includes(view.kind)
+      ? <ViewSkeleton label="Loading posts…" />
+      : <>
+          {!['groups', 'search', 'events', 'marketplace', 'freelance', 'wallet', 'admin', 'fees', 'messages', 'more', 'people'].includes(view.kind) && (
+            <PostList me={me} posts={posts}
+              reload={async () => { await loadPosts(view); await refreshSide() }}
+              goProfile={goProfile}
+              empty={view.kind === 'home' ? (
+                <GuidedEmptyState icon="👋" title="Your feed is quiet — start something"
+                  hint="Introduce yourself, browse open jobs, or invite friends to KudiCircle (you both earn ₦500 after their first contract)."
+                  actions={[
+                    { label: '✍️ Write your first post', primary: true, onClick: focusComposer },
+                    { label: '💼 Browse jobs', onClick: () => goFreelance({ tab: 'jobs' }) },
+                    { label: '🎁 Invite friends', onClick: () => goProfile(me.id) },
+                  ]} />
+              ) : view.kind === 'saved' ? (
+                <GuidedEmptyState icon="🔖" title="No saved posts yet"
+                  hint="Tap Save on any post and it will wait for you here."
+                  actions={[{ label: 'Browse your feed', primary: true, onClick: () => go({ kind: 'home' }) }]} />
+              ) : isOwnProfile ? (
+                <GuidedEmptyState icon="📣" title="You have not posted yet"
+                  hint="Share what you are working on — clients check profiles before they hire."
+                  actions={[
+                    { label: '✍️ Write a post', primary: true, onClick: focusComposer },
+                    { label: '🛠️ List a service', onClick: () => goFreelance({ tab: 'mine' }) },
+                  ]} />
+              ) : view.kind === 'group' ? (
+                <GuidedEmptyState icon="💬" title="No posts in this group yet"
+                  hint={view.group.joined ? 'Be the first to say hello to the group.' : 'Join the group to start the conversation.'}
+                  actions={view.group.joined ? [{ label: '✍️ Write the first post', primary: true, onClick: focusComposer }] : []} />
+              ) : undefined} />
+          )}
+          {view.kind === 'search' && (
+            <PostList me={me} posts={posts} reload={async () => loadPosts(view)} goProfile={goProfile}
+              empty={<GuidedEmptyState icon="🔍" title={`No posts match “${view.q}”`}
+                hint="Try a shorter search, or browse what is happening instead."
+                actions={[
+                  { label: 'Browse your feed', primary: true, onClick: () => go({ kind: 'home' }) },
+                  { label: '💼 Browse jobs', onClick: () => goFreelance({ tab: 'jobs' }) },
+                ]} />} />
+          )}
+        </>
+  const manageContent = isOwnProfile && me ? (<>
+    {me.isAdmin && (
+      <button onClick={() => go({ kind: 'admin' })}
+        className="block w-full rounded-3xl border border-amber-200 bg-amber-50 px-5 py-4 text-left font-semibold text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
+        🛡️ Admin dashboard — analytics, queues and recent signups →
+      </button>
+    )}
+    <div className={card}>
+      <h3 className="font-extrabold text-slate-900 dark:text-white">🚀 Getting started</h3>
+      <p className="mt-1 text-sm text-slate-500">
+        Bring back the getting-started checklist on your feed.
+      </p>
+      <button className={`${chip} mt-3`} onClick={async () => {
+        try {
+          await undismissOnboarding()
+          toast('Getting-started checklist is back on your feed', 'success')
+          void go({ kind: 'home' })
+        } catch (e) {
+          toast(e instanceof Error ? e.message : 'Could not restore the checklist', 'error')
+        }
+      }}>Show checklist</button>
+    </div>
+    <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading referrals…" />}><ReferralCard /></Suspense></ErrorBoundary>
+    <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading notification settings…" />}><PushSettingsCard /></Suspense></ErrorBoundary>
+    <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading signed-in devices…" />}><SessionsCard /></Suspense></ErrorBoundary>
+  </>) : undefined
 
   if (loading) return (
     <div className="min-h-dvh bg-slate-50 px-5 py-8 dark:bg-slate-950">
@@ -375,24 +587,24 @@ function AppInner() {
   return (
     <div className="min-h-dvh overflow-x-clip bg-slate-50 text-slate-700 dark:bg-slate-950 dark:text-slate-300">
       <a href="#main-content" className="skip-link">Skip to content</a>
-      <header className="sticky top-0 z-10 border-b border-slate-200 bg-white/90 backdrop-blur dark:border-slate-800 dark:bg-slate-950/90">
-        <div className="relative mx-auto flex max-w-6xl flex-wrap items-center gap-x-2 gap-y-2 pb-2 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-5 md:gap-3 md:pb-3 md:pt-[max(0.75rem,env(safe-area-inset-top))]">
-          <button onClick={() => go({ kind: 'home' })} className="order-1 flex min-h-11 shrink-0 items-center gap-2 text-base font-extrabold text-slate-900 sm:text-lg md:order-1 dark:text-white">
-            <span aria-hidden="true" className="grid h-8 w-8 place-items-center rounded-full bg-gradient-to-br from-amber-400 to-orange-600 text-white sm:h-9 sm:w-9">◉</span>
+      <header className="sticky top-0 z-10 border-b border-slate-200/70 bg-white/85 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/85">
+        <div className="relative mx-auto flex max-w-6xl flex-wrap items-center gap-x-1.5 gap-y-2 pb-2.5 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-5 md:gap-2 md:pb-2.5 md:pt-[max(0.75rem,env(safe-area-inset-top))]">
+          <button onClick={() => go({ kind: 'home' })} className="order-1 flex min-h-11 shrink-0 items-center gap-2 text-[17px] font-extrabold tracking-tight text-slate-900 md:order-1 dark:text-white">
+            <span aria-hidden="true" className="grid h-8 w-8 place-items-center rounded-full bg-gradient-to-br from-amber-400 to-orange-600 text-sm text-white shadow-[0_1px_2px_rgb(217_119_6/0.35)]">◉</span>
             KudiCircle
           </button>
-          <nav aria-label="Primary" className="hidden gap-1 text-sm font-semibold md:order-2 md:flex">
+          <nav aria-label="Primary" className="hidden gap-0.5 text-[13px] font-semibold text-slate-600 md:order-2 md:flex dark:text-slate-300">
             {([
-              ['Feed', { kind: 'home' }], ['Messages', { kind: 'messages' }], ['Groups', { kind: 'groups' }], ['Saved', { kind: 'saved' }],
+              ['Feed', { kind: 'home' }], ['Messages', { kind: 'messages' }], ['People', { kind: 'people' }], ['Groups', { kind: 'groups' }], ['Saved', { kind: 'saved' }],
               ['Events', { kind: 'events' }], ['Marketplace', { kind: 'marketplace' }],
               ['Freelance', { kind: 'freelance' }], ['Wallet', { kind: 'wallet' }], ['Fees', { kind: 'fees' }], ['Discover', { kind: 'more', tab: 'discover' }], ['Work', { kind: 'more', tab: 'work' }], ['Social', { kind: 'more', tab: 'social' }], ['Security', { kind: 'more', tab: 'security' }], ['Settings', { kind: 'more', tab: 'settings' }],
-              ['My profile', { kind: 'profile', userId: me.id }],
+              ['My profile', { kind: 'profile', userId: me.id, username: me.username }],
               ...(me.isAdmin ? [['Admin', { kind: 'admin' }] as [string, View]] : []),
             ] as [string, View][]).map(([label, target]) => {
-              const active = view.kind === target.kind && (target.kind !== 'profile' || view.kind !== 'profile' || view.userId === me.id)
+              const active = view.kind === target.kind && (target.kind !== 'profile' || view.kind !== 'profile' || view.userId === me.id || view.username === me.username.toLowerCase())
               return (
                 <button key={label} onClick={() => go(target)} aria-current={active ? 'page' : undefined}
-                  className={`min-h-11 rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 ${active ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200' : ''}`}>
+                  className={`min-h-10 rounded-full px-2.5 py-1.5 transition hover:bg-slate-100/80 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white ${active ? 'bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-200/70 hover:bg-amber-50 hover:text-amber-700 dark:bg-amber-950 dark:text-amber-200 dark:ring-amber-900 dark:hover:bg-amber-950 dark:hover:text-amber-200' : ''}`}>
                   {NAV_KEYS[label] ? t(NAV_KEYS[label]) : label}
                   {label === 'Messages' && msgUnread > 0 && (
                     <span aria-label={`${msgUnread} unread messages`} className="ml-1.5 inline-grid h-5 min-w-5 place-items-center rounded-full bg-red-500 px-1 align-middle text-[11px] font-bold text-white">{msgUnread > 99 ? '99+' : msgUnread}</span>
@@ -407,7 +619,7 @@ function AppInner() {
           <form role="search" className="order-5 flex min-w-0 flex-1 basis-40 items-center gap-2 md:order-3 md:ml-auto md:flex-none md:basis-auto" onSubmit={(e) => { e.preventDefault(); if (searchQ.trim()) { setShowNotifs(false); (document.activeElement as HTMLElement | null)?.blur(); go({ kind: 'search', q: searchQ.trim() }) } }}>
             <div className="relative min-w-0 flex-1 md:flex-none">
               <span aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm">🔍</span>
-              <input type="search" inputMode="search" enterKeyHint="search" autoComplete="off" aria-label={t('nav.search')} value={searchQ} onChange={(e) => setSearchQ(e.target.value)} placeholder={t('nav.searchPlaceholder')} className="min-h-11 w-full min-w-0 rounded-full border border-slate-300 py-1.5 pl-10 pr-11 text-base outline-none focus:border-amber-500 md:w-44 md:text-sm dark:border-slate-700 dark:bg-slate-800 [&::-webkit-search-cancel-button]:hidden" />
+              <input type="search" inputMode="search" enterKeyHint="search" autoComplete="off" aria-label={t('nav.search')} value={searchQ} onChange={(e) => setSearchQ(e.target.value)} placeholder={t('nav.searchPlaceholder')} className="min-h-11 w-full min-w-0 rounded-full border border-transparent bg-slate-100/80 py-1.5 pl-10 pr-11 text-base outline-none transition placeholder:text-slate-400 focus:border-amber-500 focus:bg-white focus:ring-4 focus:ring-amber-500/10 md:w-44 md:text-sm dark:bg-slate-800 dark:placeholder:text-slate-500 dark:focus:bg-slate-900 [&::-webkit-search-cancel-button]:hidden" />
               {searchQ && (
                 <button type="button" aria-label={t('nav.clearSearch')} onClick={() => setSearchQ('')} className="touch-target absolute right-0 top-1/2 -translate-y-1/2 rounded-full text-slate-500 dark:text-slate-400">✕</button>
               )}
@@ -419,14 +631,14 @@ function AppInner() {
               const opening = !showNotifs
               setShowNotifs(opening)
               if (opening) void act(async () => { await api('/api/notifications/read', { method: 'POST' }); setUnread(0) }, 'Could not mark notifications as read')
-            }} className="touch-target relative shrink-0 rounded-full border border-slate-300 px-3 py-1.5 dark:border-slate-700">
+            }} className="touch-target relative shrink-0 rounded-full bg-slate-100/80 px-3 py-1.5 transition hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700">
               <span aria-hidden="true">🔔</span>{unread > 0 && <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-red-500 px-1 text-[11px] font-bold text-white">{unread > 99 ? '99+' : unread}</span>}
             </button>
             {showNotifs && (
               /* Mobile: full-width sheet anchored to the header container
                  (the bell wrapper is static below md), so it can never
                  spill off-screen. Desktop: original bell dropdown. */
-              <div role="dialog" aria-label={t('nav.notifications')} className="sheet-in absolute inset-x-3 top-full z-40 mt-2 max-h-[min(32rem,calc(100dvh-11rem))] overflow-y-auto overscroll-contain rounded-3xl border border-slate-200 bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl sm:inset-x-5 md:inset-x-auto md:right-0 md:max-h-96 md:w-80 md:pb-4 dark:border-slate-800 dark:bg-slate-900">
+              <div role="dialog" aria-label={t('nav.notifications')} className="sheet-in absolute inset-x-3 top-full z-40 mt-2 max-h-[min(32rem,calc(100dvh-11rem))] overflow-y-auto overscroll-contain rounded-3xl border border-slate-200/80 bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-lg sm:inset-x-5 md:inset-x-auto md:right-0 md:max-h-96 md:w-80 md:pb-4 dark:border-slate-800 dark:bg-slate-900">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="font-extrabold text-slate-900 dark:text-white">{t('nav.notifications')}</h2>
                   <button aria-label={t('nav.closeNotifications')} onClick={() => setShowNotifs(false)} className="touch-target -my-2 -mr-2 shrink-0 rounded-full text-slate-500 dark:text-slate-400">✕</button>
@@ -439,14 +651,14 @@ function AppInner() {
                     </p>
                     <div className="mt-3 flex flex-wrap gap-2">
                       <button className={chip} onClick={() => { setShowNotifs(false); goFreelance({ tab: 'jobs' }) }}>💼 Browse jobs</button>
-                      <button className={chip} onClick={() => { setShowNotifs(false); go({ kind: 'profile', userId: me.id }) }}>🎁 Invite friends</button>
+                      <button className={chip} onClick={() => { setShowNotifs(false); goProfile(me.id) }}>🎁 Invite friends</button>
                     </div>
                   </div>
                 )}
                 <ul className="mt-2 space-y-1 text-sm">
                   {notifs.map((n) => (
                     <li key={n.id} className={n.read ? 'text-slate-500' : 'font-semibold text-slate-900 dark:text-white'}>
-                      <button className="block min-h-11 w-full break-words rounded-2xl px-3 py-2.5 text-left hover:bg-slate-100 active:bg-slate-200 dark:hover:bg-slate-800 dark:active:bg-slate-700" onClick={() => { setShowNotifs(false); go({ kind: 'profile', userId: n.actorId }) }}>
+                      <button className="block min-h-11 w-full break-words rounded-2xl px-3 py-2.5 text-left hover:bg-slate-100 active:bg-slate-200 dark:hover:bg-slate-800 dark:active:bg-slate-700" onClick={() => { setShowNotifs(false); goProfile(n.actorId) }}>
                         {n.text}
                         <span className="mt-0.5 block text-xs font-normal text-slate-400">{n.createdAt} UTC</span>
                       </button>
@@ -462,7 +674,7 @@ function AppInner() {
             await act(() => api('/api/auth/logout', { method: 'POST' }), 'Could not sign out on the server')
             meRef.current = null
             setAuthMode(null); setMe(null)
-          }} className="order-4 min-h-11 shrink-0 rounded-full border border-slate-300 px-3 py-1.5 text-sm font-semibold sm:px-4 md:order-7 dark:border-slate-700">{t('nav.signOut')}</button>
+          }} className="order-4 min-h-11 shrink-0 rounded-full px-3 py-1.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-100/80 hover:text-slate-900 sm:px-3.5 md:order-7 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white">{t('nav.signOut')}</button>
         </div>
       </header>
 
@@ -477,31 +689,37 @@ function AppInner() {
           <button className={chip} onClick={async () => { try { const r = await api<{ message: string }>('/api/auth/resend-verification', { method: 'POST' }); toast(r.message, 'success') } catch (e) { toast(e instanceof Error ? e.message : 'Could not resend', 'error') } }}>Resend link</button>
         </div>
       )}
-      <main id="main-content" tabIndex={-1} className={`mx-auto grid max-w-6xl gap-6 px-3 pt-4 pb-[calc(6.75rem+env(safe-area-inset-bottom))] outline-none sm:px-5 md:pb-8 md:pt-8 ${view.kind === 'messages' ? 'lg:grid-cols-[minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1fr)_320px]'}`}>
-        <section key={`${view.kind}-${view.kind === 'more' ? view.tab : view.kind === 'profile' ? view.userId : view.kind === 'group' ? view.group.id : ''}`} className="view-in min-w-0">
+      <main id="main-content" tabIndex={-1} className={`mx-auto grid max-w-6xl gap-5 px-3 pt-4 pb-[calc(6.75rem+env(safe-area-inset-bottom))] outline-none sm:px-5 md:pb-10 md:pt-6 lg:gap-6 ${view.kind === 'messages' ? 'lg:grid-cols-[minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1fr)_320px]'}`}>
+        <section key={`${view.kind}-${view.kind === 'more' ? view.tab : view.kind === 'profile' ? 'profile' : view.kind === 'group' ? view.group.id : ''}`} className="view-in min-w-0">
           {view.kind === 'home' && (
             <OnboardingChecklist onNavigate={(target: OnboardingTarget) =>
               goFreelance({ tab: target === 'freelance:jobs' ? 'jobs' : 'mine' })} />
           )}
-          {view.kind === 'home' && <StoryTray me={me} goProfile={(id) => go({ kind: 'profile', userId: id })} />}
-          {view.kind === 'home' && <MemoriesCard me={me} reload={async () => { await loadPosts(view); await refreshSide() }} goProfile={(id) => go({ kind: 'profile', userId: id })} />}
+          {view.kind === 'home' && <StoryTray me={me} goProfile={goProfile} />}
+          {view.kind === 'home' && <MemoriesCard me={me} reload={async () => { await loadPosts(view); await refreshSide() }} goProfile={goProfile} />}
           {view.kind === 'home' && newCount > 0 && (
-            <button onClick={() => { setNewCount(0); void act(() => loadPosts({ kind: 'home' }), 'Could not refresh your feed') }} className="mb-4 w-full rounded-full bg-amber-500 py-2.5 text-sm font-bold text-white shadow">
+            <button onClick={() => { setNewCount(0); void act(() => loadPosts({ kind: 'home' }), 'Could not refresh your feed') }} className="mb-4 min-h-11 w-full rounded-full bg-amber-500 py-2.5 text-sm font-bold text-white shadow-[0_1px_2px_rgb(217_119_6/0.25)]">
               ↑ {newCount} new post{newCount === 1 ? '' : 's'} — tap to refresh
             </button>
           )}
-          {view.kind === 'messages' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading messages…" />}><MessagesPage me={me} people={people} initialPeer={initialPeer} onInitialPeerConsumed={consumeInitialPeer} goProfile={(id) => go({ kind: 'profile', userId: id })} onUnreadTotal={onMsgUnreadTotal} /></Suspense></ErrorBoundary>}
+          {view.kind === 'messages' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading messages…" />}><MessagesPage me={me} people={people} initialPeer={initialPeer} onInitialPeerConsumed={consumeInitialPeer} goProfile={goProfile} onUnreadTotal={onMsgUnreadTotal} /></Suspense></ErrorBoundary>}
+          {view.kind === 'people' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading people…" />}><PeoplePage me={me} openChat={(peer) => openChat(peer as User)} goProfile={goProfile} refreshSide={refreshSide} /></Suspense></ErrorBoundary>}
           {view.kind === 'events' && <EventsView me={me} />}
-          {view.kind === 'marketplace' && <MarketplaceView me={me} openChat={openChat} goProfile={(id) => go({ kind: 'profile', userId: id })} />}
-          {view.kind === 'freelance' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading freelance…" />}><FreelanceView me={me} target={freelanceTarget} onTargetConsumed={clearFreelanceTarget} goProfile={(id) => go({ kind: 'profile', userId: id })} openChat={(u) => openChat(u as User)} /></Suspense></ErrorBoundary>}
+          {view.kind === 'marketplace' && <MarketplaceView me={me} openChat={openChat} goProfile={goProfile} />}
+          {view.kind === 'freelance' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading freelance…" />}><FreelanceView me={me} target={freelanceTarget} onTargetConsumed={clearFreelanceTarget} goProfile={goProfile} openChat={(u) => openChat(u as User)} /></Suspense></ErrorBoundary>}
           {view.kind === 'wallet' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading wallet…" />}><WalletView me={me} /></Suspense></ErrorBoundary>}
           {view.kind === 'admin' && me.isAdmin && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading admin dashboard…" />}><AdminDashboard /><AdminOpsDashboard /></Suspense></ErrorBoundary>}
           {view.kind === 'fees' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading fees…" />}><FeesPage /></Suspense></ErrorBoundary>}
           {view.kind === 'more' && (<>
-            <nav aria-label="More sections" className="mb-4 flex flex-wrap gap-2">
+            <nav aria-label="More sections" className="mb-4 flex flex-wrap gap-1.5">
+              {/* Find People has its own page (/people); this entry keeps
+                  it reachable on mobile via More without crowding the
+                  bottom nav. */}
+              <button onClick={() => go({ kind: 'people' })}
+                className="min-h-11 rounded-full border border-slate-200/80 bg-white px-4 py-2 text-sm font-bold text-slate-600 transition hover:bg-slate-100 active:scale-[0.98] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800">{t('nav.people')}</button>
               {([['discover','Discover'],['work','Work'],['social','Social'],['security','Security'],['verified','Verified ✓'],['settings','Settings']] as [string,string][]).map(([tab,label]) => (
                 <button key={tab} onClick={() => go({ kind: 'more', tab })} aria-current={view.tab === tab ? 'page' : undefined}
-                  className={`min-h-11 rounded-full px-4 py-2 text-sm font-bold ${view.tab === tab ? 'bg-amber-500 text-white' : 'bg-slate-100 dark:bg-slate-800'}`}>{NAV_KEYS[label] ? t(NAV_KEYS[label]) : label}</button>
+                  className={`min-h-11 rounded-full px-4 py-2 text-sm font-bold transition active:scale-[0.98] ${view.tab === tab ? 'bg-amber-500 text-white' : 'border border-slate-200/80 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'}`}>{NAV_KEYS[label] ? t(NAV_KEYS[label]) : label}</button>
               ))}
             </nav>
             <ErrorBoundary>
@@ -526,87 +744,60 @@ function AppInner() {
               </button>
             </div>
           )}
-          {view.kind === 'profile' && <ProfileView me={me} userId={view.userId} setMe={setMe} openChat={openChat} refreshSide={refreshSide} goProfile={(id) => go({ kind: 'profile', userId: id })} goFreelance={() => goFreelance()} goAdmin={() => go({ kind: 'admin' })} goHome={() => go({ kind: 'home' })} />}
-          {view.kind === 'saved' && <h1 className="mb-6 text-2xl font-extrabold text-slate-900 dark:text-white">Saved posts</h1>}
-          {view.kind === 'search' && <SearchView q={view.q} posts={posts} goProfile={(id) => go({ kind: 'profile', userId: id })} />}
-
-          {(view.kind === 'home' || (view.kind === 'group' && view.group.joined) || (view.kind === 'profile' && view.userId === me.id)) && (
-            <Composer me={me} groupId={view.kind === 'group' ? view.group.id : 0} onPosted={async () => { await loadPosts(view) }} />
+          {view.kind === 'profile' && (
+            <ProfilePage me={me} userId={view.userId} username={view.username}
+              postsContent={<>{composerNode}{postSection}</>}
+              manageContent={manageContent}
+              openChat={(peer) => openChat(peer as User)}
+              refreshSide={refreshSide} goProfile={goProfile}
+              goFreelance={() => goFreelance()}
+              onResolved={onProfileResolved} onMeUpdated={mergeMe} />
           )}
+          {view.kind === 'saved' && <h1 className="mb-6 text-2xl font-extrabold text-slate-900 dark:text-white">Saved posts</h1>}
+          {view.kind === 'search' && <SearchView q={view.q} posts={posts} goProfile={goProfile} />}
 
-          {postsLoading && view.kind !== 'groups' && view.kind !== 'events' && view.kind !== 'marketplace' && view.kind !== 'freelance' && view.kind !== 'wallet' && view.kind !== 'admin' && view.kind !== 'fees' && view.kind !== 'messages'
-            ? <ViewSkeleton label="Loading posts…" />
-            : <>
-              {view.kind !== 'groups' && view.kind !== 'search' && view.kind !== 'events' && view.kind !== 'marketplace' && view.kind !== 'freelance' && view.kind !== 'wallet' && view.kind !== 'admin' && view.kind !== 'fees' && view.kind !== 'messages' && (
-                <PostList me={me} posts={posts} reload={async () => { await loadPosts(view); await refreshSide() }} goProfile={(id) => go({ kind: 'profile', userId: id })}
-                  empty={view.kind === 'home' ? (
-                    <GuidedEmptyState icon="👋" title="Your feed is quiet — start something"
-                      hint="Introduce yourself, browse open jobs, or invite friends to KudiCircle (you both earn ₦500 after their first contract)."
-                      actions={[
-                        { label: '✍️ Write your first post', primary: true, onClick: focusComposer },
-                        { label: '💼 Browse jobs', onClick: () => goFreelance({ tab: 'jobs' }) },
-                        { label: '🎁 Invite friends', onClick: () => go({ kind: 'profile', userId: me.id }) },
-                      ]} />
-                  ) : view.kind === 'saved' ? (
-                    <GuidedEmptyState icon="🔖" title="No saved posts yet"
-                      hint="Tap Save on any post and it will wait for you here."
-                      actions={[{ label: 'Browse your feed', primary: true, onClick: () => go({ kind: 'home' }) }]} />
-                  ) : view.kind === 'profile' && view.userId === me.id ? (
-                    <GuidedEmptyState icon="📣" title="You have not posted yet"
-                      hint="Share what you are working on — clients check profiles before they hire."
-                      actions={[
-                        { label: '✍️ Write a post', primary: true, onClick: focusComposer },
-                        { label: '🛠️ List a service', onClick: () => goFreelance({ tab: 'mine' }) },
-                      ]} />
-                  ) : view.kind === 'group' ? (
-                    <GuidedEmptyState icon="💬" title="No posts in this group yet"
-                      hint={view.group.joined ? 'Be the first to say hello to the group.' : 'Join the group to start the conversation.'}
-                      actions={view.group.joined ? [{ label: '✍️ Write the first post', primary: true, onClick: focusComposer }] : []} />
-                  ) : undefined} />
-              )}
-              {view.kind === 'search' && <PostList me={me} posts={posts} reload={async () => loadPosts(view)} goProfile={(id) => go({ kind: 'profile', userId: id })}
-                empty={<GuidedEmptyState icon="🔍" title={`No posts match “${view.q}”`}
-                  hint="Try a shorter search, or browse what is happening instead."
-                  actions={[
-                    { label: 'Browse your feed', primary: true, onClick: () => go({ kind: 'home' }) },
-                    { label: '💼 Browse jobs', onClick: () => goFreelance({ tab: 'jobs' }) },
-                  ]} />} />}
-            </>}
+          {view.kind !== 'profile' && <>{composerNode}{postSection}</>}
         </section>
 
-        <aside aria-label="People and shoutbox" className={`min-w-0 space-y-6 ${view.kind === 'messages' ? 'hidden' : ''}`}>
+        <aside aria-label="People and shoutbox" className={`min-w-0 space-y-4 ${view.kind === 'messages' ? 'hidden' : ''}`}>
           <section className={card}>
-            <h2 className="font-extrabold text-slate-900 dark:text-white">People</h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-extrabold text-slate-900 dark:text-white">People</h2>
+              <button onClick={() => go({ kind: 'people' })}
+                className="-my-2 inline-flex min-h-11 shrink-0 items-center rounded-full px-2 text-sm font-bold text-amber-700 transition hover:bg-amber-50 hover:text-amber-800 dark:text-amber-300 dark:hover:bg-amber-950 dark:hover:text-amber-200">
+                Find people →
+              </button>
+            </div>
             {people.length === 0 && (
               <div className="mt-3">
                 <p className="text-sm text-slate-500">No other members yet — your circle starts with one invite.</p>
-                <button className={`${btn} mt-3`} onClick={() => go({ kind: 'profile', userId: me.id })}>🎁 Invite friends & earn ₦500</button>
+                <button className={`${btn} mt-3`} onClick={() => goProfile(me.id)}>🎁 Invite friends & earn ₦500</button>
               </div>
             )}
             <ul className="mt-3 space-y-3">
               {people.map((person) => (
                 <li key={person.id} className="flex items-center gap-3">
-                  <button aria-label={`View ${person.name}'s profile`} onClick={() => go({ kind: 'profile', userId: person.id })}><Avatar user={person} size="h-9 w-9" /></button>
+                  <button aria-label={`View ${person.name}'s profile`} onClick={() => goProfile(person.id)}><Avatar user={person} size="h-9 w-9" /></button>
                   <span className="min-w-0 flex-1">
-                    <button onClick={() => go({ kind: 'profile', userId: person.id })} className="block truncate font-semibold text-slate-900 dark:text-white">{person.name}</button>
+                    <button onClick={() => goProfile(person.id)} className="block truncate font-semibold text-slate-900 dark:text-white">{person.name}</button>
                     <span className="block truncate text-xs text-slate-500">@{person.username}{person.status ? ` · ${person.status}` : ''}{person.online ? ' · online' : ''}</span>
                   </span>
-                  <button onClick={() => openChat(person)} className="rounded-full bg-amber-100 px-3.5 py-1.5 text-xs font-bold text-amber-700 dark:bg-amber-950 dark:text-amber-300">Message</button>
+                  <button onClick={() => openChat(person)} className="min-h-9 shrink-0 rounded-full bg-slate-100/80 px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-amber-50 hover:text-amber-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-amber-950 dark:hover:text-amber-200">Message</button>
                 </li>
               ))}
             </ul>
           </section>
 
-          <Shoutbox shouts={shouts} refresh={refreshSide} goProfile={(id) => go({ kind: 'profile', userId: id })} />
+          <Shoutbox shouts={shouts} refresh={refreshSide} goProfile={goProfile} />
 
         </aside>
       </main>
-      <MobileNav view={view} meId={me.id} go={go} msgUnread={msgUnread} />
+      <MobileNav view={view} meId={me.id} meUsername={me.username} go={go} msgUnread={msgUnread} />
     </div>
   )
 }
 
-function MobileNav({ view, meId, go, msgUnread }: { view: View; meId: number; go: (v: View) => Promise<void>; msgUnread: number }) {
+function MobileNav({ view, meId, meUsername, go, msgUnread }: { view: View; meId: number; meUsername: string; go: (v: View) => Promise<void>; msgUnread: number }) {
   const { t } = useI18n()
   const items: { label: string; icon: string; target: View; active: boolean; badge?: number }[] = [
     { label: t('nav.feed'), icon: '🏠', target: { kind: 'home' }, active: view.kind === 'home' },
@@ -614,11 +805,11 @@ function MobileNav({ view, meId, go, msgUnread }: { view: View; meId: number; go
     { label: t('nav.jobs'), icon: '💼', target: { kind: 'freelance' }, active: view.kind === 'freelance' },
     { label: t('nav.wallet'), icon: '👛', target: { kind: 'wallet' }, active: view.kind === 'wallet' },
     { label: t('nav.market'), icon: '🛍️', target: { kind: 'marketplace' }, active: view.kind === 'marketplace' },
-    { label: t('nav.more'), icon: '✦', target: { kind: 'more', tab: 'discover' }, active: view.kind === 'more' },
-    { label: t('nav.profile'), icon: '👤', target: { kind: 'profile', userId: meId }, active: view.kind === 'profile' && view.userId === meId },
+    { label: t('nav.more'), icon: '✦', target: { kind: 'more', tab: 'discover' }, active: view.kind === 'more' || view.kind === 'people' },
+    { label: t('nav.profile'), icon: '👤', target: { kind: 'profile', userId: meId, username: meUsername }, active: view.kind === 'profile' && (view.userId === meId || view.username === meUsername.toLowerCase()) },
   ]
   return (
-    <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden dark:border-slate-800 dark:bg-slate-950/95">
+    <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200/70 bg-white/92 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden dark:border-slate-800 dark:bg-slate-950/92">
       <ul className="mx-auto grid max-w-lg grid-cols-7">
         {items.map((item) => (
           <li key={item.label}>
@@ -626,9 +817,9 @@ function MobileNav({ view, meId, go, msgUnread }: { view: View; meId: number; go
               onClick={() => go(item.target)}
               aria-label={item.badge ? `${item.label}, ${item.badge} unread` : item.label}
               aria-current={item.active ? 'page' : undefined}
-              className={`flex min-h-14 w-full flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-semibold ${item.active ? 'text-amber-700 dark:text-amber-300' : 'text-slate-500 dark:text-slate-400'}`}
+              className={`flex min-h-14 w-full flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-semibold transition ${item.active ? 'text-amber-700 dark:text-amber-300' : 'text-slate-500 dark:text-slate-400'}`}
             >
-              <span aria-hidden="true" className={`relative grid h-7 w-11 place-items-center rounded-full text-base leading-none ${item.active ? 'bg-amber-100 dark:bg-amber-950' : ''}`}>{item.icon}
+              <span aria-hidden="true" className={`relative grid h-7 w-11 place-items-center rounded-full text-base leading-none transition ${item.active ? 'bg-amber-50 ring-1 ring-inset ring-amber-200/70 dark:bg-amber-950 dark:ring-amber-900' : ''}`}>{item.icon}
                 {!!item.badge && item.badge > 0 && (
                   <span className="absolute -right-0.5 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-red-500 px-1 text-[11px] font-bold text-white">{item.badge > 99 ? '99+' : item.badge}</span>
                 )}
@@ -667,7 +858,7 @@ function Composer({ me, groupId, onPosted }: { me: User; groupId: number; onPost
     } catch (e) { toast(e instanceof Error ? e.message : 'Could not post', 'error') } finally { setBusy(false) }
   }
   return (
-    <div className={`${card} mb-6`}>
+    <div className={`${card} mb-4`}>
       {note && <input aria-label="Note title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Note title" className={`${input} mb-3`} />}
       <textarea aria-label="Share something" value={draft} onChange={(e) => setDraft(e.target.value)} rows={note ? 6 : 3}
         placeholder={note ? 'Write your note…' : `What's on your mind, ${me.name.split(' ')[0]}?`}
@@ -931,143 +1122,6 @@ function GroupsView({ groups, refresh, open }: { groups: Group[]; refresh: () =>
           </article>
         ))}
       </div>
-    </div>
-  )
-}
-
-function ProfileView({ me, userId, setMe, openChat, refreshSide, goProfile, goFreelance, goAdmin, goHome }: {
-  me: User; userId: number; setMe: (u: User) => void; openChat: (u: User) => void; refreshSide: () => Promise<void>; goProfile: (id: number) => void; goFreelance: () => void; goAdmin: () => void; goHome: () => void
-}) {
-  const [freelancer, setFreelancer] = useState<{ headline: string; ratingAvg: number; ratingCount: number; completedCount: number } | null>(null)
-  useEffect(() => {
-    api<{ headline: string; ratingAvg: number; ratingCount: number; completedCount: number }>(`/api/freelancers/${userId}`)
-      .then(setFreelancer).catch(() => setFreelancer(null))
-  }, [userId])
-  const [profile, setProfile] = useState<User | null>(null)
-  const [profileError, setProfileError] = useState(false)
-  const [wall, setWall] = useState<Comment[]>([])
-  const [wallDraft, setWallDraft] = useState('')
-  const [editing, setEditing] = useState(false)
-  const [form, setForm] = useState({ name: '', bio: '', location: '', status: '', username: '' })
-  const fileRef = useRef<HTMLInputElement>(null)
-  const load = useCallback(async () => {
-    const [u, w] = await Promise.all([api<User>(`/api/users/${userId}`), api<Comment[]>(`/api/users/${userId}/wall`)])
-    setProfile(u); setWall(w)
-    setForm({ name: u.name, bio: u.bio, location: u.location, status: u.status, username: u.username })
-  }, [userId])
-  useEffect(() => {
-    setProfileError(false)
-    load().catch(() => { setProfile(null); setProfileError(true) })
-  }, [load])
-  if (profileError) return <p role="alert" className={`${card} mb-6`}>Could not load this profile — check your connection and try again.</p>
-  if (!profile) return <p className={`${card} mb-6`}>Loading profile…</p>
-  const isMe = profile.id === me.id
-  return (
-    <div className={`${card} mb-6`}>
-      <div className="flex flex-wrap items-center gap-4">
-        <Avatar user={profile} size="h-20 w-20" />
-        <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white">{profile.name}{profile.isAdmin && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-950">admin</span>}</h1>
-          <p className="text-sm text-slate-500">@{profile.username} · {profile.followers} follower{profile.followers === 1 ? '' : 's'} · {profile.following} following</p>
-          {profile.status && <p className="text-sm font-semibold text-amber-600">{profile.status}</p>}
-          <p className="break-words text-sm">{profile.bio}</p>
-          <p className="text-xs text-slate-500">{profile.location}{profile.online ? ' · online now' : ''}</p>
-        </div>
-      </div>
-      <div className="mt-4 flex flex-wrap gap-2">
-        {isMe && <>
-          <button onClick={() => setEditing(!editing)} className={chip}>Edit profile</button>
-          <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/gif,image/webp" className="hidden"
-            onChange={(e) => {
-              const f = e.target.files?.[0]
-              if (!f) return
-              void act(async () => {
-                const formData = new FormData(); formData.append('image', f)
-                const res = await fetch('/api/me/avatar', { method: 'POST', body: formData, signal: AbortSignal.timeout(30000) })
-                const data = await res.json().catch(() => ({}))
-                if (!res.ok) {
-                  if (res.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
-                  throw new Error((data as { error?: string }).error ?? 'Avatar upload failed')
-                }
-                setMe(data as User); await load(); await refreshSide()
-              }, 'Could not upload avatar')
-            }} />
-          <button onClick={() => fileRef.current?.click()} className={chip}>📷 Avatar</button>
-          <button onClick={async () => {
-            try { await undismissOnboarding(); toast('Getting-started checklist is back on your feed', 'success'); goHome() }
-            catch (e) { toast(e instanceof Error ? e.message : 'Could not restore the checklist', 'error') }
-          }} className={chip}>🚀 Getting started</button>
-        </>}
-        <ShareButtons
-          path={`/share/profile/${profile.username || profile.id}`}
-          label={isMe ? 'Share my profile' : `Share ${profile.name}'s profile`}
-          text={isMe
-            ? `Find me on KudiCircle — @${profile.username}. Social, freelancing and escrow in one place:`
-            : `${profile.name} (@${profile.username}) on KudiCircle:`}
-        />
-        {!isMe && <>
-          {profile.friendStatus === 'none' && <button onClick={() => void act(async () => { await api(`/api/friends/${profile.id}`, { method: 'POST' }); await load() }, 'Could not send friend request')} className={btn}>Add friend</button>}
-          {profile.friendStatus === 'pending_out' && <span className={chip}>Request sent</span>}
-          {profile.friendStatus === 'pending_in' && <button onClick={() => void act(async () => { await api(`/api/friends/${profile.id}/accept`, { method: 'POST' }); await load() }, 'Could not accept friend request')} className={btn}>Accept friend request</button>}
-          {profile.friendStatus === 'accepted' && <span className={chip}>Friends ✓</span>}
-          <button onClick={() => void act(async () => { await api(`/api/users/${profile.id}/follow`, { method: 'POST' }); await load(); await refreshSide() }, profile.isFollowing ? 'Could not unfollow' : 'Could not follow')}
-            className={profile.isFollowing ? chip : btn}>{profile.isFollowing ? 'Following ✓' : 'Follow'}</button>
-          <button onClick={() => openChat(profile)} className={chip}>Message</button>
-          <ReportBlockMenu targetType="user" targetId={profile.id} ownerId={profile.id} meId={me.id} ownerName={profile.name} onBlocked={() => void refreshSide()} />
-          <button onClick={() => void act(async () => { await api(`/api/users/${profile.id}/poke`, { method: 'POST' }); toast(`You poked ${profile.name}`, 'success') }, 'Could not poke')} className={chip}>👉 Poke</button>
-          {me.isAdmin && <button onClick={() => { if (confirm(`Ban ${profile.name}?`)) void act(async () => { await api(`/api/admin/users/${profile.id}/ban`, { method: 'POST', body: JSON.stringify({ banned: true }) }); await refreshSide(); toast('User banned', 'success') }, 'Could not ban user') }} className="rounded-full bg-red-100 px-4 py-1.5 text-sm font-semibold text-red-600 dark:bg-red-950">Ban user</button>}
-        </>}
-      </div>
-      {editing && isMe && (
-        <div className="mt-4 space-y-2">
-          <input aria-label="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Name" className={input} />
-          <input aria-label="Username" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} placeholder="Username (lowercase, for @mentions)" className={input} />
-          <input aria-label="Status" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })} placeholder="Status / mood" className={input} />
-          <input aria-label="Bio" value={form.bio} onChange={(e) => setForm({ ...form, bio: e.target.value })} placeholder="Bio" className={input} />
-          <input aria-label="Location" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} placeholder="Location" className={input} />
-          <button onClick={async () => { try { const u = await api<User>('/api/me', { method: 'PATCH', body: JSON.stringify(form) }); setMe(u); setEditing(false); await load(); await refreshSide() } catch (e) { toast(e instanceof Error ? e.message : 'Could not save', 'error') } }} className={btn}>Save profile</button>
-        </div>
-      )}
-      {freelancer && (
-        <button onClick={goFreelance} className="mt-5 block w-full rounded-2xl bg-amber-50 px-4 py-3 text-left dark:bg-amber-950">
-          <span className="font-extrabold text-amber-700 dark:text-amber-300">💼 Freelancer:</span>{' '}
-          <span className="font-semibold">{freelancer.headline}</span>
-          <span className="block text-xs text-slate-500">
-            {freelancer.ratingCount > 0 ? `★ ${freelancer.ratingAvg.toFixed(1)} (${freelancer.ratingCount} reviews) · ` : ''}
-            {freelancer.completedCount} completed contracts · View in Freelance →
-          </span>
-        </button>
-      )}
-      {isMe && me.isAdmin && (
-        <button onClick={goAdmin} className="mt-5 block w-full rounded-2xl bg-amber-50 px-4 py-3 text-left font-semibold text-amber-700 dark:bg-amber-950 dark:text-amber-300">
-          🛡️ Admin dashboard — analytics, queues and recent signups →
-        </button>
-      )}
-      {isMe && (
-        <div className="mt-5 space-y-4">
-          <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading referrals…" />}><ReferralCard /></Suspense></ErrorBoundary>
-          <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading notification settings…" />}><PushSettingsCard /></Suspense></ErrorBoundary>
-        </div>
-      )}
-      {isMe && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading signed-in devices…" />}><SessionsCard /></Suspense></ErrorBoundary>}
-      <div className="mt-6 border-t border-slate-200 pt-4 dark:border-slate-800">
-        <h2 className="font-extrabold text-slate-900 dark:text-white">Wall</h2>
-        <div className="mt-3 space-y-2">
-          {wall.length === 0 && <p className="text-sm text-slate-500">No wall comments yet.</p>}
-          {wall.map((c) => (
-            <p key={c.id} className="text-sm">
-              <button onClick={() => goProfile(c.authorId)} className="font-bold text-slate-900 dark:text-white">{c.author}:</button> {c.body}
-              <ReportBlockMenu targetType="wall_comment" targetId={c.id} ownerId={c.authorId} meId={me.id} ownerName={c.author} />
-              <span className="block text-xs text-slate-400">{c.createdAt} UTC</span>
-            </p>
-          ))}
-        </div>
-        <div className="mt-3 flex gap-2">
-          <input aria-label={`Write on ${isMe ? 'your' : profile.name + "'s"} wall`} value={wallDraft} onChange={(e) => setWallDraft(e.target.value)} placeholder={`Write on ${isMe ? 'your' : profile.name + "'s"} wall…`} className="min-w-0 flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
-          <button onClick={() => { if (!wallDraft.trim()) return; void act(async () => { await api(`/api/users/${profile.id}/wall`, { method: 'POST', body: JSON.stringify({ body: wallDraft }) }); setWallDraft(''); await load() }, 'Could not sign wall') }} className="rounded-full bg-slate-900 px-4 py-2 text-sm font-bold text-white dark:bg-white dark:text-slate-900">Sign wall</button>
-        </div>
-      </div>
-      <h2 className="mb-4 mt-6 font-extrabold text-slate-900 dark:text-white">Posts by {profile.name}</h2>
     </div>
   )
 }

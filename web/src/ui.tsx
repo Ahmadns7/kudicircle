@@ -7,20 +7,23 @@ import { Component, useEffect, useState, type ErrorInfo, type ReactNode } from '
 
 // --- Shared class strings (previously duplicated in every view) ---
 
-export const card = 'rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900'
-export const input = 'w-full rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800'
+// Design cleanup: one radius (cards 24px, controls pill, inputs 16px),
+// hairline borders, a barely-there shadow, and calmer neutral fills.
+// Brand amber/orange stays the single accent (primary buttons, focus).
+export const card = 'rounded-3xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_2px_rgb(15_23_42/0.04)] sm:p-5 dark:border-slate-800 dark:bg-slate-900 dark:shadow-none'
+export const input = 'min-h-11 w-full rounded-2xl border border-slate-300/80 bg-white px-4 py-2.5 text-base text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-amber-500 focus:ring-4 focus:ring-amber-500/10 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500'
 
 /** Base for pill buttons: touch feedback (no tap flash, no double-tap
  *  zoom delay, slight press shrink). Compose colour/padding on top. */
 export const btnBase =
   'inline-flex min-h-11 touch-manipulation items-center justify-center rounded-full text-sm transition [-webkit-tap-highlight-color:transparent] [touch-action:manipulation] active:scale-[0.98] disabled:opacity-40'
-export const btn = `${btnBase} bg-amber-500 font-bold px-5 py-2 text-white enabled:hover:bg-amber-600 active:bg-amber-700`
-export const btnGhost = `${btnBase} bg-slate-100 px-4 py-2 font-semibold enabled:hover:bg-slate-200 active:bg-slate-300 dark:bg-slate-800 dark:enabled:hover:bg-slate-700 dark:active:bg-slate-600`
+export const btn = `${btnBase} bg-amber-500 px-5 py-2 font-bold text-white shadow-[0_1px_2px_rgb(217_119_6/0.25)] enabled:hover:bg-amber-600 active:bg-amber-700`
+export const btnGhost = `${btnBase} bg-slate-100/80 px-4 py-2 font-semibold text-slate-700 enabled:hover:bg-slate-200/80 active:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:enabled:hover:bg-slate-700 dark:active:bg-slate-600`
 export const btnDanger = `${btnBase} bg-red-600 font-bold px-5 py-2 text-white enabled:hover:bg-red-700 active:bg-red-800`
 export const chip =
-  'inline-flex min-h-11 touch-manipulation items-center justify-center rounded-full bg-slate-100 px-4 py-1.5 text-sm font-semibold transition [-webkit-tap-highlight-color:transparent] [touch-action:manipulation] enabled:hover:bg-slate-200 active:scale-[0.98] active:bg-slate-300 disabled:opacity-40 dark:bg-slate-800 dark:enabled:hover:bg-slate-700 dark:active:bg-slate-600'
+  'inline-flex min-h-11 touch-manipulation items-center justify-center rounded-full bg-slate-100/80 px-4 py-1.5 text-sm font-semibold text-slate-700 transition [-webkit-tap-highlight-color:transparent] [touch-action:manipulation] enabled:hover:bg-slate-200/80 active:scale-[0.98] active:bg-slate-200 disabled:opacity-40 dark:bg-slate-800 dark:text-slate-200 dark:enabled:hover:bg-slate-700 dark:active:bg-slate-600'
 export const smallBtn =
-  'inline-flex min-h-9 touch-manipulation items-center justify-center rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold transition [-webkit-tap-highlight-color:transparent] [touch-action:manipulation] enabled:hover:bg-slate-200 active:scale-[0.98] active:bg-slate-300 disabled:opacity-40 dark:bg-slate-800 dark:enabled:hover:bg-slate-700 dark:active:bg-slate-600'
+  'inline-flex min-h-9 touch-manipulation items-center justify-center rounded-full bg-slate-100/80 px-3 py-1 text-xs font-semibold text-slate-700 transition [-webkit-tap-highlight-color:transparent] [touch-action:manipulation] enabled:hover:bg-slate-200/80 active:scale-[0.98] active:bg-slate-200 disabled:opacity-40 dark:bg-slate-800 dark:text-slate-200 dark:enabled:hover:bg-slate-700 dark:active:bg-slate-600'
 
 // --- Shared API client ---
 
@@ -153,7 +156,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             role={t.kind === 'error' ? 'alert' : 'status'}
             // Body is pointer-events-none so a toast never blocks taps
             // on the UI underneath; only its buttons are tappable.
-            className={`toast-in pointer-events-none flex items-start gap-2.5 rounded-2xl border px-4 py-3 text-sm font-semibold shadow-lg ${TOAST_STYLES[t.kind]}`}
+            className={`toast-in pointer-events-none flex items-start gap-2.5 rounded-2xl border px-4 py-3 text-sm font-semibold shadow-md ${TOAST_STYLES[t.kind]}`}
           >
             <span aria-hidden="true">{TOAST_ICON[t.kind]}</span>
             <span className="min-w-0 flex-1 break-words">{t.message}</span>
@@ -276,7 +279,7 @@ export function ViewSkeleton({ label = 'Loading…' }: { label?: string }) {
       {[0, 1, 2].map((i) => (
         <div
           key={i}
-          className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900"
+          className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_2px_rgb(15_23_42/0.04)] sm:p-5 dark:border-slate-800 dark:bg-slate-900 dark:shadow-none"
         >
           <div className="flex items-center gap-3">
             <Skeleton className="h-10 w-10 shrink-0 rounded-full" />
@@ -297,7 +300,7 @@ export function ViewSkeleton({ label = 'Loading…' }: { label?: string }) {
 
 export function EmptyState({ title, hint }: { title: string; hint?: string }) {
   return (
-    <div className="rounded-3xl border border-dashed border-slate-300 p-10 text-center dark:border-slate-700">
+    <div className="rounded-3xl border border-dashed border-slate-300/80 bg-white/60 px-6 py-10 text-center dark:border-slate-700 dark:bg-slate-900/60">
       <p className="font-semibold text-slate-600 dark:text-slate-300">{title}</p>
       {hint && <p className="mt-1 text-sm text-slate-500">{hint}</p>}
     </div>

@@ -33,6 +33,7 @@
   --kc-text: #334155;          /* slate-700 */
   --kc-text-strong: #0f172a;   /* slate-900 */
   --kc-text-muted: #64748b;    /* slate-500 */
+  --kc-shadow-card: 0 1px 2px rgb(15 23 42 / 0.04);
   --kc-brand: #f59e0b;
   --kc-brand-strong: #d97706;
   --kc-focus: #b45309;         /* amber-700: visible on light + white */
@@ -63,12 +64,26 @@ html {
 
 body {
   font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.55;
+  letter-spacing: -0.011em;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
   background: var(--kc-bg);
   color: var(--kc-text);
   overflow-x: clip;
   overflow-wrap: break-word;
 }
+
+/* Consistent type scale feel: tighter, balanced headings everywhere
+   without touching each view's size classes. */
+h1, h2, h3 {
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+p { text-wrap: pretty; }
+::placeholder { color: #94a3b8; opacity: 1; }
 
 #root { min-width: 0; }
 
@@ -154,7 +169,7 @@ button {
   transition: transform 0.12s ease-out, background-color 0.15s ease-out,
     color 0.15s ease-out, opacity 0.15s ease-out;
 }
-button:active:not(:disabled) { transform: scale(0.97); }
+button:active:not(:disabled) { transform: scale(0.98); }
 /* Full-width list rows: subtler press, no layout shift. */
 .kc-row:active:not(:disabled) { transform: scale(0.995); }
 a { transition: color 0.15s ease-out, opacity 0.15s ease-out; }

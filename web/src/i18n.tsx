@@ -14,7 +14,7 @@ const STORAGE_KEY = 'kc-language'
 
 const en = {
   // nav
-  'nav.feed': 'Feed', 'nav.messages': 'Messages', 'nav.chats': 'Chats', 'nav.jobs': 'Jobs', 'nav.groups': 'Groups', 'nav.saved': 'Saved',
+  'nav.feed': 'Feed', 'nav.messages': 'Messages', 'nav.chats': 'Chats', 'nav.jobs': 'Jobs', 'nav.people': 'People', 'nav.groups': 'Groups', 'nav.saved': 'Saved',
   'nav.events': 'Events', 'nav.marketplace': 'Marketplace',
   'nav.freelance': 'Freelance', 'nav.wallet': 'Wallet',
   'nav.discover': 'Discover', 'nav.work': 'Work', 'nav.social': 'Social',
@@ -97,6 +97,7 @@ const en = {
   'wallet.cashOut': 'Cash out (test mode)',
   'wallet.requestCashOut': 'Request cash-out',
   'wallet.history': 'History', 'wallet.cancel': 'Cancel',
+  'wallet.deposit': 'Deposit', 'wallet.cashOutShort': 'Cash out',
   'wallet.amount': 'Amount (₦)', 'wallet.newer': '← Newer',
   'wallet.older': 'Older →', 'wallet.noTransactions': 'No transactions yet.',
   // settings extras (items 9/10/11)
@@ -116,7 +117,7 @@ const en = {
 export type I18nKey = keyof typeof en
 
 const ha: Partial<Record<I18nKey, string>> = {
-  'nav.feed': 'Labarai', 'nav.messages': 'Saƙonni', 'nav.chats': 'Hira', 'nav.jobs': 'Ayyuka', 'nav.groups': 'Ƙungiyoyi', 'nav.saved': 'An Ajiye',
+  'nav.feed': 'Labarai', 'nav.messages': 'Saƙonni', 'nav.chats': 'Hira', 'nav.jobs': 'Ayyuka', 'nav.people': 'Mutane', 'nav.groups': 'Ƙungiyoyi', 'nav.saved': 'An Ajiye',
   'nav.events': 'Taro', 'nav.marketplace': 'Kasuwa',
   'nav.freelance': 'Aiki mai zaman kansa', 'nav.wallet': 'Jakar kuɗi',
   'nav.discover': 'Gano', 'nav.work': 'Aiki', 'nav.social': 'Zamantakewa',
@@ -194,6 +195,7 @@ const ha: Partial<Record<I18nKey, string>> = {
   'wallet.cashOut': 'Cire kuɗi (gwaji)',
   'wallet.requestCashOut': 'Nemi cire kuɗi',
   'wallet.history': 'Tarihi', 'wallet.cancel': 'Soke',
+  'wallet.deposit': 'Ƙara kuɗi', 'wallet.cashOutShort': 'Cire kuɗi',
   'wallet.amount': 'Adadi (₦)', 'wallet.newer': '← Sababbi',
   'wallet.older': 'Tsofaffi →', 'wallet.noTransactions': 'Babu mu’amala tukuna.',
   'set.emailDigest': 'Taƙaitaccen imel',

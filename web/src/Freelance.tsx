@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ErrorBoundary, Skeleton, ViewSkeleton, api, btn, card, chip, input, toast } from './ui'
 import { GuidedEmptyState, type FreelanceTarget } from './Onboarding'
 import { ShareButtons } from './Share'
@@ -104,6 +104,84 @@ type Contract = {
 const err = (e: unknown) => toast(e instanceof Error ? e.message : 'Something went wrong', 'error')
 
 // --- Wallet ---
+//
+// Test-mode wallet. Money logic is unchanged by the redesign: same
+// endpoints, idempotency keys, validation thresholds, fee previews and
+// step-up (password / fresh TOTP) flow as before. The only extra read
+// is GET /api/contracts, used solely to list active escrow holds; if it
+// fails the section falls back to the wallet's own escrow totals.
+
+type WalletIconName =
+  | 'deposit' | 'cashout' | 'history' | 'lock' | 'unlock' | 'clock'
+  | 'check' | 'alert' | 'percent' | 'star' | 'gift' | 'refund'
+  | 'wallet' | 'shield' | 'in' | 'out' | 'x'
+
+const WALLET_ICONS: Record<WalletIconName, ReactNode> = {
+  deposit: <path d="M12 3v11m0 0 4.5-4.5M12 14 7.5 9.5M4 19h16" />,
+  cashout: <path d="M12 14V3m0 0L7.5 7.5M12 3l4.5 4.5M4 19h16" />,
+  history: <><path d="M6 3h12v18l-2-1.5L14 21l-2-1.5L10 21l-2-1.5L6 21z" /><path d="M9 8h6M9 12h6" /></>,
+  lock: <><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>,
+  unlock: <><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 7.8-1.3" /></>,
+  clock: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>,
+  check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  alert: <><path d="M12 4 2.8 20h18.4z" /><path d="M12 10v4M12 17.2h.01" /></>,
+  percent: <><path d="M19 5 5 19" /><circle cx="7.5" cy="7.5" r="2.5" /><circle cx="16.5" cy="16.5" r="2.5" /></>,
+  star: <path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z" />,
+  gift: <><path d="M4 11h16v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4 7h16v4H4zM12 7v14" /><path d="M12 7a3 3 0 1 1 3-3c0 2-3 3-3 3zm0 0a3 3 0 1 0-3-3c0 2 3 3 3 3z" /></>,
+  refund: <><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8" /><path d="M3 3v5h5" /></>,
+  wallet: <><path d="M5 6V5a2 2 0 0 1 2-2h11v3" /><rect x="3" y="6" width="18" height="13" rx="3" /><circle cx="16.5" cy="12.5" r="1" fill="currentColor" stroke="none" /></>,
+  shield: <><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z" /><path d="m9 11.5 2.2 2.2L15.5 9.5" /></>,
+  in: <path d="M17 7 7 17m0 0h6M7 17v-6" />,
+  out: <path d="M7 17 17 7m0 0h-6m6 0v6" />,
+  x: <path d="M6 6l12 12M18 6 6 18" />,
+}
+
+function WalletIcon({ name, className = 'h-5 w-5' }: { name: WalletIconName; className?: string }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+      {WALLET_ICONS[name]}
+    </svg>
+  )
+}
+
+/** Icon + chip label + tint for a ledger entry, from its kind string. */
+function txMeta(kind: string, amountKobo: number): { icon: WalletIconName; label: string; tint: string } {
+  const k = kind.toLowerCase()
+  if (k.includes('refund')) return { icon: 'refund', label: 'Refund', tint: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-300' }
+  if (k.includes('deposit')) return { icon: 'deposit', label: 'Deposit', tint: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-300' }
+  if (k.includes('cashout') || k.includes('cash_out') || k.includes('withdraw')) return { icon: 'cashout', label: 'Cash-out', tint: 'bg-amber-50 text-amber-600 dark:bg-amber-950 dark:text-amber-300' }
+  if (k.includes('escrow') && (k.includes('release') || k.includes('payout') || k.includes('paid'))) return { icon: 'unlock', label: 'Escrow release', tint: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-300' }
+  if (k.includes('escrow') || k.includes('hold')) return { icon: 'lock', label: 'Escrow', tint: 'bg-orange-50 text-orange-600 dark:bg-orange-950 dark:text-orange-300' }
+  if (k.includes('commission') || k.includes('fee')) return { icon: 'percent', label: 'Fee', tint: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-300' }
+  if (k.includes('featured')) return { icon: 'star', label: 'Featured', tint: 'bg-amber-50 text-amber-600 dark:bg-amber-950 dark:text-amber-300' }
+  if (k.includes('referral') || k.includes('bonus') || k.includes('reward')) return { icon: 'gift', label: 'Reward', tint: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-300' }
+  if (k.includes('contest') || k.includes('prize')) return { icon: 'star', label: 'Contest', tint: 'bg-amber-50 text-amber-600 dark:bg-amber-950 dark:text-amber-300' }
+  return amountKobo >= 0
+    ? { icon: 'in', label: 'Money in', tint: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-300' }
+    : { icon: 'out', label: 'Money out', tint: 'bg-rose-50 text-rose-500 dark:bg-rose-950 dark:text-rose-300' }
+}
+
+/** Coloured status pill for cash-out requests and contract holds. */
+function statusChipClass(status: string): string {
+  const s = status.toLowerCase()
+  if (s === 'pending' || s === 'pending_acceptance' || s === 'delivered') return 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200'
+  if (s === 'approved' || s === 'paid' || s === 'completed' || s === 'in_progress') return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200'
+  if (s === 'rejected' || s === 'disputed') return 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-200'
+  return 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+}
+
+const prettyStatus = (status: string) => status.replaceAll('_', ' ')
+
+/** API timestamps are UTC ("YYYY-MM-DD HH:MM:SS"); show them local. */
+function formatTxDate(value: string): string {
+  const iso = value.includes('T') ? value : value.replace(' ', 'T') + 'Z'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return `${value} UTC`
+  return d.toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+}
+
+const ACTIVE_ESCROW_STATUSES = ['pending_acceptance', 'in_progress', 'delivered', 'disputed']
 
 export function WalletView({ me }: { me: Me }) {
   const { t } = useI18n()
@@ -116,134 +194,451 @@ export function WalletView({ me }: { me: Me }) {
   const [totpEnabled, setTotpEnabled] = useState<boolean | null>(null)
   const [stepPassword, setStepPassword] = useState('')
   const [stepCode, setStepCode] = useState('')
+  // UI-only state: which money form is open, and the escrow-hold list.
+  const [panel, setPanel] = useState<'deposit' | 'cashout'>('deposit')
+  const [contracts, setContracts] = useState<Contract[] | null>(null)
+  const [contractsFailed, setContractsFailed] = useState(false)
+  const panelRef = useRef<HTMLElement | null>(null)
+  const historyRef = useRef<HTMLElement | null>(null)
   useEffect(() => {
     api<{ totpEnabled: boolean }>('/api/security/status')
       .then((st) => setTotpEnabled(st.totpEnabled))
       .catch(() => setTotpEnabled(false))
   }, [])
+  useEffect(() => {
+    // Read-only, for the escrow holds list; the wallet itself never
+    // depends on it (totals below come from /api/wallet).
+    api<Contract[]>('/api/contracts')
+      .then(setContracts)
+      .catch(() => setContractsFailed(true))
+  }, [])
   const load = useCallback(async () => {
     setWallet(await api<Wallet>(`/api/wallet?page=${page}`))
   }, [page])
   useEffect(() => { load().catch(() => setWallet(null)) }, [load])
-  if (!wallet) return <p className={card}>{t('wallet.loading')}</p>
+  const scrollTo = (ref: { current: HTMLElement | null }) => {
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ref.current?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
+  }
+  if (!wallet) {
+    return (
+      <div role="status" aria-label={t('wallet.loading')} className="space-y-4">
+        <Skeleton className="h-52 rounded-3xl" />
+        <Skeleton className="h-24 rounded-3xl" />
+        <Skeleton className="h-64 rounded-3xl" />
+        <span className="sr-only">{t('wallet.loading')}</span>
+      </div>
+    )
+  }
   const dep = parseFloat(depositAmt) || 0
   const depFee = Math.floor(dep * 100 * wallet.fees.depositBps / 10000) / 100
   const cash = parseFloat(cashoutAmt) || 0
+  const activeHolds = (contracts ?? []).filter((c) => ACTIVE_ESCROW_STATUSES.includes(c.status))
+  const escrowTotalKobo = wallet.escrowHeldKobo + wallet.escrowEarningKobo
+  const quickAction = (active: boolean) =>
+    `flex min-h-[4.75rem] min-w-0 flex-col items-center justify-center gap-1.5 rounded-3xl border px-2 py-3 text-sm font-bold transition active:scale-[0.98] ${
+      active
+        ? 'border-amber-500 bg-amber-50 text-amber-800 ring-1 ring-amber-500/40 dark:border-amber-500 dark:bg-amber-950 dark:text-amber-200'
+        : 'border-slate-200/80 bg-white text-slate-700 shadow-[0_1px_2px_rgb(15_23_42/0.04)] enabled:hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:shadow-none dark:enabled:hover:bg-slate-800'}`
+  const summaryRow = 'flex items-baseline justify-between gap-3 py-1.5 text-sm'
   return (
-    <div>
-      <h1 className="mb-4 text-2xl font-extrabold text-slate-900 dark:text-white">{t('wallet.wallet')}</h1>
-      <TestModeBanner />
-      <div className="grid gap-4 sm:grid-cols-3">
-        <div className={card}><p className="text-xs font-semibold text-slate-500">{t('wallet.available')}</p>
-          <p className="mt-1 text-2xl font-extrabold text-slate-900 dark:text-white">{naira(wallet.availableKobo)}</p></div>
-        <div className={card}><p className="text-xs font-semibold text-slate-500">{t('wallet.heldEscrow')}</p>
-          <p className="mt-1 text-2xl font-extrabold text-slate-900 dark:text-white">{naira(wallet.escrowHeldKobo)}</p>
-          <p className="text-xs text-slate-500">Earning in escrow: {naira(wallet.escrowEarningKobo)}</p></div>
-        <div className={card}><p className="text-xs font-semibold text-slate-500">{t('wallet.pendingCashouts')}</p>
-          <p className="mt-1 text-2xl font-extrabold text-slate-900 dark:text-white">{naira(wallet.pendingCashoutKobo)}</p></div>
-      </div>
+    <div className="list-stagger min-w-0 space-y-4">
+      <header className="list-in">
+        <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white">{t('wallet.wallet')}</h1>
+        <p className="mt-0.5 text-sm text-slate-500">Simulated funds for trying KudiCircle — escrow, fees and cash-outs included.</p>
+      </header>
 
-      <div className={`${card} mt-4`}>
-        <h2 className="font-extrabold text-slate-900 dark:text-white">{t('wallet.addTestMoney')}</h2>
-        <p className="mt-1 text-sm text-slate-500">
-          Fee {(wallet.fees.depositBps / 100).toFixed(2)}% · min ₦100 · max ₦100,000/day · at most 5 deposits and ₦50,000 per hour.
-          {wallet.gates && <> Used this hour: {wallet.gates.depositHourCount}/{wallet.gates.depositHourMax} deposits, {naira(wallet.gates.depositHourKobo)}.</>}
-          {dep > 0 && <> You add {naira(Math.round(dep * 100))}, fee {naira(Math.round(depFee * 100))}, you receive <b>{naira(Math.round((dep - depFee) * 100))}</b>.</>}
-        </p>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <input aria-label="Deposit amount in naira" inputMode="decimal" value={depositAmt}
-            onChange={(e) => setDepositAmt(e.target.value)} placeholder={t('wallet.amount')} className="w-44 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
-          <button disabled={busy || dep < 100} className={btn} onClick={async () => {
-            setBusy(true)
-            try {
-              await api('/api/wallet/deposit', { method: 'POST', body: JSON.stringify({ amount: depositAmt }) }, idem())
-              setDepositAmt(''); await load()
-            } catch (e) { err(e) } finally { setBusy(false) }
-          }}>{t('wallet.addTestMoney')}</button>
-        </div>
-      </div>
-
-      <div className={`${card} mt-4`}>
-        <h2 className="font-extrabold text-slate-900 dark:text-white">{t('wallet.cashOut')}</h2>
-        <p className="mt-1 text-sm text-slate-500">
-          Flat fee {naira(wallet.fees.cashoutFlatKobo)} · min ₦500 · admin approval required.
-          {cash > 0 && <> You request {naira(Math.round(cash * 100))}, you receive <b>{naira(Math.round(cash * 100) - wallet.fees.cashoutFlatKobo)}</b> if approved.</>}
-        </p>
-        {wallet.gates && (
-          <ul className="mt-2 space-y-1 text-sm" aria-label="Cash-out eligibility">
-            <li>{wallet.gates.emailVerified ? '✅' : '⬜'} Email verified</li>
-            <li>{wallet.gates.accountAgeHours >= 24 ? '✅' : '⬜'} Account at least 24 hours old ({wallet.gates.accountAgeHours.toFixed(1)}h)</li>
-            <li>{wallet.gates.pendingCashout ? '⬜ A cash-out is already waiting for admin review' : '✅ No cash-out waiting for review'}</li>
-            <li className="text-slate-500">Today: {wallet.gates.cashoutDayCount}/{wallet.gates.cashoutDayMax} requests · {naira(wallet.gates.cashoutDayKobo)} of {naira(wallet.gates.cashoutDayMaxKobo)} per 24h</li>
-            {!wallet.gates.cashoutEligible && wallet.gates.cashoutBlockers.map((b) => (
-              <li key={b} className="font-semibold text-amber-700 dark:text-amber-300">⚠ {b}</li>
+      {/* Balance hero */}
+      <section aria-label="Wallet balance" className="list-in relative overflow-hidden rounded-3xl bg-gradient-to-br from-amber-600 via-orange-600 to-amber-700 p-5 text-white shadow-[0_8px_24px_rgb(217_119_6/0.25)] dark:from-amber-700 dark:via-orange-700 dark:to-amber-800 sm:p-6">
+        <div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-white/10" />
+        <div aria-hidden="true" className="pointer-events-none absolute -bottom-24 -left-10 h-48 w-48 rounded-full bg-black/10" />
+        <div className="relative">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="flex items-center gap-2 text-sm font-semibold text-amber-50">
+              <WalletIcon name="wallet" className="h-5 w-5" /> {t('wallet.available')}
+            </p>
+            <span className="inline-flex min-h-7 items-center gap-1.5 rounded-full bg-white/20 px-3 py-1 text-xs font-extrabold uppercase tracking-wide ring-1 ring-white/30">
+              <WalletIcon name="shield" className="h-3.5 w-3.5" /> Test mode — simulated funds
+            </span>
+          </div>
+          <p className="mt-2 break-words text-[clamp(2.25rem,10vw,3.25rem)] font-extrabold leading-none tracking-tight tabular-nums">
+            {naira(wallet.availableKobo)}
+          </p>
+          <p className="mt-2 text-sm text-amber-50/90">No real money — never enter card or bank details.</p>
+          <dl className="mt-5 grid gap-2 sm:grid-cols-3">
+            {([
+              [t('wallet.heldEscrow'), wallet.escrowHeldKobo, 'lock'],
+              ['Earning in escrow', wallet.escrowEarningKobo, 'unlock'],
+              [t('wallet.pendingCashouts'), wallet.pendingCashoutKobo, 'clock'],
+            ] as [string, number, WalletIconName][]).map(([label, kobo, icon]) => (
+              <div key={label} className="flex items-center justify-between gap-3 rounded-2xl bg-white/10 px-4 py-3 ring-1 ring-white/15 sm:block">
+                <dt className="flex min-w-0 items-center gap-1.5 text-xs font-semibold text-amber-50/90">
+                  <WalletIcon name={icon} className="h-4 w-4 shrink-0" /> <span className="min-w-0">{label}</span>
+                </dt>
+                <dd className="shrink-0 text-base font-extrabold tabular-nums sm:mt-1 sm:text-lg">{naira(kobo)}</dd>
+              </div>
             ))}
-          </ul>
-        )}
-        <div className="mt-3">
-          <StepUpPrompt totpEnabled={totpEnabled} password={stepPassword} setPassword={setStepPassword}
-            code={stepCode} setCode={setStepCode} actionLabel="this cash-out" />
+          </dl>
         </div>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <input aria-label="Cash-out amount in naira" inputMode="decimal" value={cashoutAmt}
-            onChange={(e) => setCashoutAmt(e.target.value)} placeholder={t('wallet.amount')} className="w-44 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
-          <button disabled={busy || cash < 500 || !stepUpReady(totpEnabled, stepPassword, stepCode)} className={btn} onClick={async () => {
-            setBusy(true)
-            try {
-              await api('/api/wallet/cashout', {
-                method: 'POST',
-                body: JSON.stringify({
-                  amount: cashoutAmt,
-                  password: totpEnabled ? undefined : stepPassword,
-                  twoFactorCode: totpEnabled ? stepCode : undefined,
-                }),
-              }, idem())
-              setCashoutAmt(''); setStepPassword(''); setStepCode(''); await load()
-            } catch (e) { err(e) } finally { setBusy(false) }
-          }}>{t('wallet.requestCashOut')}</button>
+      </section>
+
+      {/* Quick actions */}
+      <nav aria-label="Wallet actions" className="list-in grid grid-cols-3 gap-2 sm:gap-3">
+        <button type="button" aria-pressed={panel === 'deposit'} className={quickAction(panel === 'deposit')}
+          onClick={() => { setPanel('deposit'); scrollTo(panelRef) }}>
+          <span className="grid h-10 w-10 place-items-center rounded-full bg-amber-500 text-white"><WalletIcon name="deposit" /></span>
+          {t('wallet.deposit')}
+        </button>
+        <button type="button" aria-pressed={panel === 'cashout'} className={quickAction(panel === 'cashout')}
+          onClick={() => { setPanel('cashout'); scrollTo(panelRef) }}>
+          <span className="grid h-10 w-10 place-items-center rounded-full bg-orange-500 text-white"><WalletIcon name="cashout" /></span>
+          {t('wallet.cashOutShort')}
+        </button>
+        <button type="button" className={quickAction(false)} onClick={() => scrollTo(historyRef)}>
+          <span className="grid h-10 w-10 place-items-center rounded-full bg-slate-700 text-white dark:bg-slate-600"><WalletIcon name="history" /></span>
+          {t('wallet.history')}
+        </button>
+      </nav>
+
+      {/* Deposit / cash-out panel */}
+      <section ref={panelRef} aria-label={panel === 'deposit' ? t('wallet.addTestMoney') : t('wallet.cashOut')}
+        className={`${card} list-in scroll-mt-24`}>
+        <div key={panel} className="view-in">
+          {panel === 'deposit' ? (
+            <>
+              <h2 className="flex items-center gap-2 text-lg font-extrabold text-slate-900 dark:text-white">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-amber-50 text-amber-600 dark:bg-amber-950 dark:text-amber-300"><WalletIcon name="deposit" /></span>
+                {t('wallet.addTestMoney')}
+              </h2>
+              <p className="mt-2 text-sm text-slate-500">
+                Fee {(wallet.fees.depositBps / 100).toFixed(2)}% · min ₦100 · max ₦100,000/day · at most 5 deposits and ₦50,000 per hour.
+              </p>
+              {wallet.gates && (
+                <div className="mt-3">
+                  <p className="text-xs font-semibold text-slate-500">
+                    Used this hour: {wallet.gates.depositHourCount}/{wallet.gates.depositHourMax} deposits, {naira(wallet.gates.depositHourKobo)}.
+                  </p>
+                  <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800" role="progressbar"
+                    aria-label="Deposits used this hour" aria-valuemin={0}
+                    aria-valuemax={wallet.gates.depositHourMax} aria-valuenow={wallet.gates.depositHourCount}>
+                    <div className="h-full rounded-full bg-gradient-to-r from-amber-400 to-orange-600 transition-[width] duration-500"
+                      style={{ width: `${wallet.gates.depositHourMax > 0 ? Math.min(100, wallet.gates.depositHourCount / wallet.gates.depositHourMax * 100) : 0}%` }} />
+                  </div>
+                </div>
+              )}
+              <label className="mt-4 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+                {t('wallet.amount')}
+                <span className="relative mt-1.5 block">
+                  <span aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-lg font-extrabold text-slate-400">₦</span>
+                  <input aria-label="Deposit amount in naira" inputMode="decimal" value={depositAmt}
+                    onChange={(e) => setDepositAmt(e.target.value)} placeholder="0.00"
+                    className={`${input} h-14 pl-9 text-lg font-extrabold tabular-nums sm:text-lg`} />
+                </span>
+              </label>
+              <div className="mt-2.5 flex flex-wrap gap-2" aria-label="Quick deposit amounts">
+                {[500, 1000, 5000, 10000].map((amt) => (
+                  <button key={amt} type="button" className={chip} aria-pressed={depositAmt === String(amt)}
+                    onClick={() => setDepositAmt(String(amt))}>{naira(amt * 100)}</button>
+                ))}
+              </div>
+              {dep > 0 && dep < 100 && (
+                <p role="alert" className="mt-2.5 text-sm font-semibold text-amber-700 dark:text-amber-300">Minimum deposit is ₦100.</p>
+              )}
+              {dep > 0 && (
+                <dl aria-label="Deposit fee preview" className="mt-4 rounded-2xl bg-slate-50 px-4 py-2.5 dark:bg-slate-800/60">
+                  <div className={summaryRow}><dt className="text-slate-500">You add</dt><dd className="font-semibold tabular-nums">{naira(Math.round(dep * 100))}</dd></div>
+                  <div className={summaryRow}><dt className="text-slate-500">Fee ({(wallet.fees.depositBps / 100).toFixed(2)}%)</dt><dd className="font-semibold tabular-nums">−{naira(Math.round(depFee * 100))}</dd></div>
+                  <div className={`${summaryRow} border-t border-slate-200 dark:border-slate-700`}>
+                    <dt className="font-bold text-slate-900 dark:text-white">You receive</dt>
+                    <dd className="text-base font-extrabold tabular-nums text-slate-900 dark:text-white">{naira(Math.round((dep - depFee) * 100))}</dd>
+                  </div>
+                </dl>
+              )}
+              <button disabled={busy || dep < 100} className={`${btn} mt-4 min-h-12 w-full sm:w-auto`} onClick={async () => {
+                setBusy(true)
+                try {
+                  await api('/api/wallet/deposit', { method: 'POST', body: JSON.stringify({ amount: depositAmt }) }, idem())
+                  setDepositAmt(''); await load()
+                } catch (e) { err(e) } finally { setBusy(false) }
+              }}>{busy ? 'Adding…' : t('wallet.addTestMoney')}</button>
+            </>
+          ) : (
+            <>
+              <h2 className="flex items-center gap-2 text-lg font-extrabold text-slate-900 dark:text-white">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-orange-50 text-orange-600 dark:bg-orange-950 dark:text-orange-300"><WalletIcon name="cashout" /></span>
+                {t('wallet.cashOut')}
+              </h2>
+              <p className="mt-2 text-sm text-slate-500">
+                Flat fee {naira(wallet.fees.cashoutFlatKobo)} · min ₦500 · admin approval required.
+              </p>
+              {wallet.gates && (
+                <div className="mt-3 rounded-2xl bg-slate-50 px-4 py-3 dark:bg-slate-800/60">
+                  <ul className="space-y-2 text-sm" aria-label="Cash-out eligibility">
+                    {([
+                      [wallet.gates.emailVerified, 'Email verified'],
+                      [wallet.gates.accountAgeHours >= 24, `Account at least 24 hours old (${wallet.gates.accountAgeHours.toFixed(1)}h)`],
+                      [!wallet.gates.pendingCashout, wallet.gates.pendingCashout ? 'A cash-out is already waiting for admin review' : 'No cash-out waiting for review'],
+                    ] as [boolean, string][]).map(([ok, label]) => (
+                      <li key={label} className="flex items-center gap-2.5">
+                        <span aria-hidden="true" className={`grid h-6 w-6 shrink-0 place-items-center rounded-full ${ok ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'}`}>
+                          <WalletIcon name={ok ? 'check' : 'clock'} className="h-3.5 w-3.5" />
+                        </span>
+                        <span className={ok ? '' : 'font-semibold'}>{label}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-3 text-xs font-semibold text-slate-500">
+                    Today: {wallet.gates.cashoutDayCount}/{wallet.gates.cashoutDayMax} requests · {naira(wallet.gates.cashoutDayKobo)} of {naira(wallet.gates.cashoutDayMaxKobo)} per 24h
+                  </p>
+                  <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-200/70 dark:bg-slate-700" role="progressbar"
+                    aria-label="Cash-out amount used in the last 24 hours" aria-valuemin={0}
+                    aria-valuemax={wallet.gates.cashoutDayMaxKobo} aria-valuenow={wallet.gates.cashoutDayKobo}>
+                    <div className="h-full rounded-full bg-gradient-to-r from-amber-400 to-orange-600 transition-[width] duration-500"
+                      style={{ width: `${wallet.gates.cashoutDayMaxKobo > 0 ? Math.min(100, wallet.gates.cashoutDayKobo / wallet.gates.cashoutDayMaxKobo * 100) : 0}%` }} />
+                  </div>
+                  {!wallet.gates.cashoutEligible && wallet.gates.cashoutBlockers.length > 0 && (
+                    <ul className="mt-3 space-y-1.5">
+                      {wallet.gates.cashoutBlockers.map((b) => (
+                        <li key={b} className="flex items-start gap-2 text-sm font-semibold text-amber-700 dark:text-amber-300">
+                          <WalletIcon name="alert" className="mt-0.5 h-4 w-4 shrink-0" /> {b}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+              <label className="mt-4 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+                {t('wallet.amount')}
+                <span className="relative mt-1.5 block">
+                  <span aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-lg font-extrabold text-slate-400">₦</span>
+                  <input aria-label="Cash-out amount in naira" inputMode="decimal" value={cashoutAmt}
+                    onChange={(e) => setCashoutAmt(e.target.value)} placeholder="0.00"
+                    className={`${input} h-14 pl-9 text-lg font-extrabold tabular-nums sm:text-lg`} />
+                </span>
+              </label>
+              <div className="mt-2.5 flex flex-wrap gap-2" aria-label="Quick cash-out amounts">
+                {[500, 1000, 5000].map((amt) => (
+                  <button key={amt} type="button" className={chip} aria-pressed={cashoutAmt === String(amt)}
+                    onClick={() => setCashoutAmt(String(amt))}>{naira(amt * 100)}</button>
+                ))}
+              </div>
+              {cash > 0 && cash < 500 && (
+                <p role="alert" className="mt-2.5 text-sm font-semibold text-amber-700 dark:text-amber-300">Minimum cash-out is ₦500.</p>
+              )}
+              {cash > 0 && (
+                <dl aria-label="Cash-out fee preview" className="mt-4 rounded-2xl bg-slate-50 px-4 py-2.5 dark:bg-slate-800/60">
+                  <div className={summaryRow}><dt className="text-slate-500">You request</dt><dd className="font-semibold tabular-nums">{naira(Math.round(cash * 100))}</dd></div>
+                  <div className={summaryRow}><dt className="text-slate-500">Flat fee</dt><dd className="font-semibold tabular-nums">−{naira(wallet.fees.cashoutFlatKobo)}</dd></div>
+                  <div className={`${summaryRow} border-t border-slate-200 dark:border-slate-700`}>
+                    <dt className="font-bold text-slate-900 dark:text-white">You receive if approved</dt>
+                    <dd className="text-base font-extrabold tabular-nums text-slate-900 dark:text-white">{naira(Math.round(cash * 100) - wallet.fees.cashoutFlatKobo)}</dd>
+                  </div>
+                </dl>
+              )}
+              <div className="mt-4 rounded-2xl border border-slate-200 p-4 [&_input]:max-w-full dark:border-slate-800">
+                <p className="mb-3 flex items-center gap-2 text-sm font-extrabold text-slate-900 dark:text-white">
+                  <WalletIcon name="shield" className="h-5 w-5 text-amber-600 dark:text-amber-400" /> Confirm it&apos;s you
+                </p>
+                <StepUpPrompt totpEnabled={totpEnabled} password={stepPassword} setPassword={setStepPassword}
+                  code={stepCode} setCode={setStepCode} actionLabel="this cash-out" />
+              </div>
+              <button disabled={busy || cash < 500 || !stepUpReady(totpEnabled, stepPassword, stepCode)} className={`${btn} mt-4 min-h-12 w-full sm:w-auto`} onClick={async () => {
+                setBusy(true)
+                try {
+                  await api('/api/wallet/cashout', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      amount: cashoutAmt,
+                      password: totpEnabled ? undefined : stepPassword,
+                      twoFactorCode: totpEnabled ? stepCode : undefined,
+                    }),
+                  }, idem())
+                  setCashoutAmt(''); setStepPassword(''); setStepCode(''); await load()
+                } catch (e) { err(e) } finally { setBusy(false) }
+              }}>{busy ? 'Requesting…' : t('wallet.requestCashOut')}</button>
+            </>
+          )}
         </div>
-        {wallet.cashouts.length > 0 && (
-          <ul className="mt-4 space-y-2 text-sm">
+      </section>
+
+      {/* Cash-out requests */}
+      {wallet.cashouts.length > 0 && (
+        <section aria-label="Your cash-out requests" className={`${card} list-in`}>
+          <h2 className="flex items-center gap-2 text-lg font-extrabold text-slate-900 dark:text-white">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-orange-50 text-orange-600 dark:bg-orange-950 dark:text-orange-300"><WalletIcon name="clock" /></span>
+            Cash-out requests
+          </h2>
+          <ul className="list-stagger mt-2 divide-y divide-slate-100 dark:divide-slate-800">
             {wallet.cashouts.map((c) => (
-              <li key={c.id} className="flex flex-wrap items-center gap-2">
-                <span className="font-semibold">{naira(c.amountKobo)}</span>
-                <span className="capitalize text-slate-500">{c.status}</span>
-                {c.reason && <span className="text-slate-500">— {c.reason}</span>}
-                <span className="text-xs text-slate-400">{c.createdAt} UTC</span>
+              <li key={c.id} className="list-in flex items-center gap-3 py-3">
+                <span aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-amber-50 text-amber-600 dark:bg-amber-950 dark:text-amber-300">
+                  <WalletIcon name="cashout" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="font-extrabold tabular-nums text-slate-900 dark:text-white">{naira(c.amountKobo)}</span>
+                    <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold capitalize ${statusChipClass(c.status)}`}>{prettyStatus(c.status)}</span>
+                  </p>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    {formatTxDate(c.createdAt)}{c.feeKobo > 0 ? ` · fee ${naira(c.feeKobo)}` : ''}{c.reason ? ` · ${c.reason}` : ''}
+                  </p>
+                </div>
                 {c.status === 'pending' && (
-                  <button className={chip} onClick={async () => {
+                  <button className={`${chip} shrink-0`} onClick={async () => {
                     try { await api(`/api/wallet/cashout/${c.id}/cancel`, { method: 'POST', body: '{}' }, idem()); await load() } catch (e) { err(e) }
                   }}>{t('wallet.cancel')}</button>
                 )}
               </li>
             ))}
           </ul>
-        )}
-      </div>
+        </section>
+      )}
 
-      <div className={`${card} mt-4`}>
-        <h2 className="font-extrabold text-slate-900 dark:text-white">{t('wallet.history')}</h2>
-        {wallet.history.length === 0 && <p className="mt-2 text-sm text-slate-500">{t('wallet.noTransactions')}</p>}
-        <ul className="mt-3 space-y-2 text-sm">
-          {wallet.history.map((t) => (
-            <li key={t.id} className="flex flex-wrap items-baseline gap-x-3">
-              <span className={`font-bold ${t.amountKobo >= 0 ? 'text-green-600' : 'text-red-500'}`}>
-                {t.amountKobo >= 0 ? '+' : '−'}{naira(Math.abs(t.amountKobo))}
+      {/* Escrow holds */}
+      <section aria-label="Escrow holds" className={`${card} list-in`}>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="flex min-w-0 flex-1 items-center gap-2 text-lg font-extrabold text-slate-900 dark:text-white">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-orange-50 text-orange-600 dark:bg-orange-950 dark:text-orange-300"><WalletIcon name="lock" /></span>
+            Escrow holds
+          </h2>
+          {escrowTotalKobo > 0 && (
+            <span className="rounded-full bg-orange-50 px-3 py-1 text-xs font-extrabold tabular-nums text-orange-700 dark:bg-orange-950 dark:text-orange-200">
+              {naira(escrowTotalKobo)} held
+            </span>
+          )}
+        </div>
+        {contracts === null && !contractsFailed && <Skeleton className="mt-4 h-20 rounded-2xl" />}
+        {activeHolds.length > 0 && (
+          <ul className="list-stagger mt-2 divide-y divide-slate-100 dark:divide-slate-800">
+            {activeHolds.map((c) => {
+              const funded = c.clientId === me.id
+              return (
+                <li key={c.id} className="list-in flex items-center gap-3 py-3">
+                  <span aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-orange-50 text-orange-600 dark:bg-orange-950 dark:text-orange-300">
+                    <WalletIcon name="lock" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-bold text-slate-900 dark:text-white">{c.title}</p>
+                    <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
+                      <span>{funded ? `Freelancer: ${c.freelancer}` : `Client: ${c.client}`}</span>
+                      <span className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold capitalize ${statusChipClass(c.status)}`}>{prettyStatus(c.status)}</span>
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-extrabold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                        {funded ? 'You funded' : 'Earning'}
+                      </span>
+                    </p>
+                    <p className="mt-0.5 text-xs text-slate-400">Contract #{c.id} · {(c.commissionBps / 100).toFixed(2)}% commission on release</p>
+                  </div>
+                  <p className="shrink-0 text-right">
+                    <span className="block font-extrabold tabular-nums text-slate-900 dark:text-white">{naira(c.remainingKobo ?? c.amountKobo)}</span>
+                    <span className="block text-[11px] font-semibold text-slate-400">in escrow</span>
+                  </p>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+        {(contractsFailed || (contracts !== null && activeHolds.length === 0)) && (
+          escrowTotalKobo > 0 ? (
+            <dl className="mt-3 rounded-2xl bg-slate-50 px-4 py-2.5 dark:bg-slate-800/60">
+              <div className={summaryRow}><dt className="text-slate-500">{t('wallet.heldEscrow')}</dt><dd className="font-semibold tabular-nums">{naira(wallet.escrowHeldKobo)}</dd></div>
+              <div className={summaryRow}><dt className="text-slate-500">Earning in escrow</dt><dd className="font-semibold tabular-nums">{naira(wallet.escrowEarningKobo)}</dd></div>
+              <p className="py-1.5 text-xs text-slate-500">
+                {contractsFailed
+                  ? 'Contract details could not load — these totals are from your wallet.'
+                  : 'Held outside an active contract (for example a contest prize).'}
+              </p>
+            </dl>
+          ) : (
+            <div className="mt-4 rounded-3xl border border-dashed border-slate-300/80 px-6 py-8 text-center dark:border-slate-700">
+              <span aria-hidden="true" className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-orange-50 text-orange-500 dark:bg-orange-950 dark:text-orange-300">
+                <WalletIcon name="lock" className="h-6 w-6" />
               </span>
-              <span className="capitalize">{t.kind.replaceAll('_', ' ')}</span>
-              {t.feeKobo > 0 && <span className="text-xs text-slate-500">fee {naira(t.feeKobo)}</span>}
-              {t.contractId > 0 && <span className="text-xs text-slate-500">contract #{t.contractId}</span>}
-              <span className="text-xs text-slate-400">balance {naira(t.balanceAfterKobo)} · {t.createdAt} UTC</span>
-              {t.memo && <span className="block w-full text-xs text-slate-500">{t.memo}</span>}
-            </li>
+              <p className="mt-3 font-extrabold text-slate-900 dark:text-white">No escrow holds right now</p>
+              <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">
+                When you hire someone — or a client hires you — the test-mode payment sits here until the work is delivered and approved.
+              </p>
+            </div>
+          )
+        )}
+      </section>
+
+      {/* Fee summary */}
+      <section aria-label="Fees" className={`${card} list-in`}>
+        <h2 className="flex items-center gap-2 text-lg font-extrabold text-slate-900 dark:text-white">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-300"><WalletIcon name="percent" /></span>
+          Fees <span className="text-sm font-semibold text-slate-400">(test mode)</span>
+        </h2>
+        <dl className="mt-3 grid grid-cols-2 gap-2">
+          {([
+            ['Deposit fee', `${(wallet.fees.depositBps / 100).toFixed(2)}%`, 'deposit'],
+            ['Cash-out fee', `${naira(wallet.fees.cashoutFlatKobo)} flat`, 'cashout'],
+            ['Contract commission', `${(wallet.fees.commissionBps / 100).toFixed(2)}%`, 'lock'],
+            ['Featured listing', `${naira(wallet.fees.featuredFlatKobo)} / ${wallet.fees.featuredDays} days`, 'star'],
+          ] as [string, string, WalletIconName][]).map(([label, value, icon]) => (
+            <div key={label} className="min-w-0 rounded-2xl bg-slate-50 px-4 py-3 dark:bg-slate-800/60">
+              <dt className="flex items-center gap-1.5 text-xs font-semibold text-slate-500">
+                <WalletIcon name={icon} className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" /> {label}
+              </dt>
+              <dd className="mt-1 break-words font-extrabold tabular-nums text-slate-900 dark:text-white">{value}</dd>
+            </div>
           ))}
-        </ul>
-        <div className="mt-4 flex gap-2">
+        </dl>
+        <p className="mt-3 text-xs text-slate-500">Commission is taken from the contract amount when escrow is released to the freelancer. All fees are simulated.</p>
+      </section>
+
+      {/* Transaction history / statement */}
+      <section ref={historyRef} aria-label={t('wallet.history')} className={`${card} list-in scroll-mt-24`}>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="flex min-w-0 flex-1 items-center gap-2 text-lg font-extrabold text-slate-900 dark:text-white">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-300"><WalletIcon name="history" /></span>
+            {t('wallet.history')}
+          </h2>
+          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-extrabold text-slate-500 dark:bg-slate-800 dark:text-slate-300">Page {page}</span>
+        </div>
+        {wallet.history.length === 0 ? (
+          <div className="mt-4">
+            <GuidedEmptyState icon="🧾" title={t('wallet.noTransactions')}
+              hint="Add test money, hire someone, or finish a contract — every simulated movement will show up here."
+              actions={[{ label: t('wallet.addTestMoney'), primary: true, onClick: () => { setPanel('deposit'); scrollTo(panelRef) } }]} />
+          </div>
+        ) : (
+          <ul className="list-stagger mt-2 divide-y divide-slate-100 dark:divide-slate-800">
+            {wallet.history.map((tx) => {
+              const meta = txMeta(tx.kind, tx.amountKobo)
+              return (
+                <li key={tx.id} className="list-in flex items-start gap-3 py-3">
+                  <span aria-hidden="true" className={`grid h-11 w-11 shrink-0 place-items-center rounded-full ${meta.tint}`}>
+                    <WalletIcon name={meta.icon} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="font-bold capitalize text-slate-900 dark:text-white">{prettyStatus(tx.kind)}</span>
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-extrabold text-slate-500 dark:bg-slate-800 dark:text-slate-300">{meta.label}</span>
+                      {tx.feeKobo > 0 && (
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-extrabold tabular-nums text-slate-500 dark:bg-slate-800 dark:text-slate-300">fee {naira(tx.feeKobo)}</span>
+                      )}
+                    </p>
+                    {tx.memo && <p className="mt-0.5 break-words text-sm text-slate-500">{tx.memo}</p>}
+                    <p className="mt-0.5 text-xs text-slate-400">
+                      <time title={`${tx.createdAt} UTC`}>{formatTxDate(tx.createdAt)}</time>
+                      {tx.contractId > 0 ? ` · contract #${tx.contractId}` : ''} · balance {naira(tx.balanceAfterKobo)}
+                    </p>
+                  </div>
+                  <p className={`shrink-0 pt-0.5 text-right font-extrabold tabular-nums ${tx.amountKobo >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500 dark:text-rose-400'}`}>
+                    {tx.amountKobo >= 0 ? '+' : '−'}{naira(Math.abs(tx.amountKobo))}
+                  </p>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+        <div className="mt-4 flex items-center justify-between gap-2">
           <button disabled={page <= 1} className={chip} onClick={() => setPage(page - 1)}>{t('wallet.newer')}</button>
           <button disabled={!wallet.hasMore} className={chip} onClick={() => setPage(page + 1)}>{t('wallet.older')}</button>
         </div>
-      </div>
-      <div className="mt-4 space-y-4">
+      </section>
+
+      <div className="list-in space-y-4">
         <ErrorBoundary><Suspense fallback={<Skeleton className="h-40 rounded-3xl" />}><ReferralCard /></Suspense></ErrorBoundary>
         <ErrorBoundary><Suspense fallback={<Skeleton className="h-40 rounded-3xl" />}><PushSettingsCard /></Suspense></ErrorBoundary>
       </div>

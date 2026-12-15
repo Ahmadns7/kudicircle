@@ -412,7 +412,7 @@ CREATE TABLE IF NOT EXISTS shouts(
 	if err := s.migrateGrowth(); err != nil {
 		return err
 	}
-	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage} {
+	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage, s.migrateProfile} {
 		if err := m(); err != nil {
 			return err
 		}
@@ -534,6 +534,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerTrust58Routes(mux)
 	s.registerOnboardingRoutes(mux) // + /share/... OG preview pages
 	s.registerAdminOpsRoutes(mux)
+	s.registerProfileRoutes(mux)
 	mux.HandleFunc("GET /uploads/", s.serveUpload)
 	mux.Handle("/", s.static())
 	return s.securityHeaders(s.apiGuard(mux))
@@ -664,7 +665,7 @@ func (s *Server) updateMe(w http.ResponseWriter, r *http.Request, user *User) {
 // saveUpload stores one public image upload: daily per-user quota
 // (reserved before processing), server-side downscale/re-encode for
 // JPEG/PNG (trust58.go), random name, exclusive create. kind is
-// "image" or "avatar" (avatars are capped smaller).
+// "image", "avatar" (capped smaller) or "cover" (profile banner).
 func (s *Server) saveUpload(w http.ResponseWriter, r *http.Request, user *User, kind string) (string, bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, 6<<20)
 	// Small in-memory threshold: larger parts spill to temp files instead
@@ -697,6 +698,9 @@ func (s *Server) saveUpload(w http.ResponseWriter, r *http.Request, user *User, 
 	maxDim, quality := 1600, 82
 	if kind == "avatar" {
 		maxDim, quality = 512, 85
+	}
+	if kind == "cover" {
+		maxDim, quality = 1600, 82
 	}
 	img, problem := processImage(data, maxDim, quality)
 	if problem != "" {
@@ -1056,21 +1060,58 @@ WHERE (requester_id=? AND addressee_id=?) OR (requester_id=? AND addressee_id=?)
 	return "pending_in"
 }
 
+// peopleListUser is one Find People card: the base user fields (never
+// email) plus the profile headline and demo-account flag.
+type peopleListUser struct {
+	User
+	Headline string `json:"headline"`
+	IsDemo   bool   `json:"isDemo"`
+}
+
+// listUsers backs Find People. Excluded: self, banned, deactivated,
+// blocked in either direction, and non-discoverable
+// (privacy_discoverable=0) or private-visibility accounts — except that
+// an accepted friend still sees those last two (they already know each
+// other; friend/follow state is included so the card can show it).
 func (s *Server) listUsers(w http.ResponseWriter, r *http.Request, user *User) {
-	rows, err := s.db.Query(`SELECT `+userCols+` FROM users u WHERE u.id<>? AND u.is_banned=0 ORDER BY u.name LIMIT 100`, user.ID)
+	rows, err := s.db.Query(`SELECT `+userCols+`,u.headline,u.profile_privacy_json,
+		(lower(u.email) LIKE '%@demo.kudicircle.local' OR lower(u.username) LIKE 'demo\_%' ESCAPE '\')
+		FROM users u
+		WHERE u.id<>? AND u.is_banned=0 AND u.deactivated_at=''
+		AND NOT EXISTS(SELECT 1 FROM user_blocks b
+			WHERE (b.blocker_id=? AND b.blocked_id=u.id) OR (b.blocker_id=u.id AND b.blocked_id=?))
+		AND ((u.privacy_discoverable=1 AND u.privacy_visibility<>'private')
+			OR EXISTS(SELECT 1 FROM friendships f WHERE f.status='accepted'
+				AND ((f.requester_id=? AND f.addressee_id=u.id) OR (f.requester_id=u.id AND f.addressee_id=?))))
+		ORDER BY u.name LIMIT 100`,
+		user.ID, user.ID, user.ID, user.ID, user.ID)
 	if err != nil {
 		fail(w, 500, "could not load people")
 		return
 	}
 	defer rows.Close()
-	users := []User{}
+	users := []peopleListUser{}
 	for rows.Next() {
-		if u, err := scanUser(rows); err == nil {
-			u.Email = ""
-			u.Friend = s.friendStatus(user.ID, u.ID)
-			s.enrichFollow(&u, user)
-			users = append(users, u)
+		var entry peopleListUser
+		var admin, banned, online, verified, isDemo int
+		var privacyJSON string
+		u := &entry.User
+		if err := rows.Scan(&u.ID, &u.Email, &u.Name, &u.Bio, &u.Location, &u.Status, &u.AvatarURL,
+			&admin, &banned, &u.Username, &verified, &online,
+			&entry.Headline, &privacyJSON, &isDemo); err != nil {
+			continue
 		}
+		u.Email = "" // never leak another user's email (isDemo carries the demo signal)
+		u.IsAdmin, u.IsBanned, u.Online, u.EmailVerified = admin == 1, banned == 1, online == 1, verified == 1
+		entry.IsDemo = isDemo == 1
+		u.Friend = s.friendStatus(user.ID, u.ID)
+		s.enrichFollow(u, user)
+		// Respect per-section profile privacy for the about fields on
+		// the card, same as the rich profile endpoint.
+		if !canSeeProfileSection(false, u.Friend, parseProfilePrivacy(privacyJSON)["about"]) {
+			u.Bio, u.Location, u.Status, entry.Headline = "", "", "", ""
+		}
+		users = append(users, entry)
 	}
 	writeJSON(w, 200, users)
 }
