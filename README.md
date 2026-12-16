@@ -19,16 +19,21 @@ SQLite storage, single binary deployment.
   single-use answers, 5-minute expiry, refresh) on signup, forgot-password
   and after failed logins, plus a honeypot field and minimum form-fill time
 - Password reset + email verification: expiring single-use tokens stored
-  hashed; no email service is connected yet, so links are written to the
-  server log via `sendAuthEmail` in `internal/app/auth.go` (the plug-in
-  point for SMTP later) and pending resets are listed for admins at
-  `GET /api/admin/password-resets`. Verification is non-blocking.
+  hashed, sent by email over SMTP when configured (links fall back to the
+  server log via `sendAuthEmail` in `internal/app/auth.go` when it is not),
+  with pending resets listed for admins at
+  `GET /api/admin/password-resets`. Verification is non-blocking. New
+  sign-ins also trigger a security-alert email.
   Set `PUBLIC_BASE_URL` for correct links behind a proxy, and
   `TRUST_PROXY=true` to trust `X-Forwarded-For`/`CF-Connecting-IP` for
   rate limiting (the cookie `Secure` flag already honours
   `X-Forwarded-Proto`, e.g. behind the Cloudflare tunnel)
 - Profiles: name, bio, location, status/mood, avatar upload, online presence
-  (active within 5 minutes), profile pages with wall comments (guestbook)
+  (active within 5 minutes), profile pages with wall comments (guestbook),
+  a GitHub-style profile README (safe markdown, Write/Preview, templates),
+  and badges — Founder/Admin standout for staff, earnable badges for admins
+  and users (including Top Fan and Top Interaction), up to 10 shown on a
+  profile with auto-shrinking chips
 - Feed: posts, photo posts (jpg/png/gif/webp, max 5MB), reactions
   (like/love/haha/wow/sad/angry), threaded comments with replies,
   shares/reposts with comment, saved/bookmarked posts, post editing,
@@ -45,9 +50,12 @@ SQLite storage, single binary deployment.
 - Memories: on-this-day card (same month/day in past years, archive
   fallback for posts older than 30 days)
 - Notes: long-form posts with a title
-- Groups: create, list, join/leave, group-only posting and group pages
+- Groups: create, list, join/leave, group-only posting and group pages,
+  group rules, join approvals, and scoped group admin/moderator rights
+  enforced server-side (no site or wallet access)
 - Friends: requests, accept, friend status on profiles
-- Private messaging between members (friends-only for new chats):
+- Private messaging between friends, with search-as-you-type people pickers
+  (non-friends get an Add Friend option instead):
   reactions, pins, typing/read receipts, plus **DM media** — photos
   (5MB), video (25MB, ≤2 min), voice notes (≤5 min) and documents
   (PDF/TXT/MD/CSV/DOCX/XLSX/PPTX/ZIP, 10MB) via attach sheet,
@@ -68,8 +76,12 @@ SQLite storage, single binary deployment.
 - Pokes
 - Search across people and posts
 - Shoutbox: public sidebar messages
-- Admin: the first account (or the demo account) is admin; admins can delete
-  any post and ban/unban users (banned users cannot sign in)
+- Admin: master admin panel (More → Master panel) with master/admin/
+  moderator roles, step-up confirmation on dangerous actions, badge
+  award/revoke, an escrow dashboard (search by traceable ID, detail
+  timeline, release/refund/freeze), and an append-only audit log with
+  tap-to-open detail cards. New signups follow the founder account by
+  default.
 - Landing page for logged-out visitors, installable PWA (manifest,
   service worker, offline page), and SEO meta / `robots.txt` /
   `sitemap.xml` (see "SEO" below)
@@ -200,6 +212,38 @@ hours/grouping/digest, admin users/audit/announcements/maintenance/flags,
 feedback, help/rules/transparency, light/dark/system theme, text size,
 reduced motion, data saver, keyboard shortcuts, offline drafts).
 Hubs are under Discover / Work / Social / Security / Settings in the app.
+
+## Trust & verification (Dec 2026)
+
+- Every wallet transaction carries a unique, traceable `KC-TXN-…`
+  reference; tapping a transaction opens a detail card with QR code,
+  Share and Print receipt options
+- Public verification at https://kudicircle.qd.je/verify — no account
+  needed, paste a `KC-TXN-…` reference or an invoice verification link to
+  confirm it is genuine; no private details are shown
+- Invoices carry a QR code linking to their verification page
+- Mobile-first UI: bottom-sheet action menus and a full responsive audit
+  (no horizontal overflow, 44px tap targets, tables become cards on phones)
+
+Money features remain test mode only — see above.
+
+## Latest additions (Dec 2026)
+
+- Social sign-in: Google and GitHub live (Facebook/X supported in code,
+  enabled when their OAuth keys are configured), with secure account
+  linking and a set-password step in onboarding for social signups
+- Passkeys (WebAuthn): fingerprint/face/device-PIN sign-in and step-up
+  confirmation; biometrics never leave the user's device. TOTP 2FA works
+  with standard authenticator apps (QR setup)
+- Telegram: @KudiCircleBot (verify transactions, browse jobs/services,
+  fees, Ask Kudi assistant in English/Hausa, account linking and
+  notifications, group commands, inline search, Mini App groundwork) and
+  the @KudiCircleJobs channel, where new open jobs are posted; following
+  the channel is an optional onboarding step that earns Kudi Points
+- Ask Kudi: in-site AI assistant with a curated KudiCircle knowledge base
+  (English/Hausa), grounded answers, no access to private account data
+- Fun hub: daily check-in streaks, quiz, bonus wheel, weekly challenges
+  and a leaderboard using non-withdrawable Kudi Points
 
 ## Categorised More menu + Toolbox (Dec 2026)
 
