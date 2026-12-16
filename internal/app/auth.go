@@ -1042,7 +1042,7 @@ func (s *Server) resetPassword(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "could not reset password")
 		return
 	}
-	_, _ = s.db.Exec(`UPDATE users SET password_hash=? WHERE id=?`, string(hash), userID)
+	_, _ = s.db.Exec(`UPDATE users SET password_hash=?,has_password=1 WHERE id=?`, string(hash), userID)
 	_, _ = s.db.Exec(`DELETE FROM sessions WHERE user_id=?`, userID) // sign out everywhere
 	var username string
 	_ = s.db.QueryRow(`SELECT username FROM users WHERE id=?`, userID).Scan(&username)

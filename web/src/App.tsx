@@ -30,9 +30,12 @@ const loadPeople = () => import('./People')
 const loadProfile = () => import('./Profile')
 const loadStories = () => import('./Stories')
 const loadBadges = () => import('./Badges')
+const loadFun = () => import('./Fun')
 const loadMasterAdmin = () => import('./MasterAdmin')
 const BadgeGalleryPage = lazy(() => loadBadges().then((m) => ({ default: m.BadgeGalleryPage })))
 const BadgeChips = lazy(() => loadBadges().then((m) => ({ default: m.BadgeChips })))
+const FunHubPage = lazy(() => loadFun().then((m) => ({ default: m.FunHubPage })))
+const FunEntryCard = lazy(() => loadFun().then((m) => ({ default: m.FunEntryCard })))
 const MasterAdminPanel = lazy(() => loadMasterAdmin().then((m) => ({ default: m.MasterAdminPanel })))
 const FreelanceView = lazy(() => loadFreelance().then((m) => ({ default: m.FreelanceView })))
 const WalletView = lazy(() => loadFreelance().then((m) => ({ default: m.WalletView })))
@@ -137,7 +140,7 @@ function prefetchView(v: View) {
   }
   if (v.kind === 'more') {
     const tabLoaders: Record<string, () => Promise<unknown>> = {
-      discover: loadDiscovery, work: loadWork, social: loadSocial,
+      discover: loadDiscovery, fun: loadFun, work: loadWork, social: loadSocial,
       security: loadSecurity, settings: loadPlatform,
     }
     void tabLoaders[v.tab]?.().catch(() => {})
@@ -259,7 +262,7 @@ function AppInner() {
   const [authMode, setAuthMode] = useState<'login' | 'signup' | null>(null)
   const [authEntry, setAuthEntry] = useState(() => {
     const p = new URLSearchParams(window.location.search)
-    return p.has('reset') || p.has('verify') || p.has('ref')
+    return p.has('reset') || p.has('verify') || p.has('ref') || p.has('oauthError') || p.has('oauth2fa')
   })
   // A referral link (?ref=CODE) goes straight to signup; AuthScreen
   // persists the code in sessionStorage from there.
@@ -746,7 +749,7 @@ function AppInner() {
             <span aria-hidden="true" className="grid h-8 w-8 place-items-center rounded-full bg-gradient-to-br from-amber-400 to-orange-600 text-sm text-white shadow-[0_1px_2px_rgb(217_119_6/0.35)]">◉</span>
             KudiCircle
           </button>
-          <nav aria-label="Primary" className="hidden gap-0.5 text-[13px] font-semibold text-slate-600 md:order-2 md:flex dark:text-slate-300">
+          <nav aria-label="Primary" className="hidden min-w-0 flex-wrap gap-0.5 text-[13px] font-semibold text-slate-600 md:order-last md:flex md:basis-full xl:order-2 xl:basis-auto xl:flex-1 dark:text-slate-300">
             {([
               ['Feed', { kind: 'home' }], ['Messages', { kind: 'messages' }], ['People', { kind: 'people' }], ['Groups', { kind: 'groups' }], ['Saved', { kind: 'saved' }],
               ['Events', { kind: 'events' }], ['Marketplace', { kind: 'marketplace' }],
@@ -845,7 +848,7 @@ function AppInner() {
             await act(() => api('/api/auth/logout', { method: 'POST' }), 'Could not sign out on the server')
             meRef.current = null
             setAuthMode(null); setMe(null)
-          }} className="order-4 min-h-11 shrink-0 rounded-full px-3 py-1.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-100/80 hover:text-slate-900 sm:px-3.5 md:order-7 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white">{t('nav.signOut')}</button>
+          }} aria-label={t('nav.signOut')} title={t('nav.signOut')} className="order-4 grid min-h-11 min-w-11 shrink-0 place-items-center rounded-full px-2 py-1.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-100/80 hover:text-slate-900 sm:px-3.5 md:order-7 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"><span aria-hidden="true" className="sm:hidden">⏻</span><span className="hidden sm:inline">{t('nav.signOut')}</span></button>
         </div>
       </header>
 
@@ -870,6 +873,7 @@ function AppInner() {
           )}
           {view.kind === 'home' && <ErrorBoundary fallback={null}><Suspense fallback={<ViewSkeleton label="Loading stories…" />}><StoryTray me={me} goProfile={goProfile} /></Suspense></ErrorBoundary>}
           {view.kind === 'home' && <MemoriesCard me={me} reload={async () => { await loadPosts(view); await refreshSide() }} goProfile={goProfile} />}
+          {view.kind === 'home' && <ErrorBoundary fallback={null}><Suspense fallback={null}><FunEntryCard /></Suspense></ErrorBoundary>}
           {view.kind === 'home' && newCount > 0 && (
             <button onClick={() => { setNewCount(0); void act(() => loadPosts({ kind: 'home' }), 'Could not refresh your feed') }} className="mb-4 min-h-11 w-full rounded-full bg-amber-700 py-2.5 text-sm font-bold text-white shadow-[0_1px_2px_rgb(217_119_6/0.25)]">
               ↑ {newCount} new post{newCount === 1 ? '' : 's'} — tap to refresh
@@ -909,7 +913,7 @@ function AppInner() {
                 </button>
               )}
               <a href="/verify" className="inline-flex min-h-11 items-center rounded-full border border-slate-200/80 bg-white px-4 py-2 text-sm font-bold text-slate-600 transition hover:bg-slate-100 active:scale-[0.98] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800">🔎 {t('nav.verifyTransaction')}</a>
-              {([['discover','Discover'],['work','Work'],['social','Social'],['security','Security'],['verified','Verified ✓'],['badges','🏅 Badges'],['about','About'],['settings','Settings']] as [string,string][]).map(([tab,label]) => (
+              {([['discover','Discover'],['fun','🎡 Fun'],['work','Work'],['social','Social'],['security','Security'],['verified','Verified ✓'],['badges','🏅 Badges'],['about','About'],['settings','Settings']] as [string,string][]).map(([tab,label]) => (
                 <button key={tab} onClick={() => go({ kind: 'more', tab })} {...prefetchProps({ kind: 'more', tab })} aria-current={view.tab === tab ? 'page' : undefined}
                   className={`min-h-11 rounded-full px-4 py-2 text-sm font-bold transition active:scale-[0.98] ${view.tab === tab ? 'bg-amber-700 text-white' : 'border border-slate-200/80 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'}`}>{NAV_KEYS[label] ? t(NAV_KEYS[label]) : label}</button>
               ))}
@@ -917,6 +921,7 @@ function AppInner() {
             <ErrorBoundary>
               <Suspense fallback={<ViewSkeleton label="Loading…" />}>
                 {view.tab === 'discover' && <DiscoveryHub user={me} />}
+                {view.tab === 'fun' && <FunHubPage />}
                 {view.tab === 'work' && <WorkHub user={me} />}
                 {view.tab === 'social' && <SocialHub user={me} onCreateGroup={() => { void go({ kind: 'groups' }) }} />}
                 {view.tab === 'security' && <SecurityCenter user={me} />}
@@ -1004,7 +1009,7 @@ function AppInner() {
             <ul className="mt-3 space-y-3">
               {people.map((person) => (
                 <li key={person.id} className="flex items-center gap-3">
-                  <button aria-label={`View ${person.name}'s profile`} onClick={() => goProfile(person.id)}><Avatar user={person} size="h-9 w-9" /></button>
+                  <button className="kc-compact shrink-0 rounded-full" aria-label={`View ${person.name}'s profile`} onClick={() => goProfile(person.id)}><Avatar user={person} size="h-9 w-9" /></button>
                   <span className="min-w-0 flex-1">
                     <button onClick={() => goProfile(person.id)} className="block truncate font-semibold text-slate-900 dark:text-white">{person.name}</button>
                     <span className="block truncate text-xs text-slate-500">@{person.username}{person.status ? ` · ${person.status}` : ''}{person.online ? ' · online' : ''}</span>
@@ -1074,7 +1079,7 @@ function MobileNav({ view, meId, meUsername, go, msgUnread }: { view: View; meId
   ]
   return (
     <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200/70 bg-white/92 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden dark:border-slate-800 dark:bg-slate-950/92">
-      <ul className="mx-auto grid max-w-lg grid-cols-7">
+      <ul className="mx-auto grid max-w-full grid-cols-7 sm:max-w-lg">
         {items.map((item) => (
           <li key={item.label}>
             <button
@@ -1082,9 +1087,9 @@ function MobileNav({ view, meId, meUsername, go, msgUnread }: { view: View; meId
               {...prefetchProps(item.target)}
               aria-label={item.badge ? `${item.label}, ${item.badge} unread` : item.label}
               aria-current={item.active ? 'page' : undefined}
-              className={`flex min-h-14 w-full flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-semibold transition ${item.active ? 'text-amber-700 dark:text-amber-300' : 'text-slate-500 dark:text-slate-400'}`}
+              className={`flex min-h-14 w-full min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 py-1.5 text-[10px] font-semibold transition min-[360px]:px-1 min-[360px]:text-[11px] ${item.active ? 'text-amber-700 dark:text-amber-300' : 'text-slate-500 dark:text-slate-400'}`}
             >
-              <span aria-hidden="true" className={`relative grid h-7 w-11 place-items-center rounded-full text-base leading-none transition ${item.active ? 'bg-amber-50 ring-1 ring-inset ring-amber-200/70 dark:bg-amber-950 dark:ring-amber-900' : ''}`}>{item.icon}
+              <span aria-hidden="true" className={`relative grid h-7 w-10 max-w-full place-items-center rounded-full text-base leading-none transition min-[360px]:w-11 ${item.active ? 'bg-amber-50 ring-1 ring-inset ring-amber-200/70 dark:bg-amber-950 dark:ring-amber-900' : ''}`}>{item.icon}
                 {!!item.badge && item.badge > 0 && (
                   <span className="absolute -right-0.5 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-red-500 px-1 text-[11px] font-bold text-white">{item.badge > 99 ? '99+' : item.badge}</span>
                 )}
@@ -1181,6 +1186,18 @@ function PostList({ me, posts, reload, goProfile, empty, listKey = '', groupCont
   const [commentDraft, setCommentDraft] = useState('')
   const [replyTo, setReplyTo] = useState<Comment | null>(null)
   const [pickerFor, setPickerFor] = useState<number | null>(null)
+  // Reaction picker closes on any outside tap / Escape (backdrop close
+  // without a fixed overlay, which transformed cards would mis-anchor).
+  useEffect(() => {
+    if (pickerFor === null) return
+    const onPointer = (e: PointerEvent) => {
+      if (!(e.target as HTMLElement | null)?.closest('[data-reaction-picker]')) setPickerFor(null)
+    }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setPickerFor(null) }
+    document.addEventListener('pointerdown', onPointer)
+    document.addEventListener('keydown', onKey)
+    return () => { document.removeEventListener('pointerdown', onPointer); document.removeEventListener('keydown', onKey) }
+  }, [pickerFor])
   const [shareFor, setShareFor] = useState<number | null>(null)
   const [shareDraft, setShareDraft] = useState('')
   const [editFor, setEditFor] = useState<Post | null>(null)
@@ -1285,15 +1302,15 @@ function PostList({ me, posts, reload, goProfile, empty, listKey = '', groupCont
         return (
         <article key={p.id} className={`${card} list-in kc-cv`}>
           <div className="flex items-center gap-3">
-            <button aria-label={`View ${p.author}'s profile`} onClick={() => goProfile(p.authorId)}><Avatar user={{ name: p.author, avatarUrl: p.authorAvatar }} /></button>
-            <div className="min-w-0">
+            <button className="kc-compact shrink-0 rounded-full" aria-label={`View ${p.author}'s profile`} onClick={() => goProfile(p.authorId)}><Avatar user={{ name: p.author, avatarUrl: p.authorAvatar }} /></button>
+            <div className="min-w-0 flex-1">
               <button onClick={() => goProfile(p.authorId)} className="font-bold text-slate-900 dark:text-white">{p.author}</button>
               <ProfileLink userId={p.authorId} username={p.authorUsername} name={p.author} className="ml-1.5 text-xs text-slate-500">@{p.authorUsername}</ProfileLink>
               <span className="ml-1.5 inline-flex align-middle"><Suspense fallback={null}><BadgeChips userId={p.authorId} max={2} /></Suspense></span>
               {p.authorStatus && <span className="ml-2 text-xs text-slate-500">· {p.authorStatus}</span>}
               <p className="text-xs text-slate-500">{p.createdAt} UTC · {AUDIENCE_LABEL[p.audience] ?? p.audience}{p.editedAt ? ' · edited' : ''}{p.groupName ? ` · in ${p.groupName}` : ''}{p.type === 'note' ? ' · note' : ''}{p.sharedPost ? ' · shared a post' : ''}</p>
             </div>
-            <span className="ml-auto flex items-center gap-3">
+            <span className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2 sm:gap-3">
               <ReportBlockMenu targetType="post" targetId={p.id} ownerId={p.authorId} meId={me.id} ownerName={p.author} onBlocked={() => void reload()} />
               {p.authorId === me.id && <button onClick={() => setEditFor(editFor?.id === p.id ? null : p)} className="text-xs font-semibold text-slate-500">Edit</button>}
               {groupContext && p.groupId === groupContext.groupId &&
@@ -1329,19 +1346,19 @@ function PostList({ me, posts, reload, goProfile, empty, listKey = '', groupCont
             </p>
           )}
           <div className="relative mt-3 flex flex-wrap gap-2">
-            <button key={p.myReaction ?? 'none'} aria-haspopup="true" aria-expanded={pickerFor === p.id}
+            <button key={p.myReaction ?? 'none'} data-reaction-picker aria-haspopup="true" aria-expanded={pickerFor === p.id}
               aria-label={p.myReaction ? `Your reaction: ${p.myReaction}. Change reaction` : 'React to this post'}
               onClick={() => setPickerFor(pickerFor === p.id ? null : p.id)}
               className={`min-h-11 rounded-full px-4 py-1.5 text-sm font-semibold ${p.myReaction ? 'pop bg-amber-700 text-white' : 'bg-slate-100 dark:bg-slate-800'}`}>
               {p.myReaction ? `${REACTIONS.find(([k]) => k === p.myReaction)?.[1]} ${p.myReaction}` : '👍 React'} · {totalReactions}
             </button>
             {pickerFor === p.id && (
-              <span role="group" aria-label="Choose a reaction" className="absolute -top-11 left-0 z-10 flex max-w-[calc(100vw-2.5rem)] flex-wrap gap-1 rounded-3xl sm:rounded-full border border-slate-200 bg-white px-2 py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+              <span role="group" data-reaction-picker aria-label="Choose a reaction" className="absolute -top-12 left-0 z-10 flex max-w-[calc(100vw-2.5rem)] flex-wrap gap-1 rounded-3xl border border-slate-200 bg-white px-2 py-1 shadow-lg sm:rounded-full dark:border-slate-700 dark:bg-slate-900">
                 {REACTIONS.map(([kind, emoji]) => (
                   <button key={kind} title={kind} aria-label={`React ${kind}`}
                     aria-pressed={p.myReaction === kind}
                     onClick={() => void react(p, kind)}
-                    className={`rounded-full px-1.5 text-xl transition hover:scale-125 ${p.myReaction === kind ? 'bg-amber-100 dark:bg-amber-950' : ''}`}>{emoji}</button>
+                    className={`grid min-h-11 min-w-11 place-items-center rounded-full px-1.5 text-xl transition hover:scale-125 ${p.myReaction === kind ? 'bg-amber-100 dark:bg-amber-950' : ''}`}>{emoji}</button>
                 ))}
               </span>
             )}
@@ -1408,12 +1425,12 @@ function SharedEmbed({ post, goProfile, meId }: { post: Post; goProfile: (id: nu
   return (
     <div className="mt-4 rounded-2xl border border-slate-200 p-4 dark:border-slate-800">
       <div className="flex items-center gap-2.5">
-        <button aria-label={`View ${post.author}'s profile`} onClick={() => goProfile(post.authorId)}><Avatar user={{ name: post.author, avatarUrl: post.authorAvatar }} size="h-8 w-8" /></button>
-        <span className="text-sm">
+        <button className="kc-compact shrink-0 rounded-full" aria-label={`View ${post.author}'s profile`} onClick={() => goProfile(post.authorId)}><Avatar user={{ name: post.author, avatarUrl: post.authorAvatar }} size="h-8 w-8" /></button>
+        <span className="min-w-0 flex-1 text-sm">
           <button onClick={() => goProfile(post.authorId)} className="font-bold text-slate-900 dark:text-white">{post.author}</button>
           <ProfileLink userId={post.authorId} username={post.authorUsername} name={post.author} className="ml-1.5 text-xs text-slate-500">@{post.authorUsername}</ProfileLink><span className="text-xs text-slate-500"> · {post.createdAt} UTC</span>
         </span>
-        <span className="ml-auto"><ReportBlockMenu targetType="post" targetId={post.id} ownerId={post.authorId} meId={meId} ownerName={post.author} /></span>
+        <span className="ml-auto shrink-0"><ReportBlockMenu targetType="post" targetId={post.id} ownerId={post.authorId} meId={meId} ownerName={post.author} /></span>
       </div>
       {post.title && <h3 className="mt-2.5 font-extrabold text-slate-900 dark:text-white">{post.title}</h3>}
       {post.body && <p className="mt-1.5 whitespace-pre-wrap break-words text-sm leading-relaxed"><RichText text={post.body} /></p>}

@@ -713,7 +713,7 @@ func (s *Server) secChangePassword(w http.ResponseWriter, r *http.Request, user 
 		fail(w, 500, "could not change password")
 		return
 	}
-	if _, err := s.db.Exec(`UPDATE users SET password_hash=?,password_changed_at=datetime('now') WHERE id=?`,
+	if _, err := s.db.Exec(`UPDATE users SET password_hash=?,has_password=1,password_changed_at=datetime('now') WHERE id=?`,
 		string(hash), user.ID); err != nil {
 		fail(w, 500, "could not change password")
 		return

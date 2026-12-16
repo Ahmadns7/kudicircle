@@ -1543,6 +1543,57 @@ function ContentTab({ type }: { type: ContentType }) {
 
 type FeatureFlag = { key: string; enabled: boolean; description: string }
 
+// --- Social sign-in config status (master only; secrets stay in env) ---
+
+type OAuthProviderStatus = {
+  provider: string; label: string; configured: boolean; callbackUrl: string
+  clientIdEnv: string; secretEnv: string; linkedCount: number
+}
+
+function SocialLoginCard() {
+  const [providers, setProviders] = useState<OAuthProviderStatus[] | null>(null)
+  useEffect(() => {
+    api<{ providers: OAuthProviderStatus[] }>('/api/master/oauth')
+      .then((r) => setProviders(r.providers))
+      .catch(() => setProviders(null)) // admins below master simply don't see it
+  }, [])
+  if (!providers) return null
+  return (
+    <section className={card} aria-label="Social sign-in">
+      <h2 className="font-extrabold text-slate-900 dark:text-white">🔐 Social sign-in</h2>
+      <p className="mt-1 text-sm text-slate-500">
+        Google, GitHub, Facebook and X sign-in. A provider goes live when its client ID and
+        secret are set in the server environment — secrets are never stored in the database or
+        shown here. Full steps: <span className="font-mono">docs/social-login-setup.md</span> in the repo.
+      </p>
+      <ul className="mt-3 space-y-3">
+        {providers.map((p) => (
+          <li key={p.provider} className="rounded-2xl bg-slate-50 px-4 py-3 dark:bg-slate-800/60">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-bold text-slate-900 dark:text-white">{p.label}</span>
+              <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${p.configured
+                ? 'bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-300'
+                : 'bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300'}`}>
+                {p.configured ? '● Live' : '○ Not configured'}
+              </span>
+              <span className="text-xs text-slate-500">{p.linkedCount} linked account(s)</span>
+            </div>
+            <p className="mt-2 break-all text-xs text-slate-500">
+              Callback URL: <span className="font-mono">{p.callbackUrl}</span>
+            </p>
+            {!p.configured && (
+              <p className="mt-1 break-all text-xs text-slate-500">
+                Set <span className="font-mono">{p.clientIdEnv}</span> and{' '}
+                <span className="font-mono">{p.secretEnv}</span> on the server, then restart.
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 function SiteTab() {
   const [annText, setAnnText] = useState('')
   const [annLevel, setAnnLevel] = useState('info')
@@ -1586,6 +1637,8 @@ function SiteTab() {
       <LazySection label="Loading maintenance controls…">
         <MaintenanceCard />
       </LazySection>
+
+      <SocialLoginCard />
 
       <section className={card} aria-label="Announcement banner">
         <h2 className="font-extrabold text-slate-900 dark:text-white">

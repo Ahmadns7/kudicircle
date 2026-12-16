@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { EmptyState, LogDetailSheet, ProfileLink, ViewSkeleton, api, btn, btnDanger, btnGhost, card, input, toast } from './ui'
+import { EmptyState, LogDetailSheet, ProfileLink, ViewSkeleton, act, api, btn, btnDanger, btnGhost, card, input, toast } from './ui'
 import { VerifiedBadgePage } from './Trust'
+import { ProviderIcon } from './oauthIcons'
 
 // Batch A (features 1-20): Security Center — 2FA + recovery codes,
 // security activity, password/email change, deactivation, data export,
@@ -55,6 +56,111 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
       <span className={labelCls}>{label}</span>
       {children}
     </label>
+  )
+}
+
+type OAuthIdentity = {
+  provider: string; label: string; enabled: boolean; linked: boolean
+  email?: string; displayName?: string; linkedAt?: string
+}
+
+function ConnectedAccounts() {
+  const [providers, setProviders] = useState<OAuthIdentity[]>([])
+  const [hasPassword, setHasPassword] = useState(true)
+  const [loaded, setLoaded] = useState(false)
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const params = new URLSearchParams(window.location.search)
+  const justLinked = params.get('oauth') === 'linked' ? params.get('provider') : null
+  const linkError = params.get('oauthError')
+
+  const load = useCallback(async () => {
+    try {
+      const r = await api<{ providers: OAuthIdentity[]; hasPassword: boolean }>('/api/auth/oauth/identities')
+      setProviders(r.providers)
+      setHasPassword(r.hasPassword)
+    } catch { /* section stays empty */ } finally { setLoaded(true) }
+  }, [])
+  useEffect(() => { void load() }, [load])
+
+  if (!loaded) return null
+  const anyEnabled = providers.some((p) => p.enabled || p.linked)
+  if (!anyEnabled && hasPassword) return null
+
+  return (
+    <Section title="Connected accounts"
+      hint="Sign in with Google, GitHub, Facebook or X — no password needed. Linking is safe: we never merge accounts without a verified email or your signed-in session.">
+      {justLinked && (
+        <p role="status" className="rounded-2xl bg-green-50 px-4 py-3 text-sm font-semibold text-green-700 dark:bg-green-950 dark:text-green-300">
+          ✓ {providers.find((p) => p.provider === justLinked)?.label ?? 'Account'} linked. You can now sign in with it.
+        </p>
+      )}
+      {linkError && (
+        <p role="alert" className="rounded-2xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-600 dark:bg-red-950">
+          Linking did not finish ({linkError.replaceAll('_', ' ')}). Please try again.
+        </p>
+      )}
+      <ul className="space-y-2">
+        {providers.filter((p) => p.enabled || p.linked).map((p) => (
+          <li key={p.provider} className="flex flex-wrap items-center gap-3 rounded-2xl bg-slate-50 px-4 py-3 dark:bg-slate-800/60">
+            <ProviderIcon provider={p.provider} />
+            <span className="min-w-0 flex-1">
+              <span className="block font-semibold text-slate-900 dark:text-white">{p.label}</span>
+              <span className="block truncate text-xs text-slate-500">
+                {p.linked
+                  ? `Linked${p.displayName ? ` as ${p.displayName}` : ''}${p.email ? ` · ${p.email}` : ''}`
+                  : 'Not linked'}
+              </span>
+            </span>
+            {p.linked ? (
+              <button type="button" className={btnDanger}
+                onClick={() => {
+                  if (!window.confirm(`Unlink ${p.label}? You will no longer be able to sign in with it.`)) return
+                  void act(async () => {
+                    await api(`/api/auth/oauth/${p.provider}`, { method: 'DELETE' })
+                    toast(`${p.label} unlinked`)
+                    await load()
+                  }, `Could not unlink ${p.label}`)
+                }}>
+                Unlink
+              </button>
+            ) : (
+              <a href={`/api/auth/oauth/${p.provider}/start?mode=link`} className={btn}>
+                Link {p.label}
+              </a>
+            )}
+          </li>
+        ))}
+      </ul>
+      {!hasPassword && (
+        <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-900 dark:bg-amber-950/40">
+          <p className="text-sm font-semibold text-amber-800 dark:text-amber-200">
+            You signed up with a social account and have no password yet. Set one to also sign in with email,
+            and to unlock unlinking and other sensitive actions.
+          </p>
+          <Field label="New password">
+            <input type="password" autoComplete="new-password" value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)} className={input} />
+          </Field>
+          <Field label="Confirm password">
+            <input type="password" autoComplete="new-password" value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)} className={input} />
+          </Field>
+          <button type="button" className={btn} disabled={!newPassword || newPassword !== confirmPassword}
+            onClick={() => void act(async () => {
+              await api('/api/auth/set-password', {
+                method: 'POST',
+                body: JSON.stringify({ password: newPassword, confirmPassword }),
+              })
+              setNewPassword(''); setConfirmPassword('')
+              toast('Password set — you can now sign in with email too')
+              await load()
+            }, 'Could not set password')}>
+            Set password
+          </button>
+        </div>
+      )}
+    </Section>
   )
 }
 
@@ -224,6 +330,8 @@ export default function SecurityCenter({ user }: { user: any }) {
           ))}
         </ul>
       </Section>
+
+      <ConnectedAccounts />
 
       {/* 1-2. TOTP 2FA + recovery codes */}
       <Section title="Two-factor authentication (2FA)"

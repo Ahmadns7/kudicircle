@@ -436,7 +436,7 @@ CREATE TABLE IF NOT EXISTS shouts(
 	if err := s.migrateGrowth(); err != nil {
 		return err
 	}
-	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migrateGroups, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage, s.migrateProfile, s.migrateStories, s.migrateVideo, s.migratePerf, s.migrateAbuse, s.migrateTxnRefs, s.migrateEscrowAdmin, s.migrateBadges, s.migrateMaster, s.migrateAutoFollow} {
+	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migrateGroups, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage, s.migrateProfile, s.migrateStories, s.migrateVideo, s.migratePerf, s.migrateAbuse, s.migrateTxnRefs, s.migrateEscrowAdmin, s.migrateBadges, s.migrateMaster, s.migrateAutoFollow, s.migrateFun, s.migrateOAuth} {
 		if err := m(); err != nil {
 			return err
 		}
@@ -570,6 +570,8 @@ func (s *Server) Handler() http.Handler {
 	s.registerBadgeRoutes(mux)       // badges + profile README (badges.go)
 	s.registerMasterRoutes(mux)      // staff roles / master admin (master.go)
 	s.registerAssistantRoutes(mux)   // AI help assistant (assistant.go)
+	s.registerFunRoutes(mux)         // fun hub: streak/quiz/wheel/points (fun.go)
+	s.registerOAuthRoutes(mux)       // social sign-in: Google/GitHub/Facebook/X (oauth.go)
 	mux.HandleFunc("GET /uploads/", s.serveUpload)
 	mux.Handle("/", s.static())
 	return s.securityHeaders(s.apiGuard(mux))

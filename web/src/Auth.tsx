@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { act, api, btn, input, type ApiError } from './ui'
 import { LanguageToggle, useI18n } from './i18n'
+import { ProviderIcon } from './oauthIcons'
 
 export type AuthUser = {
   id: number; email?: string; emailVerified?: boolean; name: string; username: string
@@ -38,12 +39,12 @@ function Captcha({ value, onChange, onToken, reloadKey }: {
   return (
     <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-800/60">
       <label className={label} htmlFor="captcha-answer">Security check — solve the maths question</label>
-      <div className="mt-2 flex items-center gap-2">
+      <div className="mt-2 flex flex-col items-stretch gap-2 min-[420px]:flex-row min-[420px]:items-center">
         {image
-          ? <img src={image} alt="Maths security question" width={220} height={64} decoding="async" className="h-16 w-[220px] max-w-full rounded-xl border border-amber-200" />
-          : <span className="grid h-16 w-[220px] place-items-center rounded-xl bg-amber-50 text-sm text-slate-500">Loading…</span>}
+          ? <img src={image} alt="Maths security question" width={220} height={64} decoding="async" className="h-auto w-full max-w-[220px] rounded-xl border border-amber-200" />
+          : <span className="grid h-16 w-full max-w-[220px] place-items-center rounded-xl bg-amber-50 text-sm text-slate-500">Loading…</span>}
         <button type="button" onClick={load} aria-label="New security question"
-          className="min-h-11 shrink-0 rounded-full border border-slate-300 px-3 py-2 text-sm font-semibold dark:border-slate-600"><span aria-hidden="true">↻</span> New</button>
+          className="min-h-11 shrink-0 self-start rounded-full border border-slate-300 px-3 py-2 text-sm font-semibold min-[420px]:self-auto dark:border-slate-600"><span aria-hidden="true">↻</span> New</button>
       </div>
       <input id="captcha-answer" inputMode="numeric" autoComplete="off"
         value={value} onChange={(e) => onChange(e.target.value)} placeholder="Your answer" className={`${input} mt-2`} />
@@ -91,6 +92,68 @@ function initialReferralCode(): string {
   }
 }
 
+
+// --- Social sign-in (Google / GitHub / Facebook / X) ---
+// Buttons render only for providers the owner has configured server-side
+// (GET /api/auth/oauth/providers). The flow itself is a full-page
+// redirect to /api/auth/oauth/{provider}/start; no secrets in the browser.
+
+export type OAuthProviderInfo = { provider: string; label: string; enabled: boolean }
+
+
+export function useOAuthProviders(): OAuthProviderInfo[] {
+  const [providers, setProviders] = useState<OAuthProviderInfo[]>([])
+  useEffect(() => {
+    api<{ providers: OAuthProviderInfo[] }>('/api/auth/oauth/providers')
+      .then((r) => setProviders(r.providers.filter((p) => p.enabled)))
+      .catch(() => setProviders([]))
+  }, [])
+  return providers
+}
+
+export function SocialButtons({ referralCode }: { referralCode?: string }) {
+  const providers = useOAuthProviders()
+  if (providers.length === 0) return null
+  return (
+    <div className="mt-6">
+      <div className="flex items-center gap-3" aria-hidden="true">
+        <span className="h-px flex-1 bg-slate-200 dark:bg-slate-700" />
+        <span className="text-xs font-semibold text-slate-500">or continue with</span>
+        <span className="h-px flex-1 bg-slate-200 dark:bg-slate-700" />
+      </div>
+      <div className="mt-4 grid gap-2">
+        {providers.map((p) => (
+          <a key={p.provider}
+            href={`/api/auth/oauth/${p.provider}/start${referralCode ? `?ref=${encodeURIComponent(referralCode)}` : ''}`}
+            className="flex min-h-11 items-center justify-center gap-3 rounded-full border border-slate-300 bg-white px-4 py-2.5 font-semibold text-slate-800 transition hover:bg-slate-50 active:scale-[0.98] dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700">
+            <ProviderIcon provider={p.provider} />
+            Continue with {p.label}
+          </a>
+        ))}
+      </div>
+      <p className="mt-3 text-center text-xs text-slate-500">
+        No password needed. We only receive your name, email and profile photo from the provider.
+      </p>
+    </div>
+  )
+}
+
+const OAUTH_ERRORS: Record<string, string> = {
+  cancelled: 'Social sign-in was cancelled. You can try again or use your email and password.',
+  not_configured: 'That sign-in option is not set up yet. Please use your email and password.',
+  unknown_provider: 'That sign-in option is not available.',
+  bad_state: 'That sign-in link expired or was already used. Please try again.',
+  provider_failed: 'The provider could not confirm your account. Please try again.',
+  account_exists_link: 'An account with that email already exists. Sign in with your password first, then link this account in Settings → Security → Connected accounts.',
+  already_linked_other: 'That social account is already linked to a different KudiCircle account.',
+  provider_already_linked: 'You already linked a different account from that provider. Unlink it first in Settings → Security.',
+  link_needs_login: 'Sign in first, then link the account from Settings → Security.',
+  banned: 'This account is banned.',
+  deactivated: 'This account is deactivated. Sign in with your password to reactivate it.',
+  rate_limited: 'Too many attempts. Please wait a few minutes and try again.',
+  server: 'Something went wrong on our side. Please try again.',
+}
+
 export function AuthScreen({ onAuthed, initialMode = 'login' }: {
   onAuthed: (user: AuthUser) => void
   /** Landing-page CTA target. A ?reset= / ?verify= link still wins over this. */
@@ -100,6 +163,8 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
   const params = new URLSearchParams(window.location.search)
   const resetToken = params.get('reset') ?? ''
   const verifyToken = params.get('verify') ?? ''
+  const oauthError = params.get('oauthError') ?? ''
+  const oauth2fa = params.get('oauth2fa') === '1'
   const [mode, setMode] = useState<Mode>(resetToken ? 'reset' : initialMode)
   const [name, setName] = useState('')
   const [username, setUsername] = useState('')
@@ -116,7 +181,8 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
   const [need2fa, setNeed2fa] = useState(false)
   const [deactivated, setDeactivated] = useState(false)
   const [twoFactorCode, setTwoFactorCode] = useState('')
-  const [error, setError] = useState('')
+  const [error, setError] = useState(oauthError ? (OAUTH_ERRORS[oauthError] ?? OAUTH_ERRORS.server) : '')
+  const [oauthCode, setOauthCode] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [honeypot, setHoneypot] = useState('')
@@ -283,6 +349,29 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
           </p>
         )}
 
+        {oauth2fa && (
+          <form className="mt-6 space-y-3" onSubmit={async (e) => {
+            e.preventDefault(); setError(''); setBusy(true)
+            try {
+              await api('/api/auth/oauth/2fa', { method: 'POST', body: JSON.stringify({ code: oauthCode.trim() }) })
+              const user = await api<AuthUser>('/api/me')
+              window.history.replaceState({}, '', window.location.pathname)
+              onAuthed(user)
+            } catch (err) {
+              setError(err instanceof Error ? err.message : 'That code was not correct')
+            } finally { setBusy(false) }
+          }}>
+            <p className="text-sm font-semibold">One more step — enter the 6-digit code from your authenticator app (or a recovery code) to finish signing in.</p>
+            <label className={label} htmlFor="oauth-two-factor-code">Authenticator code</label>
+            <input id="oauth-two-factor-code" inputMode="numeric" autoComplete="one-time-code" required
+              value={oauthCode} onChange={(e) => setOauthCode(e.target.value)} placeholder="6-digit code" className={`${input} w-full max-w-64`} />
+            <button type="submit" disabled={busy}
+              className="w-full rounded-full bg-amber-700 py-3.5 font-bold text-white transition enabled:hover:bg-amber-600 active:scale-[0.98] disabled:opacity-50">
+              {busy ? t('auth.pleaseWait') : 'Verify and sign in'}
+            </button>
+          </form>
+        )}
+
         <form onSubmit={submit} className="mt-6 space-y-3" noValidate={false}>
           {/* honeypot: hidden from humans, bots fill it */}
           <input aria-hidden="true" tabIndex={-1} autoComplete="off" value={honeypot}
@@ -342,7 +431,7 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
             <div>
               <label className={label} htmlFor="two-factor-code">Authenticator code</label>
               <input id="two-factor-code" inputMode="numeric" autoComplete="one-time-code" value={twoFactorCode}
-                onChange={(e) => setTwoFactorCode(e.target.value)} placeholder="6-digit code or recovery code" className={`${input} mt-1`} />
+                onChange={(e) => setTwoFactorCode(e.target.value)} placeholder="6-digit code or recovery code" className={`${input} mt-1 w-full max-w-64`} />
             </div>
           )}
           {(mode === 'login' || mode === 'signup') && (
@@ -357,6 +446,8 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
             {busy ? t('auth.pleaseWait') : mode === 'signup' ? t('auth.createAccount') : mode === 'login' ? t('auth.signIn') : mode === 'forgot' ? t('auth.createResetLink') : t('auth.setNewPassword')}
           </button>
         </form>
+
+        {(mode === 'login' || mode === 'signup') && !oauth2fa && <SocialButtons referralCode={referralCode} />}
 
         <div className="mt-4 space-y-2 text-center text-sm font-semibold text-slate-500">
           {mode === 'login' && (

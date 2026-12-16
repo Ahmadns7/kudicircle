@@ -209,6 +209,7 @@ ADDR=127.0.0.1:8080 DATA_DIR=./data WEB_DIR=./web/dist ./circle-server
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | _(generated + stored in DB)_ | Optional Web Push VAPID key pair (base64url raw: 65-byte public point, 32-byte private scalar). Set both to pin keys across database resets; invalid values fail startup. |
 | `VAPID_SUBJECT` | `mailto:sadiqahmadnasir7@gmail.com` | VAPID `sub` claim (a `mailto:` or `https:` contact URL). |
 | `PUSH_ALLOW_LOCAL_ENDPOINTS` | _(unset)_ | Local testing only: allow `http://localhost` push endpoints. Never enable in production. |
+| `OAUTH_GOOGLE_CLIENT_ID` / `_SECRET`, `OAUTH_GITHUB_*`, `OAUTH_FACEBOOK_*`, `OAUTH_X_*` | _(unset)_ | Social sign-in (Google/GitHub/Facebook/X). A provider's button appears only when both its ID and secret are set. See `docs/social-login-setup.md`. |
 | `DEMO_MODE` | _(unset)_ | Older single-account demo: on an **empty** database, seeds a demo admin (`demo@mercureal.chat` / `demo-password`). Never enable on a public instance without changing that password. |
 
 Deployment helpers (daily backups, healthcheck, restore) live in
