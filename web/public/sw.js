@@ -13,7 +13,7 @@
 // Bump CACHE_VERSION whenever this file's precache list or strategy
 // changes; old caches are deleted on activate.
 
-const CACHE_VERSION = 'kudicircle-v3'
+const CACHE_VERSION = 'kudicircle-v4'
 const STATIC_CACHE = CACHE_VERSION + '-static'
 const RUNTIME_CACHE = CACHE_VERSION + '-runtime'
 const CURRENT_CACHES = [STATIC_CACHE, RUNTIME_CACHE]
@@ -28,6 +28,7 @@ const PRECACHE_URLS = [
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/maskable-512.png',
+  '/icons/kudi-avatar.svg',
 ]
 
 self.addEventListener('install', (event) => {
