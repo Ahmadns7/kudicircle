@@ -30,6 +30,12 @@ import (
 func (s *Server) registerVerifySectionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /verify", s.verifySectionPage)
 	mux.HandleFunc("GET /verify-transaction", s.verifySectionPage)
+	// The page script MUST be a same-origin file, not inline: the
+	// site-wide CSP is script-src 'self' (no 'unsafe-inline'), which
+	// silently blocked the original inline <script> — the form then
+	// did a plain GET reload and no result ever rendered, even though
+	// the API returned found:true.
+	mux.HandleFunc("GET /verify/section.js", s.verifySectionScript)
 	mux.HandleFunc("POST /api/public/verify-transaction", s.publicVerifyLookup)
 }
 
@@ -184,6 +190,13 @@ func (s *Server) verifySectionPage(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(verifySectionHTML))
 }
 
+func (s *Server) verifySectionScript(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Content-Type", "text/javascript; charset=utf-8")
+	h.Set("Cache-Control", "private, no-store")
+	_, _ = w.Write([]byte(verifySectionJS))
+}
+
 const verifySectionHTML = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Verify a transaction · KudiCircle</title>
@@ -237,8 +250,9 @@ For an invoice, paste its full verification link (or number + code from its QR c
 </section>
 <p class="note" style="text-align:center"><a href="/">← Back to KudiCircle</a> · KudiCircle by MercuReal Tech Solutions</p>
 </main>
-<script>
-(function(){
+<script src="/verify/section.js" defer></script></body></html>`
+
+const verifySectionJS = `(function(){
 var form=document.getElementById('f'),input=document.getElementById('ref'),
     btn=document.getElementById('go'),out=document.getElementById('result');
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){
@@ -260,11 +274,17 @@ function render(d){
 }
 function lookup(ref){
   btn.disabled=true;btn.textContent='Verifying…';
+  out.innerHTML='<div class="card"><p class="note" style="margin:0">Verifying…</p></div>';
   fetch('/api/public/verify-transaction',{method:'POST',
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({reference:ref})})
-  .then(function(r){return r.json()})
-  .then(render)
+  .then(function(r){
+    return r.json().catch(function(){return null}).then(function(d){
+      if(!r.ok&&(!d||!d.message)) throw new Error('http '+r.status);
+      return d;
+    });
+  })
+  .then(function(d){render(d);out.scrollIntoView({block:'nearest'});})
   .catch(function(){render({found:false,message:'Network error — please try again.'})})
   .finally(function(){btn.disabled=false;btn.textContent='Verify'});
 }
@@ -272,8 +292,9 @@ form.addEventListener('submit',function(e){
   e.preventDefault();
   var v=input.value.trim(); if(v) lookup(v);
 });
-var q=new URLSearchParams(location.search).get('ref');
+var params=new URLSearchParams(location.search);
+var q=params.get('ref')||params.get('reference');
 if(q){input.value=q;lookup(q);}
 input.focus();
 })();
-</script></body></html>`
+`

@@ -44,8 +44,31 @@ func TestPublicVerifySection(t *testing.T) {
 	page, _ := io.ReadAll(res.Body)
 	res.Body.Close()
 	if res.StatusCode != 200 || !strings.Contains(string(page), "Verify a transaction") ||
-		!strings.Contains(string(page), "/api/public/verify-transaction") {
-		t.Fatalf("verify page = %d, missing form", res.StatusCode)
+		!strings.Contains(string(page), `<script src="/verify/section.js"`) {
+		t.Fatalf("verify page = %d, missing form/external script", res.StatusCode)
+	}
+	// Regression: the site CSP is script-src 'self' with no
+	// 'unsafe-inline', so an inline <script> is silently blocked by
+	// the browser and the result card never renders (API still
+	// returns found:true). The page must load its JS same-origin.
+	if strings.Contains(string(page), "<script>") ||
+		strings.Contains(string(page), "<script\n") {
+		t.Fatal("verify page contains inline script, blocked by CSP script-src 'self'")
+	}
+	if csp := res.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'self'") {
+		t.Fatalf("verify page CSP = %q, want script-src 'self'", csp)
+	}
+	jsRes, err := http.Get(ts.URL + "/verify/section.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	js, _ := io.ReadAll(jsRes.Body)
+	jsRes.Body.Close()
+	if jsRes.StatusCode != 200 ||
+		!strings.Contains(jsRes.Header.Get("Content-Type"), "javascript") ||
+		!strings.Contains(string(js), "/api/public/verify-transaction") ||
+		!strings.Contains(string(js), "Genuine KudiCircle transaction") {
+		t.Fatalf("verify script = %d %q, missing lookup/render", jsRes.StatusCode, jsRes.Header.Get("Content-Type"))
 	}
 
 	// Genuine reference (any case, bare suffix, full URL) verifies,
