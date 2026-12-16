@@ -740,6 +740,9 @@ func (s *Server) secCheckup(w http.ResponseWriter, r *http.Request, user *User) 
 		Points    int    `json:"points"`
 		MaxPoints int    `json:"maxPoints"`
 		Hint      string `json:"hint"`
+		// Target is the Security Center section anchor this milestone
+		// deep-links to (tappable rows scroll + highlight it).
+		Target string `json:"target"`
 	}
 	alerts, _ := s.loginAlertsEnabled(user.ID)
 	privacy := s.privacyOf(user.ID)
@@ -753,14 +756,30 @@ func (s *Server) secCheckup(w http.ResponseWriter, r *http.Request, user *User) 
 	var sessions int
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE user_id=? AND expires_at > datetime('now')`,
 		user.ID).Scan(&sessions)
+	// Connected accounts only count when a provider is actually
+	// configured (or already linked) — otherwise the milestone could
+	// never be completed and its section is hidden in the UI.
+	var linkedAccounts int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM oauth_identities WHERE user_id=?`, user.ID).Scan(&linkedAccounts)
+	anyProvider := linkedAccounts > 0
+	for _, key := range oauthProviderOrder {
+		if _, _, configured := oauthCredentials(key); configured {
+			anyProvider = true
+		}
+	}
 	items := []item{
-		{"email_verified", "Email verified", user.EmailVerified, 0, 20, "Verify your email so you can recover your account."},
-		{"totp", "Two-factor authentication (2FA) on", s.totpEnabled(user.ID), 0, 30, "Add an authenticator app code at sign-in."},
-		{"recovery_codes", "Recovery codes available", s.recoveryCodesRemaining(user.ID) > 0, 0, 10, "Save recovery codes in case you lose your authenticator."},
-		{"login_alerts", "Login alerts on", alerts, 0, 10, "Get told about new sign-ins."},
-		{"password_recent", "Password changed in the last 6 months", pwRecent, 0, 10, "Change your password if it is old or reused elsewhere."},
-		{"privacy", "Privacy tightened beyond defaults", privacyHardened, 0, 10, "Limit who can find you or message you."},
-		{"sessions", "Few active sessions (3 or fewer)", sessions <= 3, 0, 10, "Sign out devices you no longer use."},
+		{"email_verified", "Email verified", user.EmailVerified, 0, 15, "Verify your email so you can recover your account.", "security-email"},
+		{"password_recent", "Password changed in the last 6 months", pwRecent, 0, 10, "Change your password if it is old or reused elsewhere.", "security-password"},
+		{"totp", "Two-factor authentication (2FA) on", s.totpEnabled(user.ID), 0, 25, "Add an authenticator app code at sign-in.", "security-2fa"},
+		{"recovery_codes", "Recovery codes available", s.recoveryCodesRemaining(user.ID) > 0, 0, 10, "Save recovery codes in case you lose your authenticator.", "security-recovery"},
+		{"passkey", "Passkey added (fingerprint, face or PIN)", s.passkeyCount(user.ID) > 0, 0, 10, "Add a passkey for phishing-proof sign-in.", "security-passkeys"},
+		{"login_alerts", "Login alerts on", alerts, 0, 10, "Get told about new sign-ins.", "security-login-alerts"},
+		{"privacy", "Privacy tightened beyond defaults", privacyHardened, 0, 5, "Limit who can find you or message you.", "security-privacy"},
+		{"sessions", "Few active sessions (3 or fewer)", sessions <= 3, 0, 5, "Sign out devices you no longer use.", "security-sessions"},
+	}
+	if anyProvider {
+		items = append(items, item{"connected_accounts", "Connected account linked (Google, GitHub…)",
+			linkedAccounts > 0, 0, 10, "Link Google or GitHub for another way to sign in.", "security-connected"})
 	}
 	score, max := 0, 0
 	for i := range items {
@@ -770,13 +789,19 @@ func (s *Server) secCheckup(w http.ResponseWriter, r *http.Request, user *User) 
 			score += items[i].Points
 		}
 	}
+	// Grade by percentage so it stays fair when the connected-accounts
+	// milestone is omitted (max 90 instead of 100).
+	pct := 0
+	if max > 0 {
+		pct = score * 100 / max
+	}
 	grade := "needs attention"
 	switch {
-	case score >= 85:
+	case pct >= 85:
 		grade = "strong"
-	case score >= 60:
+	case pct >= 60:
 		grade = "good"
-	case score >= 35:
+	case pct >= 35:
 		grade = "fair"
 	}
 	writeJSON(w, 200, map[string]any{

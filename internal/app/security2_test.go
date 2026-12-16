@@ -427,10 +427,39 @@ func TestSecEmailChangeDeactivatePanicAndCheckup(t *testing.T) {
 	s, mainTS, secTS := newSecurity2TestServer(t)
 	user := secSignup(t, mainTS, secTS, "life@test.chat", "Life")
 
-	// Checkup shape.
+	// Checkup shape: 8 milestones, plus connected-accounts (9) when an
+	// OAuth provider is configured. Every milestone deep-links to a
+	// Security Center section via its target anchor.
 	status, body := user.do("GET", "/api/security/checkup", nil, "")
-	if status != 200 || body["maxScore"].(float64) != 100 || len(body["items"].([]any)) != 7 {
+	if status != 200 {
 		t.Fatalf("checkup: %d %v", status, body)
+	}
+	items, _ := body["items"].([]any)
+	maxScore, _ := body["maxScore"].(float64)
+	if !((len(items) == 8 && maxScore == 90) || (len(items) == 9 && maxScore == 100)) {
+		t.Fatalf("checkup items=%d maxScore=%v, want 8/90 or 9/100: %v", len(items), maxScore, body)
+	}
+	wantTargets := map[string]string{
+		"email_verified": "security-email", "password_recent": "security-password",
+		"totp": "security-2fa", "recovery_codes": "security-recovery",
+		"passkey": "security-passkeys", "login_alerts": "security-login-alerts",
+		"privacy": "security-privacy", "sessions": "security-sessions",
+		"connected_accounts": "security-connected",
+	}
+	seen := map[string]bool{}
+	for _, raw := range items {
+		it, _ := raw.(map[string]any)
+		key, _ := it["key"].(string)
+		if wantTargets[key] == "" || it["target"] != wantTargets[key] {
+			t.Fatalf("checkup item %q target=%v, want %q", key, it["target"], wantTargets[key])
+		}
+		seen[key] = true
+	}
+	for _, key := range []string{"email_verified", "password_recent", "totp", "recovery_codes",
+		"passkey", "login_alerts", "privacy", "sessions"} {
+		if !seen[key] {
+			t.Fatalf("checkup missing milestone %q: %v", key, body)
+		}
 	}
 
 	// Email change: request endpoint + confirm with a known token row

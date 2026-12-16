@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { EmptyState, LogDetailSheet, PasswordField, ProfileLink, ViewSkeleton, act, api, btn, btnDanger, btnGhost, card, input, toast, type ApiError } from './ui'
 import { isStepUpCancelled, useStepUp } from './StepUp'
 import { VerifiedBadgePage } from './Trust'
@@ -28,7 +28,31 @@ type Status = {
   privacy: Privacy
   loginAlerts: { enabled: boolean; newDeviceOnly: boolean }
 }
-type CheckupItem = { key: string; label: string; done: boolean; points: number; maxPoints: number; hint: string }
+type CheckupItem = { key: string; label: string; done: boolean; points: number; maxPoints: number; hint: string; target?: string }
+
+// Security checkup milestones are tappable: each deep-links to the
+// section that fixes/reviews it (server sends `target`; this map is
+// the fallback + fallback chain when a sub-section is not rendered,
+// e.g. recovery codes before 2FA is on -> the 2FA section).
+const CHECKUP_TARGETS: Record<string, string[]> = {
+  email_verified: ['security-email'],
+  password_recent: ['security-password'],
+  totp: ['security-2fa'],
+  recovery_codes: ['security-recovery', 'security-2fa'],
+  passkey: ['security-passkeys'],
+  login_alerts: ['security-login-alerts', 'security-privacy'],
+  privacy: ['security-privacy'],
+  sessions: ['security-sessions'],
+  connected_accounts: ['security-connected'],
+}
+const SECURITY_ANCHORS = new Set([
+  'security-checkup', ...Object.values(CHECKUP_TARGETS).flat(),
+])
+
+function securityAnchorFromHash(): string | null {
+  const anchor = window.location.hash.replace(/^#/, '')
+  return SECURITY_ANCHORS.has(anchor) ? anchor : null
+}
 type Checkup = { score: number; maxScore: number; grade: string; items: CheckupItem[]; walletFrozen: boolean; deactivated: boolean }
 type SecEvent = { id: number; kind: string; detail: string; ip: string; device: string; createdAt: string }
 type Relation = { userId: number; name: string; username: string; avatarUrl: string; createdAt: string }
@@ -43,9 +67,10 @@ const REPORT_REASONS = [
   'impersonation', 'copyright', 'off_platform_payment', 'other',
 ]
 
-function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+function Section({ title, hint, id, children }: { title: string; hint?: string; id?: string; children: ReactNode }) {
   return (
-    <section className={card}>
+    <section id={id} tabIndex={id ? -1 : undefined}
+      className={`${card} scroll-mt-24 outline-none transition-shadow duration-500`}>
       <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">{title}</h2>
       {hint && <p className="mt-1 text-sm text-slate-500">{hint}</p>}
       <div className="mt-4 space-y-3">{children}</div>
@@ -88,7 +113,7 @@ function ConnectedAccounts() {
   if (!anyEnabled) return null
 
   return (
-    <Section title="Connected accounts"
+    <Section id="security-connected" title="Connected accounts"
       hint="Sign in with Google, GitHub, Facebook or X — no password needed. Linking is safe: we never merge accounts without a verified email or your signed-in session.">
       {justLinked && (
         <p role="status" className="rounded-2xl bg-green-50 px-4 py-3 text-sm font-semibold text-green-700 dark:bg-green-950 dark:text-green-300">
@@ -246,7 +271,7 @@ function Passkeys({ hasPassword, totpEnabled }: { hasPassword: boolean; totpEnab
   const deviceSupported = passkeysSupported()
 
   return (
-    <Section title="🔐 Passkeys — fingerprint, face or PIN"
+    <Section id="security-passkeys" title="🔐 Passkeys — fingerprint, face or PIN"
       hint="Sign in and confirm sensitive actions with your fingerprint, face, or device PIN/password. The check happens on your device — KudiCircle never receives your fingerprint, face or PIN, only a signature. Passkeys can't be phished: they only work on the real KudiCircle site. Your password and authenticator app stay as backup.">
       {!deviceSupported && (
         <p role="status" className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
@@ -441,6 +466,64 @@ export default function SecurityCenter({ user }: { user: any }) {
 
   useEffect(() => { void load() }, [load])
 
+  // Deep-link / tappable checkup milestones: scroll to the target
+  // section, highlight it briefly, move focus there, and reflect the
+  // anchor in the URL hash (e.g. /#security-2fa) so it can be shared
+  // or reopened. Some sections load async (connected accounts,
+  // passkeys), so retry briefly before giving up.
+  const handledAnchorRef = useRef<string | null>(null)
+  const highlightTimerRef = useRef<number | undefined>(undefined)
+  const goToSection = useCallback((targets: string[], attempt = 0) => {
+    const anchor = targets.find((t) => document.getElementById(t))
+    if (!anchor) {
+      if (attempt < 12) {
+        window.setTimeout(() => goToSection(targets, attempt + 1), 150)
+      } else {
+        toast('That settings section is not available right now.', 'info')
+      }
+      return
+    }
+    const el = document.getElementById(anchor)!
+    handledAnchorRef.current = anchor
+    if (window.location.hash !== `#${anchor}`) {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#${anchor}`)
+    }
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    el.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' })
+    el.focus({ preventScroll: true })
+    const prevShadow = el.style.boxShadow
+    el.style.boxShadow = '0 0 0 3px rgb(245 158 11), 0 0 0 6px rgb(245 158 11 / 0.35)'
+    window.clearTimeout(highlightTimerRef.current)
+    highlightTimerRef.current = window.setTimeout(() => { el.style.boxShadow = prevShadow }, 2600)
+  }, [])
+
+  const goToCheckupItem = useCallback((item: CheckupItem) => {
+    const targets = CHECKUP_TARGETS[item.key]
+      ?? (item.target ? [item.target] : [])
+    // Server target first, then the known fallback chain.
+    const ordered = item.target
+      ? [item.target, ...targets.filter((t) => t !== item.target)]
+      : targets
+    if (ordered.length === 0) return
+    goToSection(ordered)
+  }, [goToSection])
+
+  // Arriving with /#security-<section> (or changing the hash while
+  // here): once the sections have rendered, jump + highlight. Guarded
+  // by handledAnchorRef so routine reloads after an action do not
+  // yank the page back to the anchored section.
+  const ready = Boolean(status && checkup)
+  useEffect(() => {
+    if (!ready) return
+    const jump = () => {
+      const anchor = securityAnchorFromHash()
+      if (anchor && anchor !== handledAnchorRef.current) goToSection([anchor])
+    }
+    jump()
+    window.addEventListener('hashchange', jump)
+    return () => window.removeEventListener('hashchange', jump)
+  }, [ready, goToSection])
+
   async function run(fn: () => Promise<void>, success?: string) {
     setBusy(true)
     try {
@@ -518,21 +601,29 @@ export default function SecurityCenter({ user }: { user: any }) {
       </header>
       {stepUpSheet}
 
-      {/* 20. Security checkup */}
-      <Section title={`Security checkup — ${checkup.score}/${checkup.maxScore} (${checkup.grade})`}>
+      {/* 20. Security checkup — every milestone tappable -> its section */}
+      <Section id="security-checkup" title={`Security checkup — ${checkup.score}/${checkup.maxScore} (${checkup.grade})`}>
         <div className="h-3 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800" role="progressbar"
           aria-valuenow={scorePct} aria-valuemin={0} aria-valuemax={100} aria-label="Security score">
           <div className="h-full rounded-full bg-amber-500 transition-all" style={{ width: `${scorePct}%` }} />
         </div>
-        <ul className="space-y-2">
+        <p className="text-sm text-slate-500">Tap a milestone to jump straight to its settings.</p>
+        <ul className="space-y-1">
           {checkup.items.map((item) => (
-            <li key={item.key} className="flex items-start gap-2 text-sm">
-              <span aria-hidden="true">{item.done ? '✓' : '○'}</span>
-              <span className="flex-1">
-                <span className="font-semibold">{item.label}</span>
-                {!item.done && <span className="block text-slate-500">{item.hint}</span>}
-              </span>
-              <span className="text-slate-500">{item.points}/{item.maxPoints}</span>
+            <li key={item.key}>
+              <button type="button" onClick={() => goToCheckupItem(item)}
+                aria-label={`${item.label} — ${item.done ? 'done' : 'not done yet'}. Go to its settings.`}
+                className="flex min-h-11 w-full touch-manipulation items-start gap-2 rounded-2xl px-2 py-2 text-left text-sm [-webkit-tap-highlight-color:transparent] transition hover:bg-slate-100 active:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:hover:bg-slate-800 dark:active:bg-slate-800">
+                <span aria-hidden="true" className={item.done ? 'font-bold text-green-600 dark:text-green-400' : 'text-slate-400'}>
+                  {item.done ? '✓' : '○'}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="font-semibold">{item.label}</span>
+                  {!item.done && <span className="block text-slate-500">{item.hint}</span>}
+                </span>
+                <span className="shrink-0 text-slate-500">{item.points}/{item.maxPoints}</span>
+                <span aria-hidden="true" className="shrink-0 font-bold text-amber-700 dark:text-amber-400">›</span>
+              </button>
             </li>
           ))}
         </ul>
@@ -546,7 +637,7 @@ export default function SecurityCenter({ user }: { user: any }) {
 
       {/* 4. Password: set up (social-only) or change/reset */}
       {!status.hasPassword ? (
-        <Section title="🔑 Set up a password"
+        <Section id="security-password" title="🔑 Set up a password"
           hint="You signed up with Google/GitHub (or another social account), so you have no password yet. Set one to also sign in with your email or username, and to unlock unlinking and other sensitive actions. Other devices will be signed out.">
           <PasswordField label="New password" value={newPw} autoComplete="new-password"
             placeholder="Choose a password" hint="At least 8 characters with a letter and a number."
@@ -578,7 +669,7 @@ export default function SecurityCenter({ user }: { user: any }) {
           </button>
         </Section>
       ) : (
-        <Section title="🔑 Password"
+        <Section id="security-password" title="🔑 Password"
           hint="Change your password here. Forgot it? Sign out, tap 'Forgot your password?' on the sign-in screen, and we will email you a reset link (expires in 1 hour). Changing or resetting signs out other devices.">
           <PasswordField label="Current password" value={curPw} autoComplete="current-password"
             placeholder="Your current password" onChange={setCurPw} />
@@ -613,7 +704,7 @@ export default function SecurityCenter({ user }: { user: any }) {
       )}
 
       {/* 1-2. TOTP 2FA + recovery codes */}
-      <Section title="Two-factor authentication (2FA)"
+      <Section id="security-2fa" title="Two-factor authentication (2FA)"
         hint={status.totpEnabled
           ? `2FA is on. ${status.recoveryCodesRemaining} recovery code(s) remaining.`
           : 'Works with any authenticator app — Google Authenticator, Microsoft Authenticator, Authy, 1Password, Bitwarden and more. Standard 6-digit codes that refresh every 30 seconds.'}>
@@ -707,6 +798,11 @@ export default function SecurityCenter({ user }: { user: any }) {
             </button>
           </div>
         )}
+        {/* Recovery-codes anchor for the checkup milestone (falls back
+            to the whole 2FA section while 2FA is still off). */}
+        <div id={status.totpEnabled || recoveryCodes.length > 0 ? 'security-recovery' : undefined}
+          tabIndex={status.totpEnabled ? -1 : undefined}
+          className="scroll-mt-24 space-y-3 rounded-2xl outline-none transition-shadow duration-500">
         {status.totpEnabled && (
           <div className="space-y-3">
             <Field label="Confirm your password">
@@ -777,11 +873,25 @@ export default function SecurityCenter({ user }: { user: any }) {
             </div>
           </div>
         )}
+        </div>
       </Section>
 
       {/* 5. Change email */}
-      <Section title="Change email"
+      <Section id="security-email" title="Change email"
         hint={`Current: ${status.email}${status.emailVerified ? ' (verified)' : ' (not verified)'}. We send a confirmation link to the new address; nothing changes until you confirm.`}>
+        {!status.emailVerified && (
+          <div className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+            <p className="font-semibold">Your email is not verified yet.</p>
+            <p className="mt-1">Check your inbox (and spam) for the verification link, or resend it:</p>
+            <button type="button" className={`${btn} mt-2 min-h-11 w-full sm:w-auto`} disabled={busy}
+              onClick={() => void run(async () => {
+                const r = await post<{ message: string }>('/api/auth/resend-verification', {})
+                toast(r.message, 'success')
+              })}>
+              Resend verification link
+            </button>
+          </div>
+        )}
         <Field label="New email">
           <input type="email" className={input} value={newEmail} autoComplete="email"
             onChange={(e) => setNewEmail(e.target.value)} />
@@ -824,7 +934,7 @@ export default function SecurityCenter({ user }: { user: any }) {
       </Section>
 
       {/* 8. Privacy + 17. login alerts */}
-      <Section title="Privacy">
+      <Section id="security-privacy" title="Privacy">
         <Field label="Who can see your profile">
           <select className={input} value={privacy.visibility}
             onChange={(e) => setPrivacy({ ...privacy, visibility: e.target.value })}>
@@ -853,7 +963,8 @@ export default function SecurityCenter({ user }: { user: any }) {
           }, 'Privacy settings saved.')}>
           Save privacy settings
         </button>
-        <div className="border-t border-slate-200 pt-3 dark:border-slate-800">
+        <div id="security-login-alerts" tabIndex={-1}
+          className="scroll-mt-24 rounded-2xl border-t border-slate-200 pt-3 outline-none transition-shadow duration-500 dark:border-slate-800">
           <label className="flex min-h-11 items-center gap-3 text-sm font-semibold">
             <input type="checkbox" className="h-5 w-5" checked={alerts.enabled}
               onChange={(e) => setAlerts({ ...alerts, enabled: e.target.checked })} />
@@ -875,7 +986,7 @@ export default function SecurityCenter({ user }: { user: any }) {
       </Section>
 
       {/* 16. Sessions with device labels + revoke (item 12) */}
-      <Section title="Active sessions" hint="Devices currently signed in to your account. Revoke any you do not recognise.">
+      <Section id="security-sessions" title="Active sessions" hint="Devices currently signed in to your account. Revoke any you do not recognise.">
         {sessions.length === 0 ? <EmptyState title="No active sessions found." /> : (
           <>
             <ul className="space-y-2">

@@ -257,6 +257,12 @@ function AppInner() {
   const [profileRoute] = useState<string | null>(() => parseProfileRoute(window.location.pathname))
   // Direct /people link, captured once and applied after auth below.
   const [peopleRoute] = useState<boolean>(() => isPeopleRoute(window.location.pathname))
+  // Security deep link (/#security-2fa, /#security-passkeys, … from a
+  // tapped checkup milestone): open the Security tab after auth; the
+  // SecurityCenter then scrolls to + highlights that section.
+  const [securityAnchor] = useState<boolean>(
+    () => /^#security(-[a-z-]+)?$/.test(window.location.hash),
+  )
   const [newCount, setNewCount] = useState(0)
   const [postsLoading, setPostsLoading] = useState(false)
   // Logged-out routing: Landing by default; a CTA sets authMode to open
@@ -447,6 +453,22 @@ function AppInner() {
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
   }, [go])
+
+  // Security deep link pasted/opened while the app is already running:
+  // route to the Security tab (SecurityCenter scrolls + highlights).
+  // Tapping a checkup milestone uses replaceState, which does not fire
+  // hashchange, so this never fights the in-page scroll.
+  useEffect(() => {
+    const onHashChange = () => {
+      if (!meRef.current) return
+      if (!/^#security(-[a-z-]+)?$/.test(window.location.hash)) return
+      const v = viewRef.current
+      if (v.kind === 'more' && v.tab === 'security') return
+      void go({ kind: 'more', tab: 'security' })
+    }
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [go])
   // Item 11: account language preference wins on sign-in/boot.
   const meId = me?.id
   useEffect(() => { if (meId) void syncLanguageFromServer() }, [meId])
@@ -484,6 +506,15 @@ function AppInner() {
         } else if (peopleRoute) {
           clearShareTarget()
           void go({ kind: 'people' })
+        } else if (securityAnchor) {
+          clearShareTarget()
+          const hash = window.location.hash
+          void go({ kind: 'more', tab: 'security' })
+          // go() canonicalises the pathname to / and would drop the
+          // anchor; restore it so SecurityCenter can scroll/highlight.
+          if (window.location.hash !== hash) {
+            window.history.replaceState(null, '', `/${window.location.search}${hash}`)
+          }
         } else if (shareTarget) void applyShareTarget(shareTarget)
         else void act(() => loadPosts({ kind: 'home' }), 'Could not load your feed')
         void refreshSide()
@@ -493,7 +524,7 @@ function AppInner() {
         else toast('Could not check your session — check your connection and reload', 'error')
       })
       .finally(() => setLoading(false))
-  }, [loadPosts, refreshSide, shareTarget, applyShareTarget, profileRoute, peopleRoute, go])
+  }, [loadPosts, refreshSide, shareTarget, applyShareTarget, profileRoute, peopleRoute, securityAnchor, go])
 
   // Idle prefetch (item 2): warm the most likely next chunk when the
   // browser is free — Auth for logged-out visitors, Messages/People
