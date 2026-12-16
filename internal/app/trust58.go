@@ -139,6 +139,12 @@ func failStepUp(w http.ResponseWriter, msg string, totpRequired bool) {
 // password. Returns false after writing the error response.
 func (s *Server) checkStepUp(w http.ResponseWriter, r *http.Request, user *User, action, password, code string) bool {
 	// Failure-only limiting: successes must not burn the allowance.
+	// A passkey confirmation on this session within the last few
+	// minutes satisfies step-up (device + fingerprint/face/PIN).
+	if s.passkeyStepUpFresh(r, user.ID) {
+		s.recordSecurityEventReq(r, user.ID, "step_up_verified", action+" (passkey)")
+		return true
+	}
 	limitKey := fmt.Sprintf("sec-stepup:%d", user.ID)
 	if !s.rateLimitPeek(limitKey, 10, 15*time.Minute) {
 		fail(w, 429, "too many attempts, please wait a few minutes")
@@ -165,6 +171,10 @@ func (s *Server) checkStepUp(w http.ResponseWriter, r *http.Request, user *User,
 // password (password/email change): TOTP accounts must ALSO give a
 // fresh code. No-op for accounts without 2FA.
 func (s *Server) checkTOTPIfEnabled(w http.ResponseWriter, r *http.Request, user *User, action, code string) bool {
+	if s.passkeyStepUpFresh(r, user.ID) {
+		s.recordSecurityEventReq(r, user.ID, "step_up_verified", action+" (passkey)")
+		return true
+	}
 	if !s.totpEnabled(user.ID) {
 		return true
 	}

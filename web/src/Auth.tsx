@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { act, api, btn, input, type ApiError } from './ui'
 import { LanguageToggle, useI18n } from './i18n'
 import { ProviderIcon } from './oauthIcons'
+import { loginWithPasskey, passkeysSupported } from './passkey'
 
 export type AuthUser = {
   id: number; email?: string; emailVerified?: boolean; name: string; username: string
@@ -450,6 +451,22 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
             {busy ? t('auth.pleaseWait') : mode === 'signup' ? t('auth.createAccount') : mode === 'login' ? t('auth.signIn') : mode === 'forgot' ? t('auth.createResetLink') : t('auth.setNewPassword')}
           </button>
         </form>
+
+        {mode === 'login' && !oauth2fa && passkeysSupported() && (
+          <button type="button" disabled={busy}
+            onClick={async () => {
+              setError(''); setNotice(''); setBusy(true)
+              try {
+                const user = await loginWithPasskey<AuthUser>(remember)
+                onAuthed(user)
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Passkey sign-in did not work')
+              } finally { setBusy(false) }
+            }}
+            className="mt-4 flex min-h-11 w-full items-center justify-center gap-3 rounded-full border border-amber-600 bg-amber-50 px-4 py-3 font-bold text-amber-800 transition hover:bg-amber-100 active:scale-[0.98] disabled:opacity-50 dark:border-amber-500 dark:bg-amber-950 dark:text-amber-200">
+            <span aria-hidden="true">🔐</span> Sign in with passkey (fingerprint / face / PIN)
+          </button>
+        )}
 
         {(mode === 'login' || mode === 'signup') && !oauth2fa && <SocialButtons referralCode={referralCode} />}
 

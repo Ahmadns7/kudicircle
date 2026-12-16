@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState, type ReactNode } from 'react'
 import { ActionSheet, btn, btnGhost, input, type ApiError } from './ui'
+import { passkeysSupported, stepUpWithPasskey } from './passkey'
 
 // Reusable step-up confirmation for dangerous admin actions (cash-out
 // review, contract resolve, referral release, fee/maintenance changes,
@@ -180,6 +181,30 @@ export function useStepUp(): {
           <p role="alert" className="mt-3 break-words rounded-2xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700 dark:bg-red-950 dark:text-red-200">
             {error}
           </p>
+        )}
+        {passkeysSupported() && (
+          <button type="button" disabled={busy}
+            className="mt-4 flex min-h-11 w-full items-center justify-center gap-2 rounded-full border border-amber-600 bg-amber-50 px-4 py-2.5 font-bold text-amber-800 transition hover:bg-amber-100 active:scale-[0.98] disabled:opacity-50 dark:border-amber-500 dark:bg-amber-950 dark:text-amber-200"
+            onClick={async () => {
+              const p = pending.current
+              if (!p || busy) return
+              setBusy(true); setError('')
+              try {
+                await stepUpWithPasskey()
+                const result = await p.request({})
+                close()
+                p.resolve(result)
+              } catch (e) {
+                if (isStepUpError(e)) {
+                  setError('Passkey confirmed, but this action still needs your password or authenticator code.')
+                } else {
+                  setError(e instanceof Error ? e.message : 'Passkey confirmation did not work')
+                }
+                setBusy(false)
+              }
+            }}>
+            <span aria-hidden="true">🔐</span> Confirm with passkey (fingerprint / face / PIN)
+          </button>
         )}
         <div className="mt-4 flex flex-wrap gap-2">
           <button type="submit" className={btn} disabled={busy || !ready}>
