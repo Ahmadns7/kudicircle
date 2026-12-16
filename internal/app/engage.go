@@ -118,10 +118,12 @@ func (s *Server) notifySelf(userID int64, kind, text string, refID int64) {
 	}
 	notificationID, _ := res.LastInsertId()
 	enqueuePushTx(tx, notificationID, userID, kind, text, refID)
+	s.enqueueTelegramTx(tx, notificationID, userID, kind, text)
 	if err := tx.Commit(); err != nil {
 		return
 	}
 	go s.dispatchPushQueue()
+	go s.dispatchTelegramQueue()
 }
 
 // --- 9b: login alerts on new device / IP ---

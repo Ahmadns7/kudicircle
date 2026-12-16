@@ -248,6 +248,7 @@ func notifyTx(tx *sql.Tx, userID, actorID int64, kind, text string, refID int64)
 	// Push row commits/rolls back with the notification; apiGuard
 	// dispatches after the handler (and its transaction) completes.
 	enqueuePushTx(tx, notificationID, userID, kind, text, refID)
+	enqueueTelegramTxFree(tx, notificationID, userID, kind, text)
 }
 
 func notifyAdminsTx(tx *sql.Tx, actorID int64, kind, text string, refID int64) {

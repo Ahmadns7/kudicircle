@@ -67,6 +67,7 @@ type OAuthIdentity = {
 }
 
 function ConnectedAccounts() {
+  const { withStepUp, stepUpSheet } = useStepUp()
   const [providers, setProviders] = useState<OAuthIdentity[]>([])
   const [loaded, setLoaded] = useState(false)
   const params = new URLSearchParams(window.location.search)
@@ -115,7 +116,8 @@ function ConnectedAccounts() {
                 onClick={() => {
                   if (!window.confirm(`Unlink ${p.label}? You will no longer be able to sign in with it.`)) return
                   void act(async () => {
-                    await api(`/api/auth/oauth/${p.provider}`, { method: 'DELETE' })
+                    await withStepUp(`unlink ${p.label}`, (creds) =>
+                      api(`/api/auth/oauth/${p.provider}`, { method: 'DELETE', body: JSON.stringify(creds) }))
                     toast(`${p.label} unlinked`)
                     await load()
                   }, `Could not unlink ${p.label}`)
@@ -130,6 +132,7 @@ function ConnectedAccounts() {
           </li>
         ))}
       </ul>
+      {stepUpSheet}
     </Section>
   )
 }
@@ -1016,20 +1019,20 @@ export default function SecurityCenter({ user }: { user: any }) {
           <input type="password" className={input} value={dangerPw} autoComplete="current-password"
             onChange={(e) => setDangerPw(e.target.value)} />
         </Field>
-        {status.walletFrozen && (
+        {(
           <>
-            <Field label="2FA or recovery code (if 2FA is on)">
+            <Field label="2FA or recovery code (if 2FA is on — needed to deactivate or release freeze)">
               <input className={input} value={freezeCode} autoComplete="one-time-code"
                 onChange={(e) => setFreezeCode(e.target.value)} />
             </Field>
-            <button type="button" className={btn} disabled={busy || !dangerPw}
+            {status.walletFrozen && <button type="button" className={btn} disabled={busy || !dangerPw}
               onClick={() => void run(async () => {
                 await post('/api/security/panic-freeze/release', { password: dangerPw, code: freezeCode })
                 setDangerPw(''); setFreezeCode('')
                 await load()
               }, 'Freeze released — your wallet is usable again.')}>
               Release wallet freeze
-            </button>
+            </button>}
           </>
         )}
         <div className="flex flex-wrap gap-2">
@@ -1050,7 +1053,7 @@ export default function SecurityCenter({ user }: { user: any }) {
             onClick={() => {
               if (!window.confirm('Deactivate your account? You can reactivate later with your email/username and password.')) return
               void run(async () => {
-                const r = await post<{ message: string }>('/api/security/deactivate', { password: dangerPw })
+                const r = await post<{ message: string }>('/api/security/deactivate', { password: dangerPw, totpCode: freezeCode })
                 toast(r.message, 'info')
                 window.setTimeout(() => window.location.reload(), 1200)
               })

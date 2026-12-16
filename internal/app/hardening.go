@@ -176,6 +176,7 @@ func (s *Server) apiGuard(next http.Handler) http.Handler {
 		// (notifyTx rows commit with their handler transaction).
 		if isMutatingMethod(r.Method) && strings.HasPrefix(r.URL.Path, "/api/") {
 			go s.dispatchPushQueue()
+			go s.dispatchTelegramQueue()
 		}
 	})
 }

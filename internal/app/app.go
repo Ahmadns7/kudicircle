@@ -57,6 +57,15 @@ type Server struct {
 	pushMu            sync.Mutex
 	pushDispatching   bool
 	pushDispatchAgain bool
+	// Telegram bot (see telegram.go). Token/secret from env only.
+	telegramToken         string
+	telegramSecret        string
+	telegramAPIBase       string
+	telegramHTTPClient    *http.Client
+	telegramMu            sync.Mutex
+	telegramDispatching   bool
+	telegramDispatchAgain bool
+	telegramSyncProcess   bool // tests only
 }
 
 type User struct {
@@ -186,14 +195,18 @@ func newServer(honorSeedEnv bool) (*Server, error) {
 	db.SetMaxOpenConns(4)
 	s := &Server{
 		db: db, dataDir: dataDir,
-		webDir:         env("WEB_DIR", "./web/dist"),
-		secure:         os.Getenv("SECURE_COOKIES") == "true",
-		demoMode:       os.Getenv("DEMO_MODE") == "true",
-		moneyHits:      map[string][]time.Time{},
-		authHits:       map[string][]time.Time{},
-		trustProxy:     os.Getenv("TRUST_PROXY") == "true",
-		pushHTTPClient: &http.Client{Timeout: 10 * time.Second},
-		pushAllowLocal: os.Getenv("PUSH_ALLOW_LOCAL_ENDPOINTS") == "true",
+		webDir:             env("WEB_DIR", "./web/dist"),
+		secure:             os.Getenv("SECURE_COOKIES") == "true",
+		demoMode:           os.Getenv("DEMO_MODE") == "true",
+		moneyHits:          map[string][]time.Time{},
+		authHits:           map[string][]time.Time{},
+		trustProxy:         os.Getenv("TRUST_PROXY") == "true",
+		pushHTTPClient:     &http.Client{Timeout: 10 * time.Second},
+		telegramToken:      os.Getenv("TELEGRAM_BOT_TOKEN"),
+		telegramSecret:     os.Getenv("TELEGRAM_WEBHOOK_SECRET"),
+		telegramAPIBase:    env("TELEGRAM_API_BASE", "https://api.telegram.org"),
+		telegramHTTPClient: &http.Client{Timeout: 15 * time.Second},
+		pushAllowLocal:     os.Getenv("PUSH_ALLOW_LOCAL_ENDPOINTS") == "true",
 	}
 	if err := s.migrate(); err != nil {
 		return nil, err
@@ -217,6 +230,7 @@ func newServer(honorSeedEnv bool) (*Server, error) {
 	// queued before a restart.
 	_ = s.backfillReferralCodes()
 	go s.dispatchPushQueue()
+	go s.dispatchTelegramQueue()
 	go s.digestScheduler()
 	return s, nil
 }
@@ -437,7 +451,7 @@ CREATE TABLE IF NOT EXISTS shouts(
 	if err := s.migrateGrowth(); err != nil {
 		return err
 	}
-	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migrateGroups, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage, s.migrateProfile, s.migrateStories, s.migrateVideo, s.migratePerf, s.migrateAbuse, s.migrateTxnRefs, s.migrateEscrowAdmin, s.migrateBadges, s.migrateMaster, s.migrateAutoFollow, s.migrateFun, s.migrateOAuth, s.migrateAuditFixes} {
+	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migrateGroups, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage, s.migrateProfile, s.migrateStories, s.migrateVideo, s.migratePerf, s.migrateAbuse, s.migrateTxnRefs, s.migrateEscrowAdmin, s.migrateBadges, s.migrateMaster, s.migrateAutoFollow, s.migrateFun, s.migrateOAuth, s.migrateAuditFixes, s.migrateTelegram} {
 		if err := m(); err != nil {
 			return err
 		}
@@ -573,6 +587,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerAssistantRoutes(mux)   // AI help assistant (assistant.go)
 	s.registerFunRoutes(mux)         // fun hub: streak/quiz/wheel/points (fun.go)
 	s.registerOAuthRoutes(mux)       // social sign-in: Google/GitHub/Facebook/X (oauth.go)
+	s.registerTelegramRoutes(mux)    // Telegram bot webhook + linking (telegram.go)
 	mux.HandleFunc("GET /uploads/", s.serveUpload)
 	mux.Handle("/", s.static())
 	return s.securityHeaders(s.apiGuard(mux))
@@ -664,10 +679,12 @@ func (s *Server) notify(userID, actorID int64, kind, text string, refID int64) {
 	}
 	notificationID, _ := res.LastInsertId()
 	enqueuePushTx(tx, notificationID, userID, kind, text, refID)
+	s.enqueueTelegramTx(tx, notificationID, userID, kind, text)
 	if err := tx.Commit(); err != nil {
 		return
 	}
 	go s.dispatchPushQueue()
+	go s.dispatchTelegramQueue()
 }
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request, user *User) {
@@ -1216,6 +1233,22 @@ func (s *Server) getUser(w http.ResponseWriter, r *http.Request, user *User) {
 	}
 	if u.ID != user.ID {
 		u.Email = ""
+		// Legacy endpoint must not bypass profile privacy (audit
+		// 2026-12-16): banned/deactivated accounts 404 for non-admins,
+		// blocked/private/friends-only viewers get identity header only.
+		var banned int
+		var deactivatedAt, visibility, privacyJSON string
+		_ = s.db.QueryRow(`SELECT is_banned,deactivated_at,privacy_visibility,profile_privacy_json FROM users WHERE id=?`, u.ID).
+			Scan(&banned, &deactivatedAt, &visibility, &privacyJSON)
+		if (banned == 1 || deactivatedAt != "") && !user.IsAdmin {
+			fail(w, 404, "user not found")
+			return
+		}
+		friend := s.friendStatus(user.ID, u.ID)
+		if s.eitherBlocked(user.ID, u.ID) || (visibility != "public" && friend != "accepted") ||
+			!canSeeProfileSection(false, friend, parseProfilePrivacy(privacyJSON)["about"]) {
+			u.Bio, u.Location, u.Status = "", "", ""
+		}
 	}
 	u.Friend = s.friendStatus(user.ID, u.ID)
 	s.enrichFollow(&u, user)
