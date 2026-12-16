@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -1586,6 +1587,11 @@ func transitionTx(tx *sql.Tx, id int64, from []string, to string) (bool, error) 
 
 // refundEscrow returns the full escrow amount to the client.
 func refundEscrow(tx *sql.Tx, actor *User, c contract, kind, memo string) error {
+	// Central freeze enforcement: no escrow movement while frozen.
+	// (Admin settle clears the freeze in-tx before calling this.)
+	if escrowFrozenTx(tx, c.ID) {
+		return errEscrowFrozen
+	}
 	remaining := c.AmountKobo - c.ReleasedKobo - c.RefundedKobo
 	if remaining <= 0 {
 		return nil
@@ -1602,6 +1608,9 @@ func refundEscrow(tx *sql.Tx, actor *User, c contract, kind, memo string) error 
 
 // releaseEscrow pays the freelancer minus commission; commission to platform.
 func releaseEscrow(tx *sql.Tx, actor *User, c contract, freelancerShare int64, kind string) (commission int64, err error) {
+	if escrowFrozenTx(tx, c.ID) {
+		return 0, errEscrowFrozen
+	}
 	remaining := c.AmountKobo - c.ReleasedKobo - c.RefundedKobo
 	if freelancerShare > remaining {
 		freelancerShare = remaining
@@ -1708,6 +1717,9 @@ func (s *Server) contractRefund(w http.ResponseWriter, r *http.Request, user *Us
 				return nil, 409, "contract cannot be " + mode + "d in its current state"
 			}
 			if err := refundEscrow(tx, user, c, "escrow_refund", "Escrow refunded: "+c.Title); err != nil {
+				if errors.Is(err, errEscrowFrozen) {
+					return nil, 409, "escrow is frozen for this contract — an admin must unfreeze it first"
+				}
 				return nil, 500, "refund failed"
 			}
 			maybeReopenJobTx(tx, c)
@@ -1971,12 +1983,18 @@ func (s *Server) contractRelease(w http.ResponseWriter, r *http.Request, user *U
 			if err != nil || c.ClientID != user.ID {
 				return nil, 404, "contract not found"
 			}
+			if escrowFrozenTx(tx, id) {
+				return nil, 409, "escrow is frozen for this contract — an admin must unfreeze it before release"
+			}
 			ok, err := transitionTx(tx, id, []string{"delivered"}, "completed")
 			if err != nil || !ok {
 				return nil, 409, "contract is not delivered, so escrow cannot be released"
 			}
 			commission, err := releaseEscrow(tx, user, c, c.RemainingKobo, "escrow_release")
 			if err != nil {
+				if errors.Is(err, errEscrowFrozen) {
+					return nil, 409, "escrow is frozen for this contract — an admin must unfreeze it before release"
+				}
 				return nil, 500, "release failed"
 			}
 			if err := maybeRewardReferralTx(tx, id, c.ClientID, c.FreelancerID); err != nil {
@@ -2287,6 +2305,9 @@ func (s *Server) adminResolveContract(w http.ResponseWriter, r *http.Request, us
 					return nil, 400, "provide freelancerBps or freelancerShare for a split"
 				}
 			}
+			if escrowFrozenTx(tx, id) {
+				return nil, 409, "escrow is frozen for this contract — unfreeze it (admin escrow) before resolving the dispute"
+			}
 			ok, err := transitionTx(tx, id, []string{"disputed"}, "resolved")
 			if err != nil || !ok {
 				return nil, 409, "contract is not disputed"
@@ -2296,6 +2317,9 @@ func (s *Server) adminResolveContract(w http.ResponseWriter, r *http.Request, us
 			}
 			commission, err := releaseEscrow(tx, user, c, freelancerShare, "dispute_resolution")
 			if err != nil {
+				if errors.Is(err, errEscrowFrozen) {
+					return nil, 409, "escrow is frozen for this contract — unfreeze it before resolving"
+				}
 				return nil, 500, "settlement failed"
 			}
 			if freelancerShare == 0 {

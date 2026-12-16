@@ -331,12 +331,12 @@ export default function Landing({ onSignup, onLogin }: { onSignup: () => void; o
       <a href="#main-content" className="skip-link">Skip to content</a>
 
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur dark:border-slate-800 dark:bg-slate-950/90">
-        <div className="mx-auto flex max-w-6xl items-center gap-2 px-5 py-3">
-          <a href="#top" className="flex min-h-11 items-center gap-2 text-lg font-extrabold text-slate-900 dark:text-white" aria-label="KudiCircle — back to top">
-            <Logo />
-            KudiCircle
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-2 gap-y-1 px-3 py-3 min-[400px]:px-5">
+          <a href="#top" className="flex min-h-11 min-w-0 items-center gap-2 text-lg font-extrabold text-slate-900 dark:text-white" aria-label="KudiCircle — back to top">
+            <Logo size="h-9 w-9 shrink-0" />
+            <span className="hidden min-[400px]:inline">KudiCircle</span>
           </a>
-          <nav aria-label="On this page" className="ml-4 hidden gap-1 text-sm font-semibold lg:flex">
+          <nav aria-label="On this page" className="ml-2 hidden min-w-0 flex-wrap gap-1 text-sm font-semibold xl:flex">
             {[['Features', '#features'], ['How escrow works', '#escrow'], ['Freelancers', '#freelancers'], ['Services', '#services']].map(([label, href]) => (
               <a key={href} href={href} className="inline-flex min-h-11 items-center rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">{label}</a>
             ))}
@@ -344,12 +344,12 @@ export default function Landing({ onSignup, onLogin }: { onSignup: () => void; o
             <a href="#verified" onClick={() => setShowVerified(true)} className="inline-flex min-h-11 items-center rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">Verified badge</a>
             <a href="/verify" className="inline-flex min-h-11 items-center rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800"><span aria-hidden="true" className="mr-1">🔎</span>Verify transaction</a>
           </nav>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex shrink-0 items-center gap-1 min-[400px]:gap-2">
             {/* Mobile: icon-only Verify in the header; the labelled
                 link is in the desktop nav above. */}
-            <a href="/verify" aria-label="Verify transaction" title="Verify transaction" className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-full hover:bg-slate-100 active:scale-[0.98] lg:hidden dark:hover:bg-slate-800"><span aria-hidden="true">🔎</span></a>
-            <button type="button" onClick={onLogin} className="inline-flex min-h-11 items-center rounded-full px-4 py-2 text-sm font-bold text-slate-800 hover:bg-slate-100 dark:text-white dark:hover:bg-slate-800">Log in</button>
-            <button type="button" onClick={onSignup} className={btnPrimary}>Join free</button>
+            <a href="/verify" aria-label="Verify transaction" title="Verify transaction" className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-full hover:bg-slate-100 active:scale-[0.98] xl:hidden dark:hover:bg-slate-800"><span aria-hidden="true">🔎</span></a>
+            <button type="button" onClick={onLogin} className="inline-flex min-h-11 items-center rounded-full px-2.5 py-2 text-sm font-bold text-slate-800 hover:bg-slate-100 min-[400px]:px-4 dark:text-white dark:hover:bg-slate-800">Log in</button>
+            <button type="button" onClick={onSignup} className={`${btnPrimary} px-3.5 min-[400px]:px-6`}>Join free</button>
           </div>
         </div>
       </header>
@@ -609,7 +609,7 @@ export default function Landing({ onSignup, onLogin }: { onSignup: () => void; o
             </p>
             <p className="mt-3 text-sm leading-relaxed">
               <a href="https://mercurealtechsolutions.gt.tc" target="_blank" rel="noreferrer"
-                className="font-bold text-amber-700 underline-offset-2 hover:underline dark:text-amber-400">
+                className="inline-flex min-h-11 items-center font-bold text-amber-700 underline-offset-2 hover:underline dark:text-amber-400">
                 KudiCircle by MercuReal Tech Solutions
               </a>
               {' '}— social + freelancing + wallet/escrow. Currently in test

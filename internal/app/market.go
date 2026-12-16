@@ -18,6 +18,7 @@ package app
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -191,6 +192,9 @@ func pathID(r *http.Request, name string) int64 {
 // partialRelease pays part of remaining escrow to the freelancer (minus
 // commission) inside tx, updating released_kobo. Caller validated state.
 func partialRelease(tx *sql.Tx, actor *User, c contract, amount int64, kind, memo string) (commission int64, err error) {
+	if escrowFrozenTx(tx, c.ID) {
+		return 0, errEscrowFrozen
+	}
 	remaining := c.AmountKobo - c.ReleasedKobo - c.RefundedKobo
 	if amount <= 0 || amount > remaining {
 		return 0, errConflict
@@ -562,6 +566,9 @@ func (s *Server) approveMilestone(w http.ResponseWriter, r *http.Request, user *
 			}
 			commission, err := partialRelease(tx, user, c, amount, "milestone_release", "Milestone released: "+title)
 			if err != nil {
+				if errors.Is(err, errEscrowFrozen) {
+					return nil, 409, "escrow is frozen for this contract — an admin must unfreeze it before release"
+				}
 				return nil, 409, "milestone exceeds escrow remaining"
 			}
 			notifyTx(tx, c.FreelancerID, user.ID, "milestone_approved",
@@ -708,6 +715,9 @@ func (s *Server) reviewTimeEntry(w http.ResponseWriter, r *http.Request, user *U
 				}
 				commission, err = partialRelease(tx, user, c, amount, "hourly_release", "Hourly time approved: "+c.Title)
 				if err != nil {
+					if errors.Is(err, errEscrowFrozen) {
+						return nil, 409, "escrow is frozen for this contract — an admin must unfreeze it before release"
+					}
 					return nil, 409, "approved time exceeds escrow remaining; top up via a new offer"
 				}
 			}
@@ -740,6 +750,9 @@ func (s *Server) endHourly(w http.ResponseWriter, r *http.Request, user *User) {
 			}
 			remaining := c.RemainingKobo
 			if err := refundEscrow(tx, user, c, "hourly_refund", "Unused hourly escrow refunded: "+c.Title); err != nil {
+				if errors.Is(err, errEscrowFrozen) {
+					return nil, 409, "escrow is frozen for this contract — an admin must unfreeze it first"
+				}
 				return nil, 500, "refund failed"
 			}
 			if err := maybeRewardReferralTx(tx, id, c.ClientID, c.FreelancerID); err != nil {
@@ -1262,8 +1275,8 @@ func (s *Server) rehire(w http.ResponseWriter, r *http.Request, user *User) {
 		fail(w, 409, "rehire is available after a contract completes")
 		return
 	}
-	res, err := tx.Exec(`INSERT INTO custom_offers(sender_id,recipient_id,client_id,freelancer_id,title,message,amount_kobo,delivery_days,kind,hourly_rate_kobo,weekly_limit_minutes)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?)`, user.ID, c.FreelancerID, c.ClientID, c.FreelancerID,
+	res, err := tx.Exec(`INSERT INTO custom_offers(sender_id,recipient_id,client_id,freelancer_id,title,message,amount_kobo,delivery_days,kind,hourly_rate_kobo,weekly_limit_minutes,expires_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,datetime('now','+7 days'))`, user.ID, c.FreelancerID, c.ClientID, c.FreelancerID,
 		"Rehire: "+c.Title, "Same terms as our previous contract — adjust in chat if needed.",
 		c.AmountKobo, maxInt(c.DeliveryDays, 1), c.Kind, c.HourlyRateKobo, c.WeeklyLimitMinutes)
 	if err != nil {
@@ -1555,6 +1568,27 @@ func (s *Server) submitSkillTest(w http.ResponseWriter, r *http.Request, user *U
 		fail(w, 400, "answer every question")
 		return
 	}
+	// Attempt cap + cooldown: 3 attempts per skill per 24h, so the
+	// 5-question answer key cannot be brute-forced by resubmission.
+	// (Exact score stays in the response: the Market UI displays it.)
+	tx, err := s.db.Begin()
+	if err != nil {
+		fail(w, 500, "could not save result")
+		return
+	}
+	defer tx.Rollback()
+	var attempts int
+	var lastAttempt string
+	_ = tx.QueryRow(`SELECT COALESCE(attempts,0),COALESCE(last_attempt_at,'')
+		FROM skill_test_results WHERE user_id=? AND skill=?`, user.ID, skill).
+		Scan(&attempts, &lastAttempt)
+	if lastAttempt != "" && lastAttempt <= time.Now().UTC().Add(-24*time.Hour).Format("2006-01-02 15:04:05") {
+		attempts = 0 // cooldown window passed: fresh allowance
+	}
+	if attempts >= 3 {
+		fail(w, 429, "too many attempts for this test today — try again tomorrow")
+		return
+	}
 	correct := 0
 	for i, a := range in.Answers {
 		if a == qs[i].answer {
@@ -1566,10 +1600,16 @@ func (s *Server) submitSkillTest(w http.ResponseWriter, r *http.Request, user *U
 	if score >= 80 {
 		passed = 1
 	}
-	if _, err := s.db.Exec(`INSERT INTO skill_test_results(user_id,skill,score,passed) VALUES(?,?,?,?)
+	if _, err := tx.Exec(`INSERT INTO skill_test_results(user_id,skill,score,passed,attempts,last_attempt_at)
+		VALUES(?,?,?,?,1,datetime('now'))
 		ON CONFLICT(user_id,skill) DO UPDATE SET score=MAX(score,excluded.score),
-		passed=MAX(passed,excluded.passed),created_at=datetime('now')`,
-		user.ID, skill, score, passed); err != nil {
+		passed=MAX(passed,excluded.passed),created_at=datetime('now'),
+		attempts=?,last_attempt_at=datetime('now')`,
+		user.ID, skill, score, passed, attempts+1); err != nil {
+		fail(w, 500, "could not save result")
+		return
+	}
+	if err := tx.Commit(); err != nil {
 		fail(w, 500, "could not save result")
 		return
 	}
@@ -1846,8 +1886,8 @@ func (s *Server) createOffer(w http.ResponseWriter, r *http.Request, user *User)
 		fail(w, 400, "recipient is unavailable")
 		return
 	}
-	res, err := tx.Exec(`INSERT INTO custom_offers(sender_id,recipient_id,client_id,freelancer_id,title,message,amount_kobo,delivery_days,kind,hourly_rate_kobo,weekly_limit_minutes)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?)`, user.ID, in.RecipientID, clientID, freelancerID,
+	res, err := tx.Exec(`INSERT INTO custom_offers(sender_id,recipient_id,client_id,freelancer_id,title,message,amount_kobo,delivery_days,kind,hourly_rate_kobo,weekly_limit_minutes,expires_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,datetime('now','+7 days'))`, user.ID, in.RecipientID, clientID, freelancerID,
 		strings.TrimSpace(in.Title), strings.TrimSpace(in.Message), amount, in.DeliveryDays,
 		in.Kind, hourlyRate, in.WeeklyLimitMinutes)
 	if err != nil {
@@ -1885,6 +1925,39 @@ func (s *Server) respondOffer(w http.ResponseWriter, r *http.Request, user *User
 			}
 			if recipientID != user.ID {
 				return nil, 403, "only the recipient can respond"
+			}
+			if in.Accept {
+				// Expiry (legacy rows: created_at + 7 days) and party
+				// standing, checked inside the funding transaction:
+				// the payer may not be the actor (freelancer accepting
+				// a client offer), so moneyGuard's actor checks are
+				// not enough.
+				var expired int
+				_ = tx.QueryRow(`SELECT COALESCE(NULLIF(expires_at,''),datetime(created_at,'+7 days'))<=datetime('now')
+					FROM custom_offers WHERE id=?`, id).Scan(&expired)
+				if expired == 1 {
+					return nil, 409, "this offer has expired — ask for a fresh offer"
+				}
+				for _, party := range []struct {
+					id   int64
+					role string
+				}{{clientID, "payer"}, {freelancerID, "freelancer"}} {
+					var banned, frozen int
+					var deactivated string
+					if err := tx.QueryRow(`SELECT is_banned,COALESCE(wallet_frozen,0),deactivated_at
+						FROM users WHERE id=?`, party.id).Scan(&banned, &frozen, &deactivated); err != nil {
+						return nil, 404, "offer party not found"
+					}
+					if banned == 1 || deactivated != "" {
+						return nil, 409, "the " + party.role + " account is unavailable, so this offer cannot be accepted"
+					}
+					if party.role == "payer" && frozen == 1 {
+						return nil, 409, "the payer wallet is panic-frozen, so this offer cannot be accepted yet"
+					}
+				}
+				if s.eitherBlockedTx(tx, clientID, freelancerID) {
+					return nil, 409, "this offer cannot be accepted between these accounts"
+				}
 			}
 			to := "declined"
 			if in.Accept {

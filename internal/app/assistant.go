@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"sort"
@@ -269,8 +270,28 @@ type assistantMsg struct {
 
 var nairaAmountRe = regexp.MustCompile(`₦\s?[\d,]+(?:\.\d+)?`)
 
+// assistantLinkAllowed reports whether a link in an LLM answer may
+// be shown: https on an exact allowlisted host only.
+func assistantLinkAllowed(link string) bool {
+	u, err := url.Parse(strings.TrimRight(link, ".,;:!?"))
+	if err != nil || u.Scheme != "https" || u.User != nil {
+		return false
+	}
+	switch strings.ToLower(u.Hostname()) {
+	case "kudicircle.qd.je", "www.kudicircle.qd.je", "kudicircle.duckdns.org":
+		return u.Port() == "" || u.Port() == "443"
+	}
+	return false
+}
+
 // llmAnswer returns "" on any failure; caller serves the KB answer.
 func (s *Server) llmAnswer(ctx context.Context, lang, question string, history []assistantMsg, kb []kbEntry) string {
+	// Global cap across all callers (per-IP/per-user limits alone let
+	// a botnet drain the LLM budget): over the cap, serve the KB
+	// answer instead of calling the model.
+	if !s.rateLimitAuth("assistant-global-llm", 120, 10*time.Minute) {
+		return ""
+	}
 	url := os.Getenv("AI_CHAT_URL")
 	if url == "" {
 		url = "http://127.0.0.1:20128/v1/chat/completions"
@@ -357,9 +378,11 @@ func (s *Server) llmAnswer(ctx context.Context, lang, question string, history [
 			return ""
 		}
 	}
-	// No external links.
+	// No external links: exact-host allowlist on the parsed URL, so
+	// kudicircle.qd.je.evil.example and evil.example/kudicircle.qd.je
+	// are both rejected (substring matching allowed both).
 	for _, link := range regexp.MustCompile(`https?://[^\s)]+`).FindAllString(answer, -1) {
-		if !strings.Contains(link, "kudicircle.qd.je") && !strings.Contains(link, "kudicircle.duckdns.org") {
+		if !assistantLinkAllowed(link) {
 			return ""
 		}
 	}

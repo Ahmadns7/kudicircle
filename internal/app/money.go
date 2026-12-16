@@ -229,6 +229,11 @@ func notifyTx(tx *sql.Tx, userID, actorID int64, kind, text string, refID int64)
 	if userID == actorID || userID == 0 {
 		return
 	}
+	// Blocked pairs never notify each other (security kinds excepted);
+	// this also stops the push row, which is queued from here.
+	if notificationBlockedTx(tx, userID, actorID, kind) {
+		return
+	}
 	// Item 9: honour per-category in-app prefs (security always on),
 	// same as notify() in app.go.
 	if !shouldNotifyTx(tx, userID, kind) {
@@ -362,12 +367,20 @@ func (s *Server) runMoney(w http.ResponseWriter, r *http.Request, user *User, ro
 		return
 	}
 	defer tx.Rollback()
+	fingerprint := requestFingerprint(r)
 	var storedStatus int
-	var storedBody string
-	err = tx.QueryRow(`SELECT response_status,response_body FROM idempotency_keys
-		WHERE user_id=? AND route=? AND key=?`, user.ID, route, key).Scan(&storedStatus, &storedBody)
+	var storedBody, storedFingerprint string
+	err = tx.QueryRow(`SELECT response_status,response_body,COALESCE(fingerprint,'') FROM idempotency_keys
+		WHERE user_id=? AND route=? AND key=?`, user.ID, route, key).Scan(&storedStatus, &storedBody, &storedFingerprint)
 	if err == nil {
 		_ = tx.Rollback()
+		// Same key, different request: never replay the first
+		// response for a different contract/amount/outcome.
+		// Legacy rows (empty fingerprint, pre-migration) still replay.
+		if storedFingerprint != "" && storedFingerprint != fingerprint {
+			fail(w, 409, "this idempotency key was already used for a different request — use a new key")
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(storedStatus)
 		_, _ = w.Write([]byte(storedBody))
@@ -380,8 +393,8 @@ func (s *Server) runMoney(w http.ResponseWriter, r *http.Request, user *User, ro
 		return
 	}
 	encoded, _ := json.Marshal(body)
-	if _, err := tx.Exec(`INSERT INTO idempotency_keys(user_id,route,key,response_status,response_body)
-		VALUES(?,?,?,?,?)`, user.ID, route, key, status, string(encoded)); err != nil {
+	if _, err := tx.Exec(`INSERT INTO idempotency_keys(user_id,route,key,response_status,response_body,fingerprint)
+		VALUES(?,?,?,?,?,?)`, user.ID, route, key, status, string(encoded), fingerprint); err != nil {
 		_ = tx.Rollback()
 		fail(w, 500, "could not record idempotency key")
 		return

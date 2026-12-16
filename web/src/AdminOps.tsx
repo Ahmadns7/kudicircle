@@ -421,6 +421,7 @@ function ModerationTab() {
   const [rows, setRows] = useState<Report[]>([])
   const [status, setStatus] = useState('open')
   const [note, setNote] = useState('')
+  const { withStepUp, stepUpSheet } = useStepUp()
   const load = useCallback(async () => {
     const d = await api<{ reports: Report[] }>(`/api/admin/reports?status=${status}`)
     setRows(d.reports)
@@ -429,6 +430,7 @@ function ModerationTab() {
   return (
     <section className={card} aria-label="Admin moderation queue">
       <h2 className="font-extrabold text-slate-900 dark:text-white">Moderation queue</h2>
+      {stepUpSheet}
       <div className="mt-3 flex flex-wrap gap-2">
         {['open', 'actioned', 'dismissed', 'all'].map((s) => (
           <button key={s} aria-pressed={status === s} onClick={() => setStatus(s)}
@@ -455,9 +457,14 @@ function ModerationTab() {
                         if ((action === 'ban_user' || action === 'remove_content') &&
                           !window.confirm(`Really ${pretty(action)} for report #${r.id}?`)) return
                         try {
-                          await api(`/api/admin/reports/${r.id}/action`, { method: 'POST', body: JSON.stringify({ action, note }) })
+                          if (action === 'ban_user') {
+                            await withStepUp('ban this user', (creds) =>
+                              api(`/api/admin/reports/${r.id}/action`, { method: 'POST', body: JSON.stringify({ action, note, ...creds }) }))
+                          } else {
+                            await api(`/api/admin/reports/${r.id}/action`, { method: 'POST', body: JSON.stringify({ action, note }) })
+                          }
                           setNote(''); toast(`Report #${r.id}: ${pretty(action)} done`, 'success'); await load()
-                        } catch (e) { err(e) }
+                        } catch (e) { if (!isStepUpCancelled(e)) err(e) }
                       }}>{pretty(action)}</button>
                   ))}
                 </div>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { EmptyState, LogDetailSheet, ProfileLink, ViewSkeleton, act, api, btn, btnDanger, btnGhost, card, input, toast } from './ui'
+import { EmptyState, LogDetailSheet, ProfileLink, ViewSkeleton, act, api, btn, btnDanger, btnGhost, card, input, toast, type ApiError } from './ui'
+import { isStepUpCancelled, useStepUp } from './StepUp'
 import { VerifiedBadgePage } from './Trust'
 import { ProviderIcon } from './oauthIcons'
 
@@ -183,6 +184,8 @@ export default function SecurityCenter({ user }: { user: any }) {
   const [totpSecret, setTotpSecret] = useState('')
   const [totpUrl, setTotpUrl] = useState('')
   const [totpCode, setTotpCode] = useState('')
+  const [totpConfirmCode, setTotpConfirmCode] = useState('')
+  const { withStepUp, stepUpSheet } = useStepUp()
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([])
   const [curPw, setCurPw] = useState('')
   // Step-up (item 5): fresh TOTP codes for password/email change.
@@ -251,7 +254,7 @@ export default function SecurityCenter({ user }: { user: any }) {
       await fn()
       if (success) toast(success, 'success')
     } catch (e) {
-      toast(errText(e), 'error')
+      if (!isStepUpCancelled(e)) toast(errText(e), 'error')
     } finally {
       setBusy(false)
     }
@@ -262,12 +265,22 @@ export default function SecurityCenter({ user }: { user: any }) {
 
   async function downloadExport() {
     await run(async () => {
-      const res = await fetch('/api/security/export', { credentials: 'same-origin' })
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}))
-        throw new Error((data as { error?: string }).error ?? 'Export failed')
-      }
-      const blob = await res.blob()
+      const blob = await withStepUp('download your data export', async (creds) => {
+        const res = await fetch('/api/security/export', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(creds),
+        })
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({})) as { error?: string; stepUpRequired?: boolean; totpRequired?: boolean }
+          const err = new Error(data.error ?? 'Export failed') as ApiError
+          err.status = res.status
+          err.stepUpRequired = data.stepUpRequired
+          err.totpRequired = data.totpRequired
+          throw err
+        }
+        return res.blob()
+      })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
@@ -310,6 +323,7 @@ export default function SecurityCenter({ user }: { user: any }) {
           {status.walletFrozen && <span className="font-bold text-red-600"> Your wallet is currently frozen.</span>}
         </p>
       </header>
+      {stepUpSheet}
 
       {/* 20. Security checkup */}
       <Section title={`Security checkup — ${checkup.score}/${checkup.maxScore} (${checkup.grade})`}>
@@ -384,22 +398,30 @@ export default function SecurityCenter({ user }: { user: any }) {
               <input type="password" className={input} value={totpPassword} autoComplete="current-password"
                 onChange={(e) => setTotpPassword(e.target.value)} />
             </Field>
+            <Field label="Authenticator or recovery code (required)">
+              <input className={input} autoComplete="one-time-code" value={totpConfirmCode}
+                placeholder="6-digit code or recovery code"
+                onChange={(e) => setTotpConfirmCode(e.target.value.trim())} />
+            </Field>
+            <p className="text-xs text-slate-500">Regenerating codes or turning off 2FA also signs out your other devices.</p>
             <div className="flex flex-wrap gap-2">
-              <button type="button" className={btnGhost} disabled={busy || !totpPassword}
+              <button type="button" className={btnGhost} disabled={busy || !totpPassword || totpConfirmCode.length < 6}
                 onClick={() => void run(async () => {
-                  const r = await post<{ recoveryCodes: string[] }>('/api/security/recovery-codes/regenerate', { password: totpPassword })
+                  const r = await post<{ recoveryCodes: string[] }>('/api/security/recovery-codes/regenerate', { password: totpPassword, code: totpConfirmCode })
                   setRecoveryCodes(r.recoveryCodes)
                   setTotpPassword('')
+                  setTotpConfirmCode('')
                   await load()
                 }, 'New recovery codes created — old ones no longer work.')}>
                 Regenerate recovery codes
               </button>
-              <button type="button" className={btnDanger} disabled={busy || !totpPassword}
+              <button type="button" className={btnDanger} disabled={busy || !totpPassword || totpConfirmCode.length < 6}
                 onClick={() => {
                   if (!window.confirm('Turn off 2FA? Your account will rely on your password only.')) return
                   void run(async () => {
-                    await post('/api/security/totp/disable', { password: totpPassword })
+                    await post('/api/security/totp/disable', { password: totpPassword, code: totpConfirmCode })
                     setTotpPassword('')
+                    setTotpConfirmCode('')
                     setRecoveryCodes([])
                     await load()
                   }, '2FA turned off.')
@@ -791,7 +813,12 @@ export default function SecurityCenter({ user }: { user: any }) {
                           if ((action === 'ban_user' || action === 'remove_content') &&
                             !window.confirm(`Really ${pretty(action)} for report #${r.id}?`)) return
                           void run(async () => {
-                            await post(`/api/admin/reports/${r.id}/action`, { action, note: adminNote })
+                            if (action === 'ban_user') {
+                              await withStepUp('ban this user', (creds) =>
+                                post(`/api/admin/reports/${r.id}/action`, { action, note: adminNote, ...creds }))
+                            } else {
+                              await post(`/api/admin/reports/${r.id}/action`, { action, note: adminNote })
+                            }
                             setAdminNote('')
                             await load()
                           }, `Report #${r.id}: ${pretty(action)} done.`)

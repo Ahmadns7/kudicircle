@@ -138,17 +138,21 @@ func failStepUp(w http.ResponseWriter, msg string, totpRequired bool) {
 // give a fresh authenticator code, other accounts re-enter their
 // password. Returns false after writing the error response.
 func (s *Server) checkStepUp(w http.ResponseWriter, r *http.Request, user *User, action, password, code string) bool {
-	if !s.rateLimitAuth(fmt.Sprintf("sec-stepup:%d", user.ID), 10, 15*time.Minute) {
+	// Failure-only limiting: successes must not burn the allowance.
+	limitKey := fmt.Sprintf("sec-stepup:%d", user.ID)
+	if !s.rateLimitPeek(limitKey, 10, 15*time.Minute) {
 		fail(w, 429, "too many attempts, please wait a few minutes")
 		return false
 	}
 	if s.totpEnabled(user.ID) {
-		if !s.verifyTOTPForUser(user.ID, code) {
+		if !s.verifySecondFactor(user.ID, code) {
+			s.rateLimitRecordFailure(limitKey)
 			s.recordSecurityEventReq(r, user.ID, "step_up_failed", action+": totp")
 			failStepUp(w, "enter a fresh 6-digit code from your authenticator app to confirm this", true)
 			return false
 		}
 	} else if !s.verifyUserPassword(user.ID, password) {
+		s.rateLimitRecordFailure(limitKey)
 		s.recordSecurityEventReq(r, user.ID, "step_up_failed", action+": password")
 		failStepUp(w, "re-enter your password to confirm this", false)
 		return false
@@ -164,11 +168,13 @@ func (s *Server) checkTOTPIfEnabled(w http.ResponseWriter, r *http.Request, user
 	if !s.totpEnabled(user.ID) {
 		return true
 	}
-	if !s.rateLimitAuth(fmt.Sprintf("sec-stepup:%d", user.ID), 10, 15*time.Minute) {
+	limitKey := fmt.Sprintf("sec-stepup:%d", user.ID)
+	if !s.rateLimitPeek(limitKey, 10, 15*time.Minute) {
 		fail(w, 429, "too many attempts, please wait a few minutes")
 		return false
 	}
-	if !s.verifyTOTPForUser(user.ID, code) {
+	if !s.verifySecondFactor(user.ID, code) {
+		s.rateLimitRecordFailure(limitKey)
 		s.recordSecurityEventReq(r, user.ID, "step_up_failed", action+": totp")
 		failStepUp(w, "enter a fresh 6-digit code from your authenticator app to confirm this", true)
 		return false

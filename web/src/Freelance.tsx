@@ -788,7 +788,7 @@ export function WalletView({ me }: { me: Me }) {
               {searchingTxs
                 ? 'Searching your 100 most recent transactions…'
                 : 'Searched your 100 most recent transactions.'}
-              <button type="button" className={smallBtn + ' min-h-7 px-2 text-[11px]'}
+              <button type="button" className={smallBtn + ' kc-compact min-h-7 px-2 text-[11px]'}
                 onClick={() => setTxQuery('')}>Clear search</button>
             </p>
           )}
@@ -1352,15 +1352,15 @@ function JobDetail({ me, job, close, reload, openChat, goMine }: {
     document.body.style.overflow = 'hidden'
     return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = '' }
   }, [close])
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label={job.title} onClick={close}>
     <div className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-t-3xl bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl dark:bg-slate-900 sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
       <div className="flex items-start justify-between gap-3">
-        <div>
-          <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">{job.title}</h3>
+        <div className="min-w-0 flex-1">
+          <h3 className="min-w-0 break-words text-lg font-extrabold text-slate-900 dark:text-white">{job.title}</h3>
           <p className="text-sm text-slate-500">{naira(job.budgetKobo)} · {job.status} · by {job.client}</p>
         </div>
-        <span className="flex items-center gap-2">
+        <span className="flex shrink-0 items-center gap-2">
           <ReportBlockMenu targetType="job" targetId={job.id} ownerId={job.clientId} meId={me.id} ownerName={job.client} />
           <button className={chip} onClick={close}>Close</button>
         </span>
@@ -1440,8 +1440,7 @@ function JobDetail({ me, job, close, reload, openChat, goMine }: {
         </div>
       )}
     </div>
-    </div>
-  )
+    </div>, document.body)
 }
 
 function InviteForm({ jobId }: { jobId: number }) {

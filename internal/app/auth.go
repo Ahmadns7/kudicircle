@@ -832,9 +832,11 @@ SELECT ?,?,?,(SELECT CASE WHEN COUNT(*)=0 THEN 1 ELSE 0 END FROM users),?,dateti
 	s.applyReferralCode(id, in.Name, referralCode)
 	s.autoFollowOnSignup(id, in.Name) // new members follow the admin (autofollow.go)
 	_, _ = s.ensureReferralCode(id)
-	if token, err := s.issueAuthToken(id, "verify", verifyTTL); err == nil {
-		sendAuthEmail(in.Email, "Verify your KudiCircle email",
-			s.baseURL(r)+"/?verify="+token)
+	if base, ok := s.authLinkBase(r); ok {
+		if token, err := s.issueAuthToken(id, "verify", verifyTTL); err == nil {
+			sendAuthEmail(in.Email, "Verify your KudiCircle email",
+				base+"/?verify="+token)
+		}
 	}
 	remember := in.RememberMe == nil || *in.RememberMe
 	if err := s.startSession(w, r, id, remember); err != nil {
@@ -999,9 +1001,20 @@ func (s *Server) forgotPassword(w http.ResponseWriter, r *http.Request) {
 	var email string
 	if err := s.db.QueryRow(`SELECT id,email FROM users WHERE lower(trim(email))=? OR lower(username)=? LIMIT 1`,
 		identifier, identifier).Scan(&id, &email); err == nil {
-		if token, err := s.issueAuthToken(id, "reset", resetTTL); err == nil {
-			sendAuthEmail(email, "Reset your KudiCircle password",
-				s.baseURL(r)+"/?reset="+token)
+		// Per-account cooldown: at most one reset email per account
+		// per 5 minutes, so nobody can email-bomb a victim or keep
+		// invalidating their fresh reset link. Response stays generic.
+		var recent int
+		_ = s.db.QueryRow(`SELECT COUNT(*) FROM auth_tokens
+			WHERE user_id=? AND kind='reset' AND created_at > datetime('now','-5 minutes')`,
+			id).Scan(&recent)
+		if recent == 0 {
+			if base, ok := s.authLinkBase(r); ok {
+				if token, err := s.issueAuthToken(id, "reset", resetTTL); err == nil {
+					sendAuthEmail(email, "Reset your KudiCircle password",
+						base+"/?reset="+token)
+				}
+			}
 		}
 	}
 	writeJSON(w, 200, map[string]any{
@@ -1044,6 +1057,7 @@ func (s *Server) resetPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	_, _ = s.db.Exec(`UPDATE users SET password_hash=?,has_password=1 WHERE id=?`, string(hash), userID)
 	_, _ = s.db.Exec(`DELETE FROM sessions WHERE user_id=?`, userID) // sign out everywhere
+	s.invalidateAuthTokens(userID)                                   // older reset/verify links die too
 	var username string
 	_ = s.db.QueryRow(`SELECT username FROM users WHERE id=?`, userID).Scan(&username)
 	_, _ = s.db.Exec(`DELETE FROM login_attempts WHERE identifier=? AND success=0`, username)
@@ -1076,8 +1090,13 @@ func (s *Server) resendVerification(w http.ResponseWriter, r *http.Request, user
 		fail(w, 429, "too many verification requests, please try later")
 		return
 	}
+	base, ok := s.authLinkBase(r)
+	if !ok {
+		fail(w, 503, "email links are not configured correctly on the server — please contact support")
+		return
+	}
 	if token, err := s.issueAuthToken(user.ID, "verify", verifyTTL); err == nil {
-		sendAuthEmail(user.Email, "Verify your KudiCircle email", s.baseURL(r)+"/?verify="+token)
+		sendAuthEmail(user.Email, "Verify your KudiCircle email", base+"/?verify="+token)
 	}
 	writeJSON(w, 200, map[string]any{"ok": true, "message": "Verification link sent — check your inbox (and spam)."})
 }

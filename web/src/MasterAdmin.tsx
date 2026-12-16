@@ -5,7 +5,7 @@ import {
 import {
   ActionSheet, EmptyState, ErrorBoundary, UserPicker, ViewSkeleton,
   api, btn, btnDanger, btnGhost, card, chip, input, toast,
-  type PickerUser,
+  type ApiError, type PickerUser,
 } from './ui'
 import { isStepUpCancelled, useStepUp } from './StepUp'
 
@@ -28,7 +28,7 @@ import { isStepUpCancelled, useStepUp } from './StepUp'
 //   GET|PUT /api/master/badge-settings                  (master only)
 //   GET  /api/master/content?type=posts|groups|jobs|services|market|reports&q=
 //   POST /api/master/content/{type}/{id}/delete  (groups: step-up)
-//   GET  /api/admin/backup/latest                (master only)
+//   POST /api/admin/backup/latest {password|totpCode} (master + step-up)
 // Lists may arrive as a bare array or wrapped ({users}/{badges}/{items}…).
 
 const EscrowAdmin = lazy(() =>
@@ -351,6 +351,41 @@ function OverviewTab({ overview, role, goTab, tabs }: {
 
 function SystemTab({ overview, role }: { overview: OverviewState; role: StaffRole }) {
   const { data, error, loading, refresh } = overview
+  const { withStepUp, stepUpSheet } = useStepUp()
+  const [downloading, setDownloading] = useState(false)
+  async function downloadBackup() {
+    setDownloading(true)
+    try {
+      const { blob, filename } = await withStepUp('download the latest backup', async (creds) => {
+        const res = await fetch('/api/admin/backup/latest', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(creds),
+        })
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({})) as { error?: string; stepUpRequired?: boolean; totpRequired?: boolean }
+          const err = new Error(data.error ?? 'Backup download failed') as ApiError
+          err.status = res.status
+          err.stepUpRequired = data.stepUpRequired
+          err.totpRequired = data.totpRequired
+          throw err
+        }
+        const match = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')
+        return { blob: await res.blob(), filename: match?.[1] ?? 'kudicircle-backup.db.gz' }
+      })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = filename
+      a.click()
+      URL.revokeObjectURL(url)
+      toast('Backup downloaded — store it somewhere private.', 'success')
+    } catch (e) {
+      if (!isStepUpCancelled(e)) toast(e instanceof Error ? e.message : 'Backup download failed', 'error')
+    } finally {
+      setDownloading(false)
+    }
+  }
   const stats = useMemo(() => {
     if (!data) return []
     const out: Stat[] = []
@@ -397,12 +432,15 @@ function SystemTab({ overview, role }: { overview: OverviewState; role: StaffRol
               enforces it too — non-master staff never see the link. */}
           {role === 'master' && (
             <div className="mt-3">
-              <a href="/api/admin/backup/latest" download className={btn}>
-                ⬇ Download latest backup
-              </a>
+              <button type="button" className={btn} disabled={downloading}
+                onClick={() => void downloadBackup()}>
+                {downloading ? 'Preparing…' : '⬇ Download latest backup'}
+              </button>
+              {stepUpSheet}
               <p className="mt-2 text-xs text-slate-500">
-                Master admin only. The backup contains the full database —
-                store it somewhere private. Downloads are audit-logged.
+                Master admin only, with password/authenticator confirmation.
+                The backup contains the full database — store it somewhere
+                private. Downloads are audit-logged.
               </p>
             </div>
           )}

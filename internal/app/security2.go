@@ -158,7 +158,7 @@ func (s *Server) registerSecurity2Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/security/change-email/confirm", s.secConfirmEmailChange)
 	mux.HandleFunc("POST /api/security/deactivate", s.requireAuth(s.secDeactivate))
 	mux.HandleFunc("POST /api/security/reactivate", s.secReactivate)
-	mux.HandleFunc("GET /api/security/export", s.requireAuth(s.secExport))
+	mux.HandleFunc("POST /api/security/export", s.requireAuth(s.secExport))
 	mux.HandleFunc("GET /api/security/privacy", s.requireAuth(s.secGetPrivacy))
 	mux.HandleFunc("PUT /api/security/privacy", s.requireAuth(s.secPutPrivacy))
 	mux.HandleFunc("PATCH /api/security/privacy", s.requireAuth(s.secPutPrivacy))
@@ -215,11 +215,13 @@ func (s *Server) verifyUserPassword(userID int64, pw string) bool {
 
 // stepUp verifies the current password for a sensitive action.
 func (s *Server) stepUp(w http.ResponseWriter, r *http.Request, user *User, pw string) bool {
-	if !s.rateLimitAuth(fmt.Sprintf("sec-stepup:%d", user.ID), 10, 15*time.Minute) {
+	limitKey := fmt.Sprintf("sec-stepup:%d", user.ID)
+	if !s.rateLimitPeek(limitKey, 10, 15*time.Minute) {
 		fail(w, 429, "too many attempts, please wait a few minutes")
 		return false
 	}
 	if !s.verifyUserPassword(user.ID, pw) {
+		s.rateLimitRecordFailure(limitKey)
 		s.recordSecurityEventReq(r, user.ID, "step_up_failed", r.URL.Path)
 		fail(w, 401, "current password is incorrect")
 		return false
@@ -352,11 +354,15 @@ func verifyTOTPCode(secretB32, code string, now time.Time) (int64, bool) {
 // verifyTOTPForUser verifies a TOTP code for an enabled account and
 // rejects replays of an already-used time step.
 func (s *Server) verifyTOTPForUser(userID int64, code string) bool {
-	var secret string
+	var stored string
 	var enabled int
 	var last int64
 	if err := s.db.QueryRow(`SELECT totp_secret,totp_enabled,totp_last_counter FROM users WHERE id=?`,
-		userID).Scan(&secret, &enabled, &last); err != nil || enabled != 1 || secret == "" {
+		userID).Scan(&stored, &enabled, &last); err != nil || enabled != 1 || stored == "" {
+		return false
+	}
+	secret, err := decryptTOTPSecret(stored)
+	if err != nil || secret == "" {
 		return false
 	}
 	counter, ok := verifyTOTPCode(secret, code, time.Now())
@@ -369,6 +375,14 @@ func (s *Server) verifyTOTPForUser(userID int64, code string) bool {
 		return false
 	}
 	n, _ := res.RowsAffected()
+	if n == 1 && stored == secret {
+		// Legacy plaintext: opportunistically encrypt at rest when a
+		// key is configured (no-op otherwise). Best effort only.
+		if enc, err := encryptTOTPSecret(secret); err == nil && enc != stored {
+			_, _ = s.db.Exec(`UPDATE users SET totp_secret=? WHERE id=? AND totp_secret=?`,
+				enc, userID, stored)
+		}
+	}
 	return n == 1
 }
 
@@ -406,7 +420,12 @@ func (s *Server) secTOTPSetup(w http.ResponseWriter, r *http.Request, user *User
 		return
 	}
 	secret := totpBase32.EncodeToString(raw)
-	if _, err := s.db.Exec(`UPDATE users SET totp_pending_secret=? WHERE id=?`, secret, user.ID); err != nil {
+	storedPending, encErr := encryptTOTPSecret(secret)
+	if encErr != nil {
+		fail(w, 500, "could not start 2FA setup")
+		return
+	}
+	if _, err := s.db.Exec(`UPDATE users SET totp_pending_secret=?,totp_pending_at=datetime('now') WHERE id=?`, storedPending, user.ID); err != nil {
 		fail(w, 500, "could not start 2FA setup")
 		return
 	}
@@ -436,10 +455,23 @@ func (s *Server) secTOTPEnable(w http.ResponseWriter, r *http.Request, user *Use
 		fail(w, 409, "two-factor authentication is already enabled")
 		return
 	}
-	var pending string
-	_ = s.db.QueryRow(`SELECT totp_pending_secret FROM users WHERE id=?`, user.ID).Scan(&pending)
-	if pending == "" {
+	var storedPending, pendingAt string
+	_ = s.db.QueryRow(`SELECT totp_pending_secret,COALESCE(totp_pending_at,'') FROM users WHERE id=?`, user.ID).
+		Scan(&storedPending, &pendingAt)
+	if storedPending == "" {
 		fail(w, 400, "start 2FA setup first")
+		return
+	}
+	// Pending secrets expire after 15 minutes (a leaked setup secret
+	// must not stay enrolable forever).
+	if pendingAt == "" || pendingAt <= time.Now().UTC().Add(-15*time.Minute).Format("2006-01-02 15:04:05") {
+		_, _ = s.db.Exec(`UPDATE users SET totp_pending_secret='',totp_pending_at='' WHERE id=?`, user.ID)
+		fail(w, 400, "this 2FA setup has expired — start setup again")
+		return
+	}
+	pending, decErr := decryptTOTPSecret(storedPending)
+	if decErr != nil || pending == "" {
+		fail(w, 500, "could not enable 2FA")
 		return
 	}
 	counter, ok := verifyTOTPCode(pending, in.Code, time.Now())
@@ -448,8 +480,13 @@ func (s *Server) secTOTPEnable(w http.ResponseWriter, r *http.Request, user *Use
 		fail(w, 401, "that code is incorrect or expired — check your authenticator app and try again")
 		return
 	}
-	if _, err := s.db.Exec(`UPDATE users SET totp_secret=?,totp_pending_secret='',totp_enabled=1,totp_last_counter=? WHERE id=?`,
-		pending, counter, user.ID); err != nil {
+	storedSecret, encErr := encryptTOTPSecret(pending)
+	if encErr != nil {
+		fail(w, 500, "could not enable 2FA")
+		return
+	}
+	if _, err := s.db.Exec(`UPDATE users SET totp_secret=?,totp_pending_secret='',totp_pending_at='',totp_enabled=1,totp_last_counter=? WHERE id=?`,
+		storedSecret, counter, user.ID); err != nil {
 		fail(w, 500, "could not enable 2FA")
 		return
 	}
@@ -467,8 +504,10 @@ func (s *Server) secTOTPEnable(w http.ResponseWriter, r *http.Request, user *Use
 
 func (s *Server) secTOTPDisable(w http.ResponseWriter, r *http.Request, user *User) {
 	var in struct {
-		Password string `json:"password"`
-		Code     string `json:"code"`
+		Password      string `json:"password"`
+		Code          string `json:"code"`
+		TOTPCode      string `json:"totpCode"`
+		TwoFactorCode string `json:"twoFactorCode"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		fail(w, 400, "invalid request")
@@ -481,13 +520,27 @@ func (s *Server) secTOTPDisable(w http.ResponseWriter, r *http.Request, user *Us
 	if !s.stepUp(w, r, user, in.Password) {
 		return
 	}
-	if _, err := s.db.Exec(`UPDATE users SET totp_secret='',totp_pending_secret='',totp_enabled=0,totp_last_counter=-1 WHERE id=?`,
+	// Password alone must not strip 2FA (stolen password + session):
+	// a fresh TOTP or recovery code is required while 2FA is on.
+	code := in.Code
+	if code == "" {
+		code = in.TOTPCode
+	}
+	if code == "" {
+		code = in.TwoFactorCode
+	}
+	if !s.checkTOTPIfEnabled(w, r, user, "totp_disable", code) {
+		return
+	}
+	if _, err := s.db.Exec(`UPDATE users SET totp_secret='',totp_pending_secret='',totp_pending_at='',totp_enabled=0,totp_last_counter=-1 WHERE id=?`,
 		user.ID); err != nil {
 		fail(w, 500, "could not disable 2FA")
 		return
 	}
 	_, _ = s.db.Exec(`DELETE FROM recovery_codes WHERE user_id=?`, user.ID)
-	s.recordSecurityEventReq(r, user.ID, "totp_disabled", "")
+	s.revokeOtherSessions(r, user.ID)
+	s.invalidateAuthTokens(user.ID)
+	s.recordSecurityEventReq(r, user.ID, "totp_disabled", "other sessions signed out")
 	writeJSON(w, 200, map[string]any{"ok": true, "totpEnabled": false})
 }
 
@@ -551,7 +604,10 @@ func (s *Server) recoveryCodesRemaining(userID int64) int {
 
 func (s *Server) secRecoveryRegenerate(w http.ResponseWriter, r *http.Request, user *User) {
 	var in struct {
-		Password string `json:"password"`
+		Password      string `json:"password"`
+		Code          string `json:"code"`
+		TOTPCode      string `json:"totpCode"`
+		TwoFactorCode string `json:"twoFactorCode"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		fail(w, 400, "invalid request")
@@ -564,12 +620,23 @@ func (s *Server) secRecoveryRegenerate(w http.ResponseWriter, r *http.Request, u
 	if !s.stepUp(w, r, user, in.Password) {
 		return
 	}
+	code := in.Code
+	if code == "" {
+		code = in.TOTPCode
+	}
+	if code == "" {
+		code = in.TwoFactorCode
+	}
+	if !s.checkTOTPIfEnabled(w, r, user, "recovery_regenerate", code) {
+		return
+	}
 	codes, err := s.generateRecoveryCodes(user.ID)
 	if err != nil {
 		fail(w, 500, "could not create recovery codes")
 		return
 	}
-	s.recordSecurityEventReq(r, user.ID, "recovery_codes_regenerated", "previous codes invalidated")
+	s.revokeOtherSessions(r, user.ID)
+	s.recordSecurityEventReq(r, user.ID, "recovery_codes_regenerated", "previous codes invalidated; other sessions signed out")
 	writeJSON(w, 200, map[string]any{
 		"ok": true, "recoveryCodes": codes,
 		"message": "New recovery codes created; your old codes no longer work. They are shown only once.",
@@ -719,6 +786,7 @@ func (s *Server) secChangePassword(w http.ResponseWriter, r *http.Request, user 
 		return
 	}
 	s.revokeOtherSessions(r, user.ID)
+	s.invalidateAuthTokens(user.ID)
 	s.recordSecurityEventReq(r, user.ID, "password_changed", "other sessions signed out")
 	writeJSON(w, 200, map[string]any{"ok": true, "message": "Password changed. Other devices have been signed out."})
 }
@@ -746,6 +814,11 @@ func (s *Server) secChangeEmail(w http.ResponseWriter, r *http.Request, user *Us
 	}
 	if newEmail == normalizeEmail(user.Email) {
 		fail(w, 400, "that is already your email address")
+		return
+	}
+	base, baseOK := s.authLinkBase(r)
+	if !baseOK {
+		fail(w, 503, "email links are not configured correctly on the server — please contact support")
 		return
 	}
 	if !s.rateLimitAuth(fmt.Sprintf("sec-email-change:%d", user.ID), 5, time.Hour) {
@@ -784,9 +857,9 @@ func (s *Server) secChangeEmail(w http.ResponseWriter, r *http.Request, user *Us
 	}
 	// Same delivery plug-in as reset/verify: server log until SMTP exists.
 	sendAuthEmail(newEmail, "Confirm your new KudiCircle email",
-		s.baseURL(r)+"/?emailChange="+token)
+		base+"/?emailChange="+token)
 	sendAuthEmail(user.Email, "KudiCircle email change requested",
-		s.baseURL(r)+"/")
+		base+"/")
 	s.recordSecurityEventReq(r, user.ID, "email_change_requested", "confirmation sent to new address")
 	writeJSON(w, 200, map[string]any{
 		"ok":      true,
@@ -835,7 +908,11 @@ WHERE token_hash=? AND used_at='' AND expires_at > datetime('now')`,
 		fail(w, 409, "that email address is already in use")
 		return
 	}
-	s.recordSecurityEventReq(r, userID, "email_changed", "email address updated and verified")
+	// Credential change: every existing session and outstanding
+	// auth token dies; the user signs in fresh with the new email.
+	s.revokeAllSessions(userID)
+	s.invalidateAuthTokens(userID)
+	s.recordSecurityEventReq(r, userID, "email_changed", "email address updated and verified; sessions revoked")
 	writeJSON(w, 200, map[string]any{"ok": true, "email": newEmail,
 		"message": "Email updated. Use the new address (or your username) to sign in."})
 }
@@ -866,8 +943,11 @@ func (s *Server) secDeactivate(w http.ResponseWriter, r *http.Request, user *Use
 
 func (s *Server) secReactivate(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Identifier string `json:"identifier"`
-		Password   string `json:"password"`
+		Identifier    string `json:"identifier"`
+		Password      string `json:"password"`
+		TwoFactorCode string `json:"twoFactorCode"`
+		TOTPCode      string `json:"totpCode"`
+		captchaFields
 	}
 	if err := readJSON(r, &in); err != nil {
 		fail(w, 400, "invalid request")
@@ -878,9 +958,27 @@ func (s *Server) secReactivate(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "enter your email or username and password")
 		return
 	}
-	if !s.rateLimitAuth("sec-reactivate:"+s.clientIP(r), 10, 15*time.Minute) ||
-		!s.rateLimitAuth("sec-reactivate-id:"+identifier, 10, 15*time.Minute) {
-		fail(w, 429, "too many attempts, please wait a few minutes")
+	if msg := botSignals(in.Honeypot, 0, identifier); msg != "" {
+		fail(w, 400, msg)
+		return
+	}
+	// Same lockout + captcha throttling as login, sharing the same
+	// failure counter, so reactivate cannot be used to brute-force
+	// passwords around the login limits.
+	ip := s.clientIP(r)
+	failures := s.failedLogins(identifier, ip)
+	if failures >= lockoutAfter {
+		writeJSON(w, 429, map[string]any{
+			"error":           "too many failed sign-in attempts — please wait 15 minutes, then try again or reset your password",
+			"captchaRequired": true,
+		})
+		return
+	}
+	if failures >= captchaAfter && !s.verifyCaptcha(in.CaptchaToken, in.CaptchaAnswer) {
+		writeJSON(w, 400, map[string]any{
+			"error":           "please solve the security check to continue",
+			"captchaRequired": true,
+		})
 		return
 	}
 	var userID int64
@@ -891,27 +989,49 @@ WHERE lower(trim(email))=? OR lower(username)=? LIMIT 1`, identifier, identifier
 		Scan(&userID, &hash, &deactivatedAt, &banned)
 	if err != nil {
 		_ = bcrypt.CompareHashAndPassword([]byte(dummyBcryptHash), []byte(in.Password))
-		fail(w, 401, "invalid email/username or password")
+		s.recordLoginAttempt(identifier, ip, false)
+		s.loginFailed(w, identifier, ip)
 		return
 	}
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Password)) != nil {
-		fail(w, 401, "invalid email/username or password")
+		s.recordLoginAttempt(identifier, ip, false)
+		s.recordSecurityEventReq(r, userID, "login_failed", "reactivate: wrong password")
+		s.loginFailed(w, identifier, ip)
 		return
 	}
-	if banned == 1 {
-		fail(w, 403, "this account is banned")
+	// 2FA accounts must prove the second factor too, exactly as at
+	// login. An empty code is the first leg (prompt), a wrong
+	// supplied code counts toward lockout.
+	code := in.TwoFactorCode
+	if code == "" {
+		code = in.TOTPCode
+	}
+	if s.totpEnabled(userID) && !s.verifySecondFactor(userID, code) {
+		if strings.TrimSpace(code) != "" {
+			s.recordLoginAttempt(identifier, ip, false)
+			s.recordSecurityEventReq(r, userID, "login_2fa_failed", "reactivate: second-factor check failed")
+		}
+		writeJSON(w, 401, map[string]any{
+			"error":             "enter the 6-digit code from your authenticator app (or a recovery code)",
+			"twoFactorRequired": true,
+			"captchaRequired":   s.failedLogins(identifier, ip) >= captchaAfter,
+		})
 		return
 	}
-	if deactivatedAt == "" {
-		writeJSON(w, 200, map[string]any{"ok": true, "message": "Your account is already active — just sign in."})
-		return
+	s.recordLoginAttempt(identifier, ip, true)
+	_, _ = s.db.Exec(`DELETE FROM login_attempts WHERE identifier=? AND success=0`, identifier)
+	// Generic response whether the account was deactivated, already
+	// active, or banned (banned accounts are not reactivated and are
+	// not revealed as banned here).
+	if banned == 0 && deactivatedAt != "" {
+		if _, err := s.db.Exec(`UPDATE users SET deactivated_at='' WHERE id=?`, userID); err != nil {
+			fail(w, 500, "could not reactivate account")
+			return
+		}
+		s.recordSecurityEventReq(r, userID, "account_reactivated", "")
 	}
-	if _, err := s.db.Exec(`UPDATE users SET deactivated_at='' WHERE id=?`, userID); err != nil {
-		fail(w, 500, "could not reactivate account")
-		return
-	}
-	s.recordSecurityEventReq(r, userID, "account_reactivated", "")
-	writeJSON(w, 200, map[string]any{"ok": true, "message": "Account reactivated — please sign in."})
+	writeJSON(w, 200, map[string]any{"ok": true,
+		"message": "If that account was deactivated, it has been reactivated — please sign in."})
 }
 
 // --- 7. Data export (own data only, JSON download) ---
@@ -951,6 +1071,25 @@ func (s *Server) secExportRows(query string, args ...any) []map[string]any {
 }
 
 func (s *Server) secExport(w http.ResponseWriter, r *http.Request, user *User) {
+	if !checkOrigin(r) {
+		fail(w, 403, "cross-origin request blocked")
+		return
+	}
+	// Step-up: a stolen session alone must not exfiltrate the full
+	// account export (messages, wallet, security events).
+	var in struct {
+		Password      string `json:"password"`
+		TOTPCode      string `json:"totpCode"`
+		TwoFactorCode string `json:"twoFactorCode"`
+	}
+	_ = readJSON(r, &in)
+	code := in.TOTPCode
+	if code == "" {
+		code = in.TwoFactorCode
+	}
+	if !s.checkStepUp(w, r, user, "data_export", in.Password, code) {
+		return
+	}
 	if !s.rateLimitAuth(fmt.Sprintf("sec-export:%d", user.ID), 5, time.Hour) {
 		fail(w, 429, "too many exports, please try later")
 		return
@@ -1411,8 +1550,11 @@ func (s *Server) secAdminReportAction(w http.ResponseWriter, r *http.Request, us
 	}
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	var in struct {
-		Action string `json:"action"` // dismiss|warn|remove_content|ban_user
-		Note   string `json:"note"`
+		Action        string `json:"action"` // dismiss|warn|remove_content|ban_user
+		Note          string `json:"note"`
+		Password      string `json:"password"`
+		TOTPCode      string `json:"totpCode"`
+		TwoFactorCode string `json:"twoFactorCode"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		fail(w, 400, "invalid request")
@@ -1437,6 +1579,70 @@ func (s *Server) secAdminReportAction(w http.ResponseWriter, r *http.Request, us
 		return
 	}
 	newStatus := "actioned"
+	if in.Action == "dismiss" {
+		newStatus = "dismissed"
+	}
+	// Validate + step-up BEFORE claiming, so a rejected request
+	// leaves the report open.
+	switch in.Action {
+	case "dismiss":
+	case "warn":
+		if targetUserID == 0 {
+			fail(w, 400, "this report has no user to warn")
+			return
+		}
+	case "remove_content":
+		switch targetType {
+		case "post", "message", "comment", "wall_comment", "listing", "service", "job":
+		default:
+			fail(w, 400, "a user report cannot remove content — use warn or ban_user")
+			return
+		}
+	case "ban_user":
+		if targetUserID == 0 {
+			fail(w, 400, "this report has no user to ban")
+			return
+		}
+		if targetUserID == user.ID {
+			fail(w, 400, "you cannot ban yourself")
+			return
+		}
+		var targetAdmin int
+		_ = s.db.QueryRow(`SELECT is_admin FROM users WHERE id=?`, targetUserID).Scan(&targetAdmin)
+		if targetAdmin == 1 {
+			fail(w, 403, "admins cannot be banned through reports")
+			return
+		}
+		// Banning is destructive: fresh step-up confirmation.
+		code := in.TOTPCode
+		if code == "" {
+			code = in.TwoFactorCode
+		}
+		if !s.checkStepUp(w, r, user, "report_ban_user", in.Password, code) {
+			return
+		}
+	default:
+		fail(w, 400, "action must be dismiss, warn, remove_content, or ban_user")
+		return
+	}
+	// Atomic claim BEFORE any side effect: two admins acting at once
+	// cannot both warn/remove/ban — only the claim winner proceeds.
+	claim, err := s.db.Exec(`UPDATE reports SET status=?,admin_note=?,resolved_by=?,
+resolved_at=datetime('now'),updated_at=datetime('now') WHERE id=? AND status='open'`,
+		newStatus, in.Note, user.ID, id)
+	if err != nil {
+		fail(w, 500, "could not resolve report")
+		return
+	}
+	if n, _ := claim.RowsAffected(); n != 1 {
+		fail(w, 409, "this report has already been resolved")
+		return
+	}
+	revertClaim := func() {
+		_, _ = s.db.Exec(`UPDATE reports SET status='open',admin_note='',resolved_by=0,
+resolved_at='',updated_at=datetime('now') WHERE id=? AND status=? AND resolved_by=?`,
+			id, newStatus, user.ID)
+	}
 	switch in.Action {
 	case "dismiss":
 		newStatus = "dismissed"
@@ -1451,6 +1657,7 @@ func (s *Server) secAdminReportAction(w http.ResponseWriter, r *http.Request, us
 		}
 		if _, err := s.db.Exec(`INSERT INTO user_warnings(user_id,admin_id,report_id,message) VALUES(?,?,?,?)`,
 			targetUserID, user.ID, id, msg); err != nil {
+			revertClaim()
 			fail(w, 500, "could not record warning")
 			return
 		}
@@ -1478,6 +1685,7 @@ func (s *Server) secAdminReportAction(w http.ResponseWriter, r *http.Request, us
 			return
 		}
 		if execErr != nil {
+			revertClaim()
 			fail(w, 500, "could not remove content")
 			return
 		}
@@ -1503,6 +1711,7 @@ func (s *Server) secAdminReportAction(w http.ResponseWriter, r *http.Request, us
 			return
 		}
 		if _, err := s.db.Exec(`UPDATE users SET is_banned=1 WHERE id=?`, targetUserID); err != nil {
+			revertClaim()
 			fail(w, 500, "could not ban user")
 			return
 		}
@@ -1511,17 +1720,6 @@ func (s *Server) secAdminReportAction(w http.ResponseWriter, r *http.Request, us
 			fmt.Sprintf("report %d", id), s.clientIP(r), r.UserAgent())
 	default:
 		fail(w, 400, "action must be dismiss, warn, remove_content, or ban_user")
-		return
-	}
-	res, err := s.db.Exec(`UPDATE reports SET status=?,admin_note=?,resolved_by=?,
-resolved_at=datetime('now'),updated_at=datetime('now') WHERE id=? AND status='open'`,
-		newStatus, in.Note, user.ID, id)
-	if err != nil {
-		fail(w, 500, "could not resolve report")
-		return
-	}
-	if n, _ := res.RowsAffected(); n != 1 {
-		fail(w, 409, "this report has already been resolved")
 		return
 	}
 	s.recordAdminAudit(user.ID, "report."+in.Action, "report", id,

@@ -96,22 +96,34 @@ func TestSecTOTPAndRecoveryCodes(t *testing.T) {
 	if _, ok := verifyTOTPCode(secret, nextCode, time.Now().Add(31*time.Second)); !ok {
 		t.Fatal("next-step TOTP did not verify")
 	}
-	// Regenerate invalidates old codes.
+	// Regenerate requires password AND a second factor while 2FA is on.
+	if status, body := user.do("POST", "/api/security/recovery-codes/regenerate",
+		map[string]any{"password": "mango-tractor-42"}, ""); status != 403 || body["totpRequired"] != true {
+		t.Fatalf("regenerate password-only = %d %v, want 403 totpRequired", status, body)
+	}
 	status, body = user.do("POST", "/api/security/recovery-codes/regenerate",
-		map[string]any{"password": "mango-tractor-42"}, "")
+		map[string]any{"password": "mango-tractor-42", "code": codes[2].(string)}, "")
 	if status != 200 {
 		t.Fatalf("regenerate: %d %v", status, body)
+	}
+	newCodes, ok := body["recoveryCodes"].([]any)
+	if !ok || len(newCodes) != 10 {
+		t.Fatalf("regenerated codes = %v, want 10", body["recoveryCodes"])
 	}
 	if s.verifySecondFactor(user.userID, codes[1].(string)) {
 		t.Fatal("old recovery code still works after regenerate")
 	}
-	// Disable requires the password.
+	// Disable requires the password and a second factor.
 	if status, _ := user.do("POST", "/api/security/totp/disable",
-		map[string]any{"password": "wrongpass1"}, ""); status != 401 {
+		map[string]any{"password": "wrongpass1", "code": newCodes[0].(string)}, ""); status != 401 {
 		t.Fatalf("disable wrong password = %d, want 401", status)
 	}
 	if status, body := user.do("POST", "/api/security/totp/disable",
-		map[string]any{"password": "mango-tractor-42"}, ""); status != 200 || body["totpEnabled"] != false {
+		map[string]any{"password": "mango-tractor-42"}, ""); status != 403 || body["totpRequired"] != true {
+		t.Fatalf("disable password-only = %d %v, want 403 totpRequired", status, body)
+	}
+	if status, body := user.do("POST", "/api/security/totp/disable",
+		map[string]any{"password": "mango-tractor-42", "code": newCodes[0].(string)}, ""); status != 200 || body["totpEnabled"] != false {
 		t.Fatalf("disable: %d %v", status, body)
 	}
 	if s.totpEnabled(user.userID) || s.recoveryCodesRemaining(user.userID) != 0 {
@@ -268,9 +280,18 @@ VALUES(?,?,?,?,?)`, target.userID, "Guaranteed income", "scammy", 100000, 1)
 		t.Fatalf("report service: %d %v", status, body)
 	}
 	svcReport := int64(body["id"].(float64))
+	if status, body := admin.do("POST", "/api/admin/reports/"+itoa(svcReport)+"/action",
+		map[string]any{"action": "ban_user"}, ""); status != 403 || body["stepUpRequired"] != true {
+		t.Fatalf("ban_user without step-up = %d %v, want 403 stepUpRequired", status, body)
+	}
 	if status, _ := admin.do("POST", "/api/admin/reports/"+itoa(svcReport)+"/action",
-		map[string]any{"action": "ban_user"}, ""); status != 200 {
+		map[string]any{"action": "ban_user", "password": "mango-tractor-42"}, ""); status != 200 {
 		t.Fatalf("ban_user = %d, want 200", status)
+	}
+	// Atomic claim: the same report cannot be actioned twice.
+	if status, _ := admin.do("POST", "/api/admin/reports/"+itoa(svcReport)+"/action",
+		map[string]any{"action": "dismiss"}, ""); status != 409 {
+		t.Fatalf("second action on claimed report = %d, want 409", status)
 	}
 	var banned, targetSessions int
 	_ = s.db.QueryRow(`SELECT is_banned FROM users WHERE id=?`, target.userID).Scan(&banned)
@@ -290,7 +311,11 @@ func TestSecExportPasswordPrivacyAndChecks(t *testing.T) {
 	if _, err := s.db.Exec(`INSERT INTO posts(author_id,body) VALUES(?,?)`, other.userID, "OTHER-POST-MARKER"); err != nil {
 		t.Fatal(err)
 	}
-	status, body := user.do("GET", "/api/security/export", nil, "")
+	if status, body := user.do("POST", "/api/security/export", map[string]any{}, ""); status != 403 || body["stepUpRequired"] != true {
+		t.Fatalf("export without step-up = %d %v, want 403 stepUpRequired", status, body)
+	}
+	status, body := user.do("POST", "/api/security/export",
+		map[string]any{"password": "mango-tractor-42"}, "")
 	if status != 200 {
 		t.Fatalf("export: %d %v", status, body)
 	}
@@ -311,7 +336,7 @@ func TestSecExportPasswordPrivacyAndChecks(t *testing.T) {
 		}
 	}
 	anon := &testClient{t: t, server: secTS}
-	if status, _ := anon.do("GET", "/api/security/export", nil, ""); status != 401 {
+	if status, _ := anon.do("POST", "/api/security/export", map[string]any{"password": "mango-tractor-42"}, ""); status != 401 {
 		t.Fatalf("anon export = %d, want 401", status)
 	}
 
@@ -439,6 +464,18 @@ VALUES(?,?,?,datetime('now','+1 hour'))`,
 	if email != "new@test.chat" || verified != 1 {
 		t.Fatalf("email=%q verified=%d", email, verified)
 	}
+
+	// Email-change confirmation is a credential change: it revokes
+	// all sessions, so sign in again before continuing.
+	if status, _ := user.do("GET", "/api/security/status", nil, ""); status != 401 {
+		t.Fatalf("status after email confirm = %d, want 401 (sessions revoked)", status)
+	}
+	user = &testClient{t: t, server: mainTS, userID: user.userID}
+	if status, _ := user.do("POST", "/api/auth/login", map[string]any{
+		"identifier": "new@test.chat", "password": "mango-tractor-42"}, ""); status != 200 {
+		t.Fatalf("relogin after email confirm = %d", status)
+	}
+	user.server = secTS
 
 	// Panic freeze revokes everything; release after fresh login.
 	if status, _ := user.do("POST", "/api/security/panic-freeze",

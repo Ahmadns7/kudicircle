@@ -9,8 +9,10 @@ package app
 //   SMTP_PASS  password / app password (never logged)
 //   SMTP_FROM  From header, e.g. "KudiCircle <you@gmail.com>" (defaults to SMTP_USER)
 //
-// If SMTP_HOST/USER/PASS are unset, sendAuthEmail keeps the old behaviour:
-// the link is written to the server log for the admin to pass on.
+// If SMTP_HOST/USER/PASS are unset, the email is NOT sent and the
+// link is NOT logged (auth links are bearer credentials; logs leak).
+// Local development only: set KUDICIRCLE_DEV_LOG_AUTH_LINKS=1 to log
+// links instead of sending. Never set that in production.
 
 import (
 	"crypto/tls"
@@ -53,21 +55,41 @@ func smtpConfigFromEnv() (smtpConfig, bool) {
 	return smtpConfig{host: host, port: port, user: user, pass: pass, from: from}, true
 }
 
-// sendAuthEmail delivers an auth link by SMTP when configured, otherwise
-// logs it. Sending runs in a goroutine so a slow mail server never blocks
-// the HTTP request; failures are logged without credentials or the link
-// token beyond what the fallback already logged.
+// devLogAuthLinks is the explicit local-dev opt-in for logging auth
+// links instead of emailing them.
+func devLogAuthLinks() bool {
+	return strings.TrimSpace(os.Getenv("KUDICIRCLE_DEV_LOG_AUTH_LINKS")) == "1"
+}
+
+// sendAuthEmail delivers an auth link by SMTP when configured.
+// Sending runs in a goroutine so a slow mail server never blocks the
+// HTTP request. The link itself is never logged in production — not
+// on the no-SMTP path and not on SMTP failure — because it is a
+// bearer credential. Links to non-allowlisted hosts are refused
+// outright (Host-header poisoning defence, covers every caller).
 func sendAuthEmail(to, subject, link string) {
+	if !authLinkAllowed(link) {
+		log.Printf("[auth-email] refused auth link to non-allowlisted host for to=%s subject=%q (check PUBLIC_BASE_URL)", to, subject)
+		return
+	}
 	cfg, ok := smtpConfigFromEnv()
 	if !ok {
-		log.Printf("[auth-email] to=%s subject=%q link=%s", to, subject, link)
+		if devLogAuthLinks() {
+			log.Printf("[auth-email] DEV ONLY to=%s subject=%q link=%s", to, subject, link)
+		} else {
+			log.Printf("[auth-email] SMTP not configured; auth email to=%s subject=%q NOT sent (set SMTP_* env, or KUDICIRCLE_DEV_LOG_AUTH_LINKS=1 for local dev)", to, subject)
+		}
 		return
 	}
 	go func() {
 		if err := sendSMTP(cfg, to, subject, link); err != nil {
-			// Fall back to the log so the link is not lost, but never log
-			// the password. The error from net/smtp does not contain it.
-			log.Printf("[auth-email] smtp send to=%s failed: %v; link=%s", to, err, link)
+			// Never log the link or password on failure. The error
+			// from net/smtp does not contain either.
+			if devLogAuthLinks() {
+				log.Printf("[auth-email] DEV ONLY smtp send to=%s failed: %v; link=%s", to, err, link)
+			} else {
+				log.Printf("[auth-email] smtp send to=%s failed: %v", to, err)
+			}
 			return
 		}
 		log.Printf("[auth-email] sent to=%s subject=%q", to, subject)

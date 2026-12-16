@@ -177,19 +177,40 @@ func discLike(q string) string {
 
 func discNorm(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
 
-// discTargetUser resolves a path user id; banned/missing users are 404
-// (except the viewer themself, who is already known not banned).
+// discVisibleTo is the discovery privacy gate, mirroring profile.go
+// (non-public privacy_visibility is friends-only, blocks hide both
+// ways, banned/deactivated 404) plus the discoverable opt-out from
+// userpicker.go. Self and accepted friends always pass the
+// visibility/discoverable checks; blocks and banned/deactivated
+// hide the account from everyone else.
+func (s *Server) discVisibleTo(viewer *User, targetID int64) bool {
+	if viewer.ID == targetID {
+		return true
+	}
+	var banned, discoverable int
+	var deactivatedAt, visibility string
+	if err := s.db.QueryRow(`SELECT is_banned,deactivated_at,privacy_visibility,privacy_discoverable
+		FROM users WHERE id=?`, targetID).
+		Scan(&banned, &deactivatedAt, &visibility, &discoverable); err != nil {
+		return false
+	}
+	if banned == 1 || deactivatedAt != "" {
+		return false
+	}
+	if s.eitherBlocked(viewer.ID, targetID) {
+		return false
+	}
+	if s.friendStatus(viewer.ID, targetID) == "accepted" {
+		return true
+	}
+	return visibility == "public" && discoverable == 1
+}
+
+// discTargetUser resolves a path user id through discVisibleTo;
+// anyone the viewer may not see is a plain 404.
 func (s *Server) discTargetUser(w http.ResponseWriter, r *http.Request, viewer *User) (int64, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil || id <= 0 {
-		fail(w, 404, "user not found")
-		return 0, false
-	}
-	if id == viewer.ID {
-		return id, true
-	}
-	var banned int
-	if err := s.db.QueryRow(`SELECT is_banned FROM users WHERE id=?`, id).Scan(&banned); err != nil || banned == 1 {
+	if err != nil || id <= 0 || !s.discVisibleTo(viewer, id) {
 		fail(w, 404, "user not found")
 		return 0, false
 	}
@@ -198,8 +219,22 @@ func (s *Server) discTargetUser(w http.ResponseWriter, r *http.Request, viewer *
 
 func (s *Server) discUserExists(id int64) bool {
 	var banned int
-	return s.db.QueryRow(`SELECT is_banned FROM users WHERE id=?`, id).Scan(&banned) == nil && banned == 0
+	var deactivatedAt string
+	return s.db.QueryRow(`SELECT is_banned,deactivated_at FROM users WHERE id=?`, id).
+		Scan(&banned, &deactivatedAt) == nil && banned == 0 && deactivatedAt == ""
 }
+
+// discOwnerVisibleClause is the SQL form of discVisibleTo for a
+// joined users row aliased u, with the viewer id bound five times:
+// not deactivated, not blocked either way, and (public+discoverable
+// or self or accepted friend).
+const discOwnerVisibleClause = ` AND u.deactivated_at=''
+	AND NOT EXISTS(SELECT 1 FROM user_blocks b
+		WHERE (b.blocker_id=? AND b.blocked_id=u.id) OR (b.blocker_id=u.id AND b.blocked_id=?))
+	AND ((u.privacy_discoverable=1 AND u.privacy_visibility='public') OR u.id=?
+		OR EXISTS(SELECT 1 FROM friendships f WHERE f.status='accepted'
+			AND ((f.requester_id=? AND f.addressee_id=u.id)
+				OR (f.requester_id=u.id AND f.addressee_id=?))))`
 
 func discParseTime(raw string) (time.Time, bool) {
 	for _, layout := range []string{"2006-01-02 15:04:05", time.RFC3339, "2006-01-02T15:04:05", "2006-01-02"} {
@@ -1055,8 +1090,10 @@ func (s *Server) discMyViewers(w http.ResponseWriter, r *http.Request, user *Use
 		COALESCE(ex.view_privacy,'visible')
 		FROM discovery_profile_views v JOIN users u ON u.id=v.viewer_id
 		LEFT JOIN discovery_profile_extras ex ON ex.user_id=v.viewer_id
-		WHERE v.profile_id=? AND u.is_banned=0
-		GROUP BY v.viewer_id ORDER BY MAX(v.view_date) DESC LIMIT 100`, user.ID)
+		WHERE v.profile_id=? AND u.is_banned=0 AND u.deactivated_at=''
+		AND NOT EXISTS(SELECT 1 FROM user_blocks b
+			WHERE (b.blocker_id=? AND b.blocked_id=u.id) OR (b.blocker_id=u.id AND b.blocked_id=?))
+		GROUP BY v.viewer_id ORDER BY MAX(v.view_date) DESC LIMIT 100`, user.ID, user.ID, user.ID)
 	if err != nil {
 		fail(w, 500, "could not load viewers")
 		return
@@ -1363,7 +1400,7 @@ func (s *Server) discPeopleYouMayKnow(w http.ResponseWriter, r *http.Request, us
 	}
 	out := []candidate{}
 	for id := range ids {
-		if id == user.ID || anyFriendship[id] {
+		if id == user.ID || anyFriendship[id] || !s.discVisibleTo(user, id) {
 			continue
 		}
 		var c candidate
@@ -1515,8 +1552,9 @@ func (s *Server) discSearch(w http.ResponseWriter, r *http.Request, user *User) 
 			FROM users u LEFT JOIN freelancer_profiles fp ON fp.user_id=u.id
 			WHERE u.is_banned=0 AND (?='' OR u.name LIKE ? ESCAPE '\' OR u.username LIKE ? ESCAPE '\'
 			 OR u.bio LIKE ? ESCAPE '\' OR u.location LIKE ? ESCAPE '\'
-			 OR COALESCE(fp.headline,'') LIKE ? ESCAPE '\' OR COALESCE(fp.skills_json,'') LIKE ? ESCAPE '\')
-			ORDER BY u.name LIMIT 200`, q, like, like, like, like, like, like)
+			 OR COALESCE(fp.headline,'') LIKE ? ESCAPE '\' OR COALESCE(fp.skills_json,'') LIKE ? ESCAPE '\')`+discOwnerVisibleClause+`
+			ORDER BY u.name LIMIT 200`, q, like, like, like, like, like, like,
+			user.ID, user.ID, user.ID, user.ID, user.ID)
 		if err == nil {
 			for rows.Next() {
 				var u discSearchUser
@@ -1562,9 +1600,10 @@ func (s *Server) discSearch(w http.ResponseWriter, r *http.Request, user *User) 
 			WHERE sv.status='active' AND u.is_banned=0
 			 AND (?='' OR sv.title LIKE ? ESCAPE '\' OR sv.description LIKE ? ESCAPE '\'
 			  OR sv.skills_json LIKE ? ESCAPE '\' OR u.name LIKE ? ESCAPE '\')
-			 AND (?=0 OR sv.price_kobo<=?)
+			 AND (?=0 OR sv.price_kobo<=?)`+discOwnerVisibleClause+`
 			ORDER BY (sv.featured_until<>'' AND sv.featured_until>datetime('now')) DESC,sv.id DESC LIMIT 200`,
-			q, like, like, like, like, maxPriceKobo, maxPriceKobo)
+			q, like, like, like, like, maxPriceKobo, maxPriceKobo,
+			user.ID, user.ID, user.ID, user.ID, user.ID)
 		if err == nil {
 			for rows.Next() {
 				var sv discSearchService
@@ -1598,9 +1637,10 @@ func (s *Server) discSearch(w http.ResponseWriter, r *http.Request, user *User) 
 			WHERE j.status='open' AND u.is_banned=0
 			 AND (?='' OR j.title LIKE ? ESCAPE '\' OR j.description LIKE ? ESCAPE '\'
 			  OR j.skills_json LIKE ? ESCAPE '\' OR u.name LIKE ? ESCAPE '\')
-			 AND (?=0 OR j.budget_kobo<=?)
+			 AND (?=0 OR j.budget_kobo<=?)`+discOwnerVisibleClause+`
 			ORDER BY (j.featured_until<>'' AND j.featured_until>datetime('now')) DESC,j.id DESC LIMIT 200`,
-			q, like, like, like, like, maxPriceKobo, maxPriceKobo)
+			q, like, like, like, like, maxPriceKobo, maxPriceKobo,
+			user.ID, user.ID, user.ID, user.ID, user.ID)
 		if err == nil {
 			for rows.Next() {
 				var j discSearchJob
@@ -1788,9 +1828,10 @@ func (s *Server) discSuggest(w http.ResponseWriter, r *http.Request, user *User)
 		out = append(out, suggestion{text, typ, id})
 	}
 	like := discLike(q)
-	if rows, err := s.db.Query(`SELECT id,name,username FROM users
-		WHERE is_banned=0 AND (name LIKE ? ESCAPE '\' OR username LIKE ? ESCAPE '\')
-		ORDER BY name LIMIT 5`, like, like); err == nil {
+	if rows, err := s.db.Query(`SELECT u.id,u.name,u.username FROM users u
+		WHERE u.is_banned=0 AND (u.name LIKE ? ESCAPE '\' OR u.username LIKE ? ESCAPE '\')`+discOwnerVisibleClause+`
+		ORDER BY u.name LIMIT 5`, like, like,
+		user.ID, user.ID, user.ID, user.ID, user.ID); err == nil {
 		for rows.Next() {
 			var id int64
 			var name, username string
@@ -1811,8 +1852,11 @@ func (s *Server) discSuggest(w http.ResponseWriter, r *http.Request, user *User)
 			add(agg.Category, "category", 0)
 		}
 	}
-	if rows, err := s.db.Query(`SELECT id,title FROM services
-		WHERE status='active' AND title LIKE ? ESCAPE '\' ORDER BY id DESC LIMIT 4`, like); err == nil {
+	if rows, err := s.db.Query(`SELECT sv.id,sv.title FROM services sv
+		JOIN users u ON u.id=sv.freelancer_id
+		WHERE sv.status='active' AND u.is_banned=0 AND sv.title LIKE ? ESCAPE '\'`+discOwnerVisibleClause+`
+		ORDER BY sv.id DESC LIMIT 4`, like,
+		user.ID, user.ID, user.ID, user.ID, user.ID); err == nil {
 		for rows.Next() {
 			var id int64
 			var title string
@@ -1822,8 +1866,11 @@ func (s *Server) discSuggest(w http.ResponseWriter, r *http.Request, user *User)
 		}
 		rows.Close()
 	}
-	if rows, err := s.db.Query(`SELECT id,title FROM jobs
-		WHERE status='open' AND title LIKE ? ESCAPE '\' ORDER BY id DESC LIMIT 4`, like); err == nil {
+	if rows, err := s.db.Query(`SELECT j.id,j.title FROM jobs j
+		JOIN users u ON u.id=j.client_id
+		WHERE j.status='open' AND u.is_banned=0 AND j.title LIKE ? ESCAPE '\'`+discOwnerVisibleClause+`
+		ORDER BY j.id DESC LIMIT 4`, like,
+		user.ID, user.ID, user.ID, user.ID, user.ID); err == nil {
 		for rows.Next() {
 			var id int64
 			var title string
@@ -1873,9 +1920,9 @@ func (s *Server) discSummarize(userID int64) (discProfileSummary, bool) {
 	sum.UserID = userID
 	sum.Skills = []string{}
 	var online, banned int
-	var skillsRaw string
+	var skillsRaw, deactivatedAt string
 	err := s.db.QueryRow(`SELECT u.name,u.username,u.avatar_url,u.location,
-		(u.last_seen<>'' AND u.last_seen>datetime('now','-5 minutes')),u.is_banned,
+		(u.last_seen<>'' AND u.last_seen>datetime('now','-5 minutes')),u.is_banned,u.deactivated_at,
 		COALESCE(fp.headline,''),COALESCE(fp.about,''),COALESCE(fp.skills_json,'[]'),
 		COALESCE((SELECT AVG(stars) FROM contract_reviews rv WHERE rv.reviewee_id=u.id),0),
 		(SELECT COUNT(*) FROM contract_reviews rv WHERE rv.reviewee_id=u.id),
@@ -1886,11 +1933,11 @@ func (s *Server) discSummarize(userID int64) (discProfileSummary, bool) {
 		(SELECT COUNT(*) FROM discovery_recommendations rec WHERE rec.subject_id=u.id AND rec.status='visible'),
 		(SELECT COUNT(*) FROM discovery_profile_views v WHERE v.profile_id=u.id)
 		FROM users u LEFT JOIN freelancer_profiles fp ON fp.user_id=u.id WHERE u.id=?`, userID).
-		Scan(&sum.Name, &sum.Username, &sum.AvatarURL, &sum.Location, &online, &banned,
+		Scan(&sum.Name, &sum.Username, &sum.AvatarURL, &sum.Location, &online, &banned, &deactivatedAt,
 			&sum.Headline, &sum.About, &skillsRaw, &sum.RatingAvg, &sum.RatingCount,
 			&sum.CompletedCount, &sum.MinPriceKobo, &sum.ActiveServices,
 			&sum.Endorsements, &sum.Recommendations, &sum.ProfileViews)
-	if err != nil || banned == 1 {
+	if err != nil || banned == 1 || deactivatedAt != "" {
 		return sum, false
 	}
 	sum.Online = online == 1
@@ -1930,6 +1977,10 @@ func (s *Server) discCompare(w http.ResponseWriter, r *http.Request, user *User)
 			return
 		}
 		seen[id] = true
+		if !s.discVisibleTo(user, id) {
+			fail(w, 404, "one of those users was not found")
+			return
+		}
 		sum, ok := s.discSummarize(id)
 		if !ok {
 			fail(w, 404, "one of those users was not found")
@@ -1996,10 +2047,13 @@ type discCollection struct {
 	Items     []discCollectionItem `json:"items"`
 }
 
-func (s *Server) discResolveCollectionItem(itemType string, itemID int64, created string) (discCollectionItem, bool) {
+func (s *Server) discResolveCollectionItem(viewer *User, itemType string, itemID int64, created string) (discCollectionItem, bool) {
 	item := discCollectionItem{ItemType: itemType, ItemID: itemID, CreatedAt: created}
 	switch itemType {
 	case "user":
+		if !s.discVisibleTo(viewer, itemID) {
+			return item, false
+		}
 		var banned int
 		var headline string
 		if s.db.QueryRow(`SELECT u.name,u.username,u.is_banned,COALESCE(fp.headline,'')
@@ -2013,17 +2067,21 @@ func (s *Server) discResolveCollectionItem(itemType string, itemID int64, create
 			item.Subtitle = "@" + item.Subtitle
 		}
 	case "service":
-		if s.db.QueryRow(`SELECT sv.title,u.name,sv.price_kobo FROM services sv
+		var ownerID int64
+		if s.db.QueryRow(`SELECT sv.title,u.name,sv.price_kobo,sv.freelancer_id FROM services sv
 			JOIN users u ON u.id=sv.freelancer_id
 			WHERE sv.id=? AND sv.status='active' AND u.is_banned=0`, itemID).
-			Scan(&item.Title, &item.Subtitle, &item.PriceKobo) != nil {
+			Scan(&item.Title, &item.Subtitle, &item.PriceKobo, &ownerID) != nil ||
+			!s.discVisibleTo(viewer, ownerID) {
 			return item, false
 		}
 	case "job":
-		if s.db.QueryRow(`SELECT j.title,u.name,j.budget_kobo FROM jobs j
+		var ownerID int64
+		if s.db.QueryRow(`SELECT j.title,u.name,j.budget_kobo,j.client_id FROM jobs j
 			JOIN users u ON u.id=j.client_id
 			WHERE j.id=? AND j.status='open' AND u.is_banned=0`, itemID).
-			Scan(&item.Title, &item.Subtitle, &item.PriceKobo) != nil {
+			Scan(&item.Title, &item.Subtitle, &item.PriceKobo, &ownerID) != nil ||
+			!s.discVisibleTo(viewer, ownerID) {
 			return item, false
 		}
 	default:
@@ -2061,7 +2119,7 @@ func (s *Server) discListCollections(w http.ResponseWriter, r *http.Request, use
 			if itemRows.Scan(&itemType, &itemID, &created) != nil {
 				continue
 			}
-			if item, ok := s.discResolveCollectionItem(itemType, itemID, created); ok {
+			if item, ok := s.discResolveCollectionItem(user, itemType, itemID, created); ok {
 				out[i].Items = append(out[i].Items, item)
 			}
 		}
@@ -2153,7 +2211,7 @@ func (s *Server) discAddCollectionItem(w http.ResponseWriter, r *http.Request, u
 	if !ok {
 		return
 	}
-	if _, exists := s.discResolveCollectionItem(itemType, itemID, ""); !exists {
+	if _, exists := s.discResolveCollectionItem(user, itemType, itemID, ""); !exists {
 		fail(w, 404, "that item was not found or is no longer available")
 		return
 	}

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"os"
@@ -33,6 +34,30 @@ func rawGet(t *testing.T, url, cookie string) (int, http.Header, []byte) {
 	return res.StatusCode, res.Header, body
 }
 
+// rawPostJSON POSTs a JSON body (backup download now requires POST
+// with step-up credentials) and returns status, headers, raw body.
+func rawPostJSON(t *testing.T, url, cookie, body string) (int, http.Header, []byte) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPost, url, bytes.NewBufferString(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if cookie != "" {
+		req.Header.Set("Cookie", cookie)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	data, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.StatusCode, res.Header, data
+}
+
 func writeBackupFile(t *testing.T, dir, name, content string, mtime time.Time) {
 	t.Helper()
 	path := filepath.Join(dir, name)
@@ -57,14 +82,23 @@ func TestAdminLatestBackup(t *testing.T) {
 	member := signup(t, ts, "member@example.com", "Member")
 	url := ts.URL + "/api/admin/backup/latest"
 
-	// No backup yet: admin gets 404, and auth is enforced first.
-	if status, _, _ := rawGet(t, url, ""); status != http.StatusUnauthorized {
+	// No backup yet: master with step-up gets 404, and auth, role and
+	// step-up are all enforced first. Plain GET no longer downloads.
+	const stepUp = `{"password":"mango-tractor-42"}`
+	if status, _, _ := rawGet(t, url, admin.cookie); status == http.StatusOK {
+		t.Fatalf("GET download must be refused, got 200")
+	}
+	if status, _, _ := rawPostJSON(t, url, "", stepUp); status != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated: got %d, want 401", status)
 	}
-	if status, _, _ := rawGet(t, url, member.cookie); status != http.StatusForbidden {
+	if status, _, _ := rawPostJSON(t, url, member.cookie, stepUp); status != http.StatusForbidden {
 		t.Fatalf("non-admin: got %d, want 403", status)
 	}
-	if status, _, _ := rawGet(t, url, admin.cookie); status != http.StatusNotFound {
+	if status, _, body := rawPostJSON(t, url, admin.cookie, `{}`); status != http.StatusForbidden ||
+		!bytes.Contains(body, []byte("stepUpRequired")) {
+		t.Fatalf("master without step-up: got %d %s, want 403 stepUpRequired", status, body)
+	}
+	if status, _, _ := rawPostJSON(t, url, admin.cookie, stepUp); status != http.StatusNotFound {
 		t.Fatalf("admin with no backups: got %d, want 404", status)
 	}
 
@@ -83,7 +117,7 @@ func TestAdminLatestBackup(t *testing.T) {
 	}
 	_ = os.Symlink(outside, filepath.Join(backupDir, "circle-20261217T030000Z.db.gz"))
 
-	status, header, body := rawGet(t, url, admin.cookie)
+	status, header, body := rawPostJSON(t, url, admin.cookie, stepUp)
 	if status != http.StatusOK {
 		t.Fatalf("admin download: got %d (%s), want 200", status, body)
 	}
@@ -101,10 +135,13 @@ func TestAdminLatestBackup(t *testing.T) {
 	}
 
 	// Auth still enforced now that a backup exists.
-	if status, _, _ := rawGet(t, url, ""); status != http.StatusUnauthorized {
+	if status, _, _ := rawPostJSON(t, url, "", stepUp); status != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated with backup present: got %d, want 401", status)
 	}
-	if status, _, body := rawGet(t, url, member.cookie); status != http.StatusForbidden || string(body) == "latest-backup-bytes" {
+	if status, _, body := rawPostJSON(t, url, member.cookie, stepUp); status != http.StatusForbidden || string(body) == "latest-backup-bytes" {
 		t.Fatalf("non-admin with backup present: got %d %q, want 403 without backup bytes", status, body)
+	}
+	if status, _, body := rawPostJSON(t, url, admin.cookie, `{}`); status != http.StatusForbidden || string(body) == "latest-backup-bytes" {
+		t.Fatalf("master without step-up with backup present: got %d %q, want 403 without backup bytes", status, body)
 	}
 }

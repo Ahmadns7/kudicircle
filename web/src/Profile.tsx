@@ -1090,7 +1090,7 @@ export function ProfilePage({ me, userId, username, postsContent, manageContent,
                 <>
                   <button type="button" aria-label="Change profile photo" disabled={!!imageBusy}
                     onClick={() => avatarRef.current?.click()}
-                    className="absolute bottom-0 right-0 grid h-9 w-9 place-items-center rounded-full border-2 border-white bg-amber-700 text-sm text-white shadow disabled:opacity-40 dark:border-slate-900">
+                    className="kc-compact absolute bottom-0 right-0 grid h-9 w-9 place-items-center rounded-full border-2 border-white bg-amber-700 text-sm text-white shadow disabled:opacity-40 dark:border-slate-900">
                     📷
                   </button>
                   <input ref={avatarRef} type="file" accept="image/jpeg,image/png,image/gif,image/webp"
@@ -1164,7 +1164,7 @@ export function ProfilePage({ me, userId, username, postsContent, manageContent,
             </p>
           )}
 
-          <dl className="mt-4 grid max-w-md grid-cols-4 gap-2" aria-label="Profile counts">
+          <dl className="mt-4 grid max-w-md grid-cols-2 gap-2 min-[420px]:grid-cols-4" aria-label="Profile counts">
             {stats.map(([value, label]) => (
               <button key={label} type="button"
                 aria-label={`${label}: ${count(value)}. ${label === 'Posts' ? 'View posts' : 'Find people'}`}

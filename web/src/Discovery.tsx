@@ -637,7 +637,7 @@ export default function DiscoveryHub({ user }: { user: any }) {
                             ['Services from', f.minPriceKobo ? naira(f.minPriceKobo) : '—'],
                           ] as [string, string][]).map(([label, value]) => (
                             <div key={label} className="flex gap-2">
-                              <dt className="w-32 shrink-0 font-semibold text-slate-500">{label}</dt>
+                              <dt className="w-24 shrink-0 font-semibold text-slate-500 min-[420px]:w-32">{label}</dt>
                               <dd className="min-w-0 flex-1 break-words">{value}</dd>
                             </div>
                           ))}

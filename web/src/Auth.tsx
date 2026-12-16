@@ -251,7 +251,11 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
     try {
       await api('/api/security/reactivate', {
         method: 'POST',
-        body: JSON.stringify({ identifier: identifier.trim(), password }),
+        body: JSON.stringify({
+          identifier: identifier.trim(), password,
+          twoFactorCode: twoFactorCode.trim(),
+          captchaToken, captchaAnswer: captcha.trim(), website: honeypot,
+        }),
       })
       setDeactivated(false)
       setNotice('Account reactivated — signing you in…')

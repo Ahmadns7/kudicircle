@@ -261,7 +261,7 @@ export function StoryViewer({ groups, startAuthor, meId, goProfile, onClose, onC
               <span className="flex shrink-0 gap-0.5">
                 {REACTIONS.map(([kind, emoji]) => (
                   <button key={kind} aria-label={`React ${kind}`} aria-pressed={myReaction === kind}
-                    className={`grid h-11 w-9 place-items-center rounded-full text-xl transition active:scale-125 ${myReaction === kind ? 'bg-white/20 ring-2 ring-amber-400' : ''}`}
+                    className={`grid h-11 w-10 shrink-0 place-items-center rounded-full text-xl transition active:scale-125 ${myReaction === kind ? 'bg-white/20 ring-2 ring-amber-400' : ''}`}
                     onClick={() => void act(async () => {
                       const r = await api<{ myReaction: string }>(`/api/stories/${story.id}/react`, { method: 'POST', body: JSON.stringify({ kind }) })
                       setMyReaction(r.myReaction)

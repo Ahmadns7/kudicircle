@@ -4,10 +4,13 @@ package app
 // (deploy/backup.sh writes circle-<timestamp>.db.gz + .sha256 sidecars
 // into BACKUP_DIR; see deploy/BACKUP.md).
 //
-//	GET /api/admin/backup/latest
+//	POST /api/admin/backup/latest  {password} or {totpCode}
 //
-// The route is wrapped in requireAuth and additionally requires
-// user.IsAdmin. It takes no user-supplied path: it serves the newest
+// The route is wrapped in requireAuth, requires the master staff
+// role, and requires a fresh step-up confirmation (password, or a
+// TOTP code when 2FA is on) in the POST body — a stolen session
+// cookie alone must not be enough to exfiltrate the full database.
+// It takes no user-supplied path: it serves the newest
 // file in the backup directory whose name matches the backup naming
 // scheme exactly, so there is no path-traversal surface. Backups
 // contain password hashes and private data — treat a downloaded file
@@ -79,12 +82,25 @@ func latestBackupFile(dir string) (string, os.FileInfo, error) {
 }
 
 func (s *Server) adminLatestBackup(w http.ResponseWriter, r *http.Request, user *User) {
+	if !checkOrigin(r) {
+		fail(w, 403, "cross-origin request blocked")
+		return
+	}
 	// Master only: a full DB backup contains password hashes and all
 	// private data, so ordinary admins must not be able to export it.
 	if s.staffRole(user) != staffRoleMaster {
 		s.recordSecurityEventReq(r, user.ID, "staff_access_denied",
-			"GET /api/admin/backup/latest needs master")
+			"POST /api/admin/backup/latest needs master")
 		fail(w, 403, "master only")
+		return
+	}
+	var in struct {
+		Password      string `json:"password"`
+		TOTPCode      string `json:"totpCode"`
+		TwoFactorCode string `json:"twoFactorCode"`
+	}
+	_ = readJSON(r, &in)
+	if !s.masterStepUp(w, r, user, "admin.backup.download", in.Password, in.TOTPCode, in.TwoFactorCode) {
 		return
 	}
 	path, info, err := latestBackupFile(s.backupDir())

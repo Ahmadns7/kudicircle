@@ -476,7 +476,7 @@ export function EscrowAdmin() {
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-3 sm:items-center"
           role="dialog" aria-modal="true" aria-label={`Confirm escrow ${pending.action}`}
           onClick={() => !busy && setPending(null)}>
-          <div className="w-full max-w-md rounded-3xl bg-white p-5 shadow-xl dark:bg-slate-900"
+          <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-3xl bg-white p-5 shadow-xl dark:bg-slate-900"
             onClick={(e) => e.stopPropagation()}>
             <h3 className="text-lg font-extrabold capitalize text-slate-900 dark:text-white">
               {pending.row.status === 'disputed' && (pending.action === 'release' || pending.action === 'refund')

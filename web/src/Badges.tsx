@@ -316,7 +316,7 @@ export function BadgeChips({ userId, max = 4, size = 'sm', overflow = 'chip' }: 
           title={`${badgeTitle(b)} — tap for badge info`}
           aria-label={`${badgeAriaLabel(b)}. Tap for badge info`}
           onClick={(e) => { e.stopPropagation(); setSelected(b) }}
-          className={`inline-flex max-w-full touch-manipulation items-center rounded-full border font-extrabold leading-tight transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${sizeCls} ${tierClasses(b)}`}
+          className={`kc-compact inline-flex max-w-full touch-manipulation items-center rounded-full border font-extrabold leading-tight transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${sizeCls} ${tierClasses(b)}`}
         >
           <span aria-hidden="true" className="shrink-0">{b.icon || (isTopFanBadge(b) ? '🔥' : '🏅')}</span>
           <span className="min-w-0 [overflow-wrap:anywhere]">{badgeDisplayName(b)}</span>
@@ -329,7 +329,7 @@ export function BadgeChips({ userId, max = 4, size = 'sm', overflow = 'chip' }: 
           title={`More badges: ${hidden.map(badgeDisplayName).join(', ')} — tap to see all`}
           aria-label={`and ${extra} more ${extra === 1 ? 'badge' : 'badges'}: ${hidden.map(badgeDisplayName).join(', ')}. Tap to see all badges`}
           onClick={(e) => { e.stopPropagation(); setShowAll(true) }}
-          className={`inline-flex max-w-full touch-manipulation items-center rounded-full border border-slate-300 bg-slate-100 font-extrabold leading-tight text-slate-600 transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 ${sizeCls}`}
+          className={`kc-compact inline-flex max-w-full touch-manipulation items-center rounded-full border border-slate-300 bg-slate-100 font-extrabold leading-tight text-slate-600 transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 ${sizeCls}`}
         >
           +{extra}
         </button>

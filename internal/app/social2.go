@@ -655,6 +655,9 @@ func (s *Server) s2QuotePost(w http.ResponseWriter, r *http.Request, user *User)
 		fail(w, 400, "a quote needs your comment (1-2000 characters)")
 		return
 	}
+	if !s.checkContentGuards(w, r, user, "post", body) {
+		return
+	}
 	author, audience, ok := s.canViewPost(user, id)
 	if !ok {
 		fail(w, 404, "post not found")
@@ -913,6 +916,21 @@ func (s *Server) s2PublishDraftRow(d s2Draft, ownerID int64) (int64, string) {
 	if d.Body == "" && d.ImageURL == "" {
 		return 0, "draft is empty"
 	}
+	// Scheduled posts must not publish for banned/deactivated
+	// authors, and the spam-link policy applies at publish time
+	// (a domain blocked after scheduling still blocks the post).
+	var banned, isAdmin int
+	var deactivatedAt string
+	if err := s.db.QueryRow(`SELECT is_banned,is_admin,deactivated_at FROM users WHERE id=?`,
+		ownerID).Scan(&banned, &isAdmin, &deactivatedAt); err != nil {
+		return 0, "author not found"
+	}
+	if banned == 1 || deactivatedAt != "" {
+		return 0, "author account is unavailable"
+	}
+	if problem := s.spamLinkProblem(ownerID, isAdmin == 1, "post", d.Title+" "+d.Body); problem != "" {
+		return 0, problem
+	}
 	if d.GroupID != 0 {
 		var member int
 		_ = s.db.QueryRow(`SELECT COUNT(*) FROM group_members WHERE group_id=? AND user_id=?`,
@@ -956,6 +974,9 @@ func (s *Server) s2PublishDraft(w http.ResponseWriter, r *http.Request, user *Us
 	}
 	if d.Status == "published" {
 		fail(w, 409, "this draft was already published")
+		return
+	}
+	if !s.checkContentGuards(w, r, user, "post", d.Title+" "+d.Body) {
 		return
 	}
 	postID, msg := s.s2PublishDraftRow(d, user.ID)
@@ -2293,9 +2314,13 @@ func (s *Server) s2CreatePaymentRequest(w http.ResponseWriter, r *http.Request, 
 	}
 	if in.PayerID != 0 {
 		var n int
-		_ = s.db.QueryRow(`SELECT COUNT(*) FROM users WHERE id=? AND is_banned=0`, in.PayerID).Scan(&n)
+		_ = s.db.QueryRow(`SELECT COUNT(*) FROM users WHERE id=? AND is_banned=0 AND deactivated_at=''`, in.PayerID).Scan(&n)
 		if n == 0 {
 			fail(w, 400, "payer not found")
+			return
+		}
+		if s.eitherBlocked(user.ID, in.PayerID) {
+			fail(w, 403, "you cannot send a payment request to this member")
 			return
 		}
 	}
@@ -2365,6 +2390,10 @@ func (s *Server) s2GetPaymentRequest(w http.ResponseWriter, r *http.Request, use
 		fail(w, 404, "payment request not found")
 		return
 	}
+	if p.RequesterID != user.ID && s.eitherBlocked(user.ID, p.RequesterID) {
+		fail(w, 404, "payment request not found")
+		return
+	}
 	writeJSON(w, 200, map[string]any{"request": p, "testMode": true,
 		"note": "Test mode: paying is a simulation and moves no wallet money."})
 }
@@ -2383,6 +2412,10 @@ func (s *Server) s2PayPaymentRequest(w http.ResponseWriter, r *http.Request, use
 	}
 	if p.PayerID != 0 && p.PayerID != user.ID {
 		fail(w, 403, "this payment request was addressed to someone else")
+		return
+	}
+	if s.eitherBlocked(user.ID, p.RequesterID) {
+		fail(w, 403, "you cannot pay a payment request from this member")
 		return
 	}
 	if p.Status != "pending" {

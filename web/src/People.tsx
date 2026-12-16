@@ -169,7 +169,7 @@ export default function PeoplePage({ me, openChat, goProfile, refreshSide }: {
     const busyHere = action === 'friend'
     // Buttons sit three-across on a phone, so keep padding tight and
     // labels on one line; min-h-11 (from btn/chip) keeps 44px targets.
-    const sizing = 'w-full min-w-0 whitespace-nowrap px-2 text-[13px] sm:text-sm'
+    const sizing = 'w-full min-w-0 whitespace-nowrap px-1.5 text-xs min-[400px]:px-2 min-[400px]:text-[13px] sm:text-sm'
     switch (person.friendStatus) {
       case 'pending_out':
         return (
@@ -299,7 +299,7 @@ export default function PeoplePage({ me, openChat, goProfile, refreshSide }: {
                   <div className="flex items-start gap-3">
                     <button type="button" aria-label={`View ${person.name}'s profile`}
                       onClick={() => goProfile(person.id)}
-                      className="shrink-0 rounded-full">
+                      className="kc-compact shrink-0 rounded-full">
                       <PersonAvatar person={person} />
                     </button>
                     <div className="min-w-0 flex-1">
@@ -344,12 +344,12 @@ export default function PeoplePage({ me, openChat, goProfile, refreshSide }: {
                     </div>
                   </div>
 
-                  <div className="mt-3 grid grid-cols-3 gap-2">
+                  <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
                     {friendButton(person)}
                     <button type="button" disabled={!!action} aria-busy={action === 'follow'}
                       aria-pressed={person.isFollowing}
                       aria-label={person.isFollowing ? `Unfollow ${person.name}` : `Follow ${person.name}`}
-                      className={`${person.isFollowing ? chip : btnGhost} w-full min-w-0 whitespace-nowrap px-2 text-[13px] sm:text-sm`}
+                      className={`${person.isFollowing ? chip : btnGhost} w-full min-w-0 whitespace-nowrap px-1.5 text-xs min-[400px]:px-2 min-[400px]:text-[13px] sm:text-sm`}
                       onClick={() => void runAction(person, 'follow', async () => {
                         await api(`/api/users/${person.id}/follow`, { method: 'POST' })
                         toast(person.isFollowing
@@ -362,7 +362,7 @@ export default function PeoplePage({ me, openChat, goProfile, refreshSide }: {
                       {action === 'follow' ? 'Updating…' : person.isFollowing ? 'Following ✓' : 'Follow'}
                     </button>
                     <button type="button" aria-label={`Message ${person.name}`}
-                      className={`${btnGhost} w-full min-w-0 whitespace-nowrap px-2 text-[13px] sm:text-sm`}
+                      className={`${btnGhost} col-span-2 w-full min-w-0 whitespace-nowrap px-1.5 text-xs min-[400px]:px-2 min-[400px]:text-[13px] sm:col-span-1 sm:text-sm`}
                       onClick={() => openChat({
                         id: person.id, name: person.name, username: person.username,
                         avatarUrl: person.avatarUrl, online: person.online, status: person.status,

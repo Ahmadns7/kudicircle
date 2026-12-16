@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/rand"
 	"database/sql"
@@ -436,7 +437,7 @@ CREATE TABLE IF NOT EXISTS shouts(
 	if err := s.migrateGrowth(); err != nil {
 		return err
 	}
-	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migrateGroups, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage, s.migrateProfile, s.migrateStories, s.migrateVideo, s.migratePerf, s.migrateAbuse, s.migrateTxnRefs, s.migrateEscrowAdmin, s.migrateBadges, s.migrateMaster, s.migrateAutoFollow, s.migrateFun, s.migrateOAuth} {
+	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migrateGroups, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage, s.migrateProfile, s.migrateStories, s.migrateVideo, s.migratePerf, s.migrateAbuse, s.migrateTxnRefs, s.migrateEscrowAdmin, s.migrateBadges, s.migrateMaster, s.migrateAutoFollow, s.migrateFun, s.migrateOAuth, s.migrateAuditFixes} {
 		if err := m(); err != nil {
 			return err
 		}
@@ -492,7 +493,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/auth/sessions/{id}", s.requireAuth(s.revokeSession))
 	mux.HandleFunc("POST /api/auth/logout-all", s.requireAuth(s.logoutAll))
 	mux.HandleFunc("GET /api/admin/password-resets", s.requireAuth(s.adminPasswordResets))
-	mux.HandleFunc("GET /api/admin/backup/latest", s.requireAuth(s.adminLatestBackup))
+	mux.HandleFunc("POST /api/admin/backup/latest", s.requireAuth(s.adminLatestBackup))
 	mux.HandleFunc("GET /api/me", s.requireAuth(s.me))
 	mux.HandleFunc("PATCH /api/me", s.requireAuth(s.updateMe))
 	mux.HandleFunc("POST /api/me/avatar", s.requireAuth(s.uploadAvatar))
@@ -584,7 +585,14 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func readJSON(r *http.Request, v any) error {
-	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20))
+	raw, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, 1<<20))
+	if err != nil {
+		return err
+	}
+	// Captured for the idempotency fingerprint (audit_fixes.go);
+	// credentials in the body are stripped before hashing.
+	captureRequestBody(r, raw)
+	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	return dec.Decode(v)
 }
@@ -635,6 +643,10 @@ func scanUser(sc interface{ Scan(...any) error }) (User, error) {
 
 func (s *Server) notify(userID, actorID int64, kind, text string, refID int64) {
 	if userID == actorID || userID == 0 {
+		return
+	}
+	// Blocked pairs never notify each other (security kinds excepted).
+	if actorID != 0 && notificationCategory(kind) != "security" && s.eitherBlocked(userID, actorID) {
 		return
 	}
 	if !s.shouldNotify(userID, kind, "inapp", time.Now()) {

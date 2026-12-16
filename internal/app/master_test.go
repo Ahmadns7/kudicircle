@@ -730,7 +730,7 @@ func TestMasterSecurityHardening(t *testing.T) {
 		{"GET", "/api/admin/audit-log", nil},
 		{"GET", "/api/admin/reports", nil},
 		{"GET", "/api/admin/password-resets", nil},
-		{"GET", "/api/admin/backup/latest", nil},
+		{"POST", "/api/admin/backup/latest", map[string]any{"password": masterTestPassword}},
 		{"GET", "/api/admin/escrow", nil},
 		{"GET", "/api/admin/fees", nil},
 		{"POST", "/api/admin/users/" + itoa(f.target.userID) + "/ban", map[string]any{"banned": true}},
@@ -746,7 +746,7 @@ func TestMasterSecurityHardening(t *testing.T) {
 		}
 	}
 	// Admin (non-master) cannot export the DB backup or use master routes.
-	st, _ := f.admin.do("GET", "/api/admin/backup/latest", nil, "")
+	st, _ := f.admin.do("POST", "/api/admin/backup/latest", map[string]any{"password": masterTestPassword}, "")
 	mustStatus(t, st, 403, "admin backup download", nil)
 	// Dangerous admin actions need step-up even for admins.
 	st, body := f.admin.do("PUT", "/api/admin/fees", map[string]any{

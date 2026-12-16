@@ -256,7 +256,7 @@ func TestWork2ContractTipAndExtras(t *testing.T) {
 	if got := balanceOf(t, s, userAccount(freelancer.userID)); got != 100000 {
 		t.Fatalf("freelancer after tip = %d, want 100000", got)
 	}
-	if status, _ := wClient.do("POST", tipPath, map[string]any{"amount": "1000"}, "tip-1"); status != 201 {
+	if status, _ := wClient.do("POST", tipPath, map[string]any{"amount": "1000", "note": "Great start"}, "tip-1"); status != 201 {
 		t.Fatalf("tip replay = %d, want 201", status)
 	}
 	if got := balanceOf(t, s, userAccount(freelancer.userID)); got != 100000 {

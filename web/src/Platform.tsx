@@ -408,7 +408,7 @@ export function KeyboardShortcutsHelp() {
         role="dialog"
         aria-modal="true"
         aria-labelledby="kc-shortcuts-title"
-        className={`${card} w-full max-w-md`}
+        className={`${card} max-h-[92dvh] w-full max-w-md overflow-y-auto overscroll-contain`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
@@ -461,7 +461,7 @@ function Toggle({ label, checked, disabled, onChange }: {
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`relative h-7 w-12 shrink-0 rounded-full transition disabled:opacity-40 ${checked ? 'bg-amber-500' : 'bg-slate-300 dark:bg-slate-700'}`}
+      className={`kc-compact relative h-7 w-12 shrink-0 rounded-full transition disabled:opacity-40 ${checked ? 'bg-amber-500' : 'bg-slate-300 dark:bg-slate-700'}`}
     >
       <span aria-hidden="true" className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${checked ? 'left-[1.375rem]' : 'left-0.5'}`} />
     </button>

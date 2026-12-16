@@ -118,6 +118,20 @@ export async function api<T>(path: string, init?: RequestInit, idemKey?: string)
     if (typeof data.totpRequired === 'boolean') err.totpRequired = data.totpRequired
     throw err
   }
+  // Offline-outbox ownership: queued posts/messages belong to one
+  // account. Learning who is signed in (boot /api/me, login, signup;
+  // OAuth returns through /api/me) binds the queue to that user and
+  // purges any other account's items on a shared device; logout
+  // clears the queue outright.
+  const cleanPath = path.split('?')[0]
+  if (cleanPath === '/api/auth/logout') {
+    clearOutbox()
+  } else if (
+    (cleanPath === '/api/me' || cleanPath === '/api/auth/login' || cleanPath === '/api/auth/signup') &&
+    typeof data.id === 'number'
+  ) {
+    noteOutboxOwner(data.id)
+  }
   return data as T
 }
 
@@ -391,6 +405,7 @@ export function responsiveImg(
 export type OutboxKind = 'post' | 'comment' | 'message'
 export type OutboxItem = {
   id: string
+  userId: number
   kind: OutboxKind
   path: string
   body: unknown
@@ -400,6 +415,23 @@ export type OutboxItem = {
 }
 
 const OUTBOX_KEY = 'kudicircle:outbox:v1'
+const OUTBOX_OWNER_KEY = 'kudicircle:outbox-owner'
+
+function outboxOwner(): number | null {
+  try {
+    const raw = window.localStorage.getItem(OUTBOX_OWNER_KEY)
+    const id = raw ? Number(raw) : NaN
+    return Number.isFinite(id) && id > 0 ? id : null
+  } catch { return null }
+}
+
+/** Bind the outbox to the signed-in user, dropping any queued items
+ *  that belong to a different account (shared-device safety). */
+function noteOutboxOwner(userId: number) {
+  if (outboxOwner() === userId) return
+  try { window.localStorage.setItem(OUTBOX_OWNER_KEY, String(userId)) } catch { /* private mode */ }
+  saveOutbox(readOutboxRaw().filter((i) => i.userId === userId))
+}
 export const OUTBOX_EVENT = 'kudicircle:outbox'
 export const OUTBOX_FLUSHED_EVENT = 'kudicircle:outbox-flushed'
 const OUTBOX_ALLOW: Record<OutboxKind, RegExp> = {
@@ -408,13 +440,22 @@ const OUTBOX_ALLOW: Record<OutboxKind, RegExp> = {
   message: /^\/api\/messages\/\d+$/,
 }
 
-export function listOutbox(): OutboxItem[] {
+function readOutboxRaw(): OutboxItem[] {
   try {
     const parsed = JSON.parse(window.localStorage.getItem(OUTBOX_KEY) ?? '[]') as OutboxItem[]
     return Array.isArray(parsed)
       ? parsed.filter((i) => i && OUTBOX_ALLOW[i.kind]?.test(i.path))
       : []
   } catch { return [] }
+}
+
+/** Queued items for the currently signed-in user only. Legacy
+ *  unbound items (no userId) and other accounts' items never list,
+ *  flush, or show in the indicator. */
+export function listOutbox(): OutboxItem[] {
+  const owner = outboxOwner()
+  if (owner === null) return []
+  return readOutboxRaw().filter((i) => i.userId === owner)
 }
 
 function saveOutbox(items: OutboxItem[]) {
@@ -426,8 +467,11 @@ function saveOutbox(items: OutboxItem[]) {
  *  nothing) for any path outside the social allowlist. */
 export function enqueueOutbox(kind: OutboxKind, path: string, body: unknown, label: string): boolean {
   if (!OUTBOX_ALLOW[kind].test(path)) return false
+  const owner = outboxOwner()
+  if (owner === null) return false // never queue unbound content
   const item: OutboxItem = {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    userId: owner,
     kind, path, body, label, createdAt: Date.now(), attempts: 0,
   }
   saveOutbox([...listOutbox(), item])
@@ -441,7 +485,10 @@ export function enqueueOutbox(kind: OutboxKind, path: string, body: unknown, lab
   return true
 }
 
-export function clearOutbox() { saveOutbox([]) }
+export function clearOutbox() {
+  saveOutbox([])
+  try { window.localStorage.removeItem(OUTBOX_OWNER_KEY) } catch { /* private mode */ }
+}
 
 /** True when a failure looks like connectivity, not a server refusal. */
 export function isNetworkError(e: unknown): boolean {

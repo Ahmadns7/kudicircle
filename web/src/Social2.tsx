@@ -46,7 +46,7 @@ function ReferenceLine({ reference, label = 'Ref' }: { reference?: string; label
       <code className="min-w-0 break-all rounded-lg bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
         {reference}
       </code>
-      <button type="button" className={smallBtn + ' min-h-7 px-2 text-[11px]'}
+      <button type="button" className={smallBtn + ' kc-compact min-h-7 px-2 text-[11px]'}
         aria-label={`Copy reference ${reference}`}
         onClick={() => void copyText(reference, 'Reference')}>
         Copy
@@ -1263,7 +1263,7 @@ function WalletTools({ user, initialPayCode }: { user: any; initialPayCode: stri
                         className="min-w-0 break-all text-xs font-semibold text-amber-700 underline dark:text-amber-400">
                         {verifyUrl}
                       </a>
-                      <button type="button" className={smallBtn + ' min-h-7 px-2 text-[11px]'}
+                      <button type="button" className={smallBtn + ' kc-compact min-h-7 px-2 text-[11px]'}
                         onClick={() => void copyText(verifyUrl, 'Verify link')}>Copy link</button>
                     </p>
                   ) : (

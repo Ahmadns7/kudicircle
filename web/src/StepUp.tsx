@@ -173,7 +173,7 @@ export function useStepUp(): {
               autoFocus={sheet.totpRequired}
               value={code}
               onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-              placeholder="6-digit code" className={`${input} mt-1 w-44`} />
+              placeholder="6-digit code" className={`${input} mt-1 w-full max-w-64`} />
           </label>
         </div>
         {error && (

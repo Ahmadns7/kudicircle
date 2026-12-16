@@ -6,7 +6,7 @@ import { Skeleton, api, btn, card, chip, input, responsiveImg, toast } from './u
 // invites/shortlists, saved-search alerts, skill tests/badges/levels,
 // analytics, custom offers. Original MercuReal UI, test-mode money.
 
-const small = 'w-36 rounded-2xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800'
+const small = 'min-h-11 w-full min-w-0 flex-1 basis-36 rounded-2xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800'
 
 const idem = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`)
 export const nairaFmt = (kobo: number) =>

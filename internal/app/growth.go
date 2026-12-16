@@ -57,13 +57,19 @@ import (
 )
 
 const (
-	referralBonusKobo   = 500 * 100 // ₦500 to EACH side
-	referralCap         = 50        // max rewarded referrals per referrer
-	pushMaxAttempts     = 5
-	pushRecordSize      = 4096 // RFC 8188 record size (rs) for aes128gcm
-	pushTTLSeconds      = 86400
-	maxPushSubsPerUser  = 20
-	defaultVAPIDSubject = "mailto:sadiqahmadnasir7@gmail.com"
+	referralBonusKobo = 500 * 100 // ₦500 to EACH side
+	referralCap       = 50        // max rewarded referrals per referrer
+	// A contract only qualifies for the referral bonus when at least
+	// this much escrow was actually released to the freelancer
+	// (₦1,000 = the total bonus paid out). Zero-release completions
+	// (full refund / hourly ended unused) and tiny wash contracts
+	// never qualify and do not burn the referee's first-contract slot.
+	referralMinReleasedKobo = 1000 * 100
+	pushMaxAttempts         = 5
+	pushRecordSize          = 4096 // RFC 8188 record size (rs) for aes128gcm
+	pushTTLSeconds          = 86400
+	maxPushSubsPerUser      = 20
+	defaultVAPIDSubject     = "mailto:sadiqahmadnasir7@gmail.com"
 )
 
 // pushHostSuffixes are the known Web Push service hosts. An endpoint host
@@ -258,9 +264,10 @@ func (s *Server) applyReferralCode(newUserID int64, newUserName, rawCode string)
 // It checks BOTH parties as potential referees. The caller must already
 // have transitioned the contract to completed/resolved inside tx (and, for
 // resolved, already released escrow so released_kobo reflects the share).
-// Qualifying completion: status completed, or resolved with released>0.
-// "First" counts qualifying contracts involving the referee, including
-// this one, so a resolved-with-no-share contract does not burn the bonus.
+// Qualifying completion: status completed/resolved with at least
+// referralMinReleasedKobo actually released. "First" counts
+// qualifying contracts involving the referee, including this one, so
+// a zero/small-release contract does not burn the bonus.
 // Idempotent: the pending->rewarded/capped transition is conditional and
 // only the winner posts ledger entries, all inside the caller's tx.
 func maybeRewardReferralTx(tx *sql.Tx, contractID, clientID, freelancerID int64) error {
@@ -270,7 +277,7 @@ func maybeRewardReferralTx(tx *sql.Tx, contractID, clientID, freelancerID int64)
 		Scan(&status, &released); err != nil {
 		return err
 	}
-	if status != "completed" && !(status == "resolved" && released > 0) {
+	if (status != "completed" && status != "resolved") || released < referralMinReleasedKobo {
 		return nil
 	}
 	parties := []int64{clientID}
@@ -293,8 +300,9 @@ func maybeRewardReferralTx(tx *sql.Tx, contractID, clientID, freelancerID int64)
 		var qualifying int
 		if err := tx.QueryRow(`SELECT COUNT(*) FROM contracts
 			WHERE (client_id=? OR freelancer_id=?)
-			  AND (status='completed' OR (status='resolved' AND COALESCE(released_kobo,0)>0))`,
-			refereeID, refereeID).Scan(&qualifying); err != nil {
+			  AND status IN ('completed','resolved')
+			  AND COALESCE(released_kobo,0)>=?`,
+			refereeID, refereeID, referralMinReleasedKobo).Scan(&qualifying); err != nil {
 			return err
 		}
 		if qualifying != 1 {
@@ -996,6 +1004,16 @@ func (s *Server) deliverPush(job pushJob) bool {
 	var banned int
 	if err := s.db.QueryRow(`SELECT is_banned FROM users WHERE id=?`, job.userID).Scan(&banned); err != nil || banned == 1 {
 		return finish("sent") // drop: recipient gone or banned
+	}
+	// Blocked pairs: a push queued before the block must not deliver
+	// after it (security kinds excepted).
+	if notificationCategory(job.kind) != "security" {
+		var actorID int64
+		if err := s.db.QueryRow(`SELECT actor_id FROM notifications WHERE id=?`,
+			job.notificationID).Scan(&actorID); err == nil && actorID != 0 &&
+			s.eitherBlocked(job.userID, actorID) {
+			return finish("sent")
+		}
 	}
 	// Item 9: per-category push prefs + quiet hours, checked at
 	// delivery so changing a preference also silences queued pushes.

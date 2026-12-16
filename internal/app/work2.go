@@ -1139,6 +1139,9 @@ func (s *Server) w2Tip(w http.ResponseWriter, r *http.Request, user *User) {
 			if c.Status != "in_progress" && c.Status != "completed" {
 				return nil, 409, "tips are only available on in-progress or completed contracts"
 			}
+			if escrowFrozenTx(tx, id) {
+				return nil, 409, "escrow is frozen for this contract — tips are blocked until an admin unfreezes it"
+			}
 			if balanceTx(tx, userAccount(user.ID)) < amount {
 				return nil, 400, "insufficient wallet balance for this tip"
 			}
@@ -1575,6 +1578,11 @@ func (s *Server) w2EditMessage(w http.ResponseWriter, r *http.Request, user *Use
 		fail(w, 400, "message must be 1-2,000 characters")
 		return
 	}
+	// Edits get the spam-link filter, same as post edits (features.go),
+	// so a clean message cannot be edited into a spam link drop.
+	if !s.checkSpamLinks(w, r, user, "message", body) {
+		return
+	}
 	res, err := s.db.Exec(`UPDATE messages SET body=?,edited_at=datetime('now')
 		WHERE id=? AND from_id=? AND COALESCE(deleted_at,'')=''`, body, pathID(r, "id"), user.ID)
 	if err != nil {
@@ -1962,6 +1970,10 @@ func (s *Server) w2CreateInterview(w http.ResponseWriter, r *http.Request, user 
 	title, ok := w2Text(in.Title, 150)
 	if !ok || in.RecipientID == user.ID || !s.w2UserExists(in.RecipientID) {
 		fail(w, 400, "a title and another member are required")
+		return
+	}
+	if s.eitherBlocked(user.ID, in.RecipientID) {
+		fail(w, 403, "you cannot schedule an interview with this member")
 		return
 	}
 	if len(in.Times) < 1 || len(in.Times) > 5 {

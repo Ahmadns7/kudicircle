@@ -404,7 +404,7 @@ export default function MessagesPage({ me, initialPeer, onInitialPeerConsumed, g
       {/* ---- Open thread: sticky header + sticky composer ---- */}
       {active ? (
         <section aria-label={`Conversation with ${active.name}`}
-          className="thread-in flex h-[calc(100dvh-15.5rem)] min-h-[24rem] min-w-0 flex-col md:h-auto md:min-h-0">
+          className="thread-in flex h-[calc(100dvh-15.5rem)] min-h-[24rem] min-w-0 flex-col [@media(max-height:640px)]:min-h-0 md:h-auto md:min-h-0">
           <header className="sticky top-0 z-10 flex shrink-0 items-center gap-1 border-b border-slate-200 bg-white/95 px-2 py-1.5 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95">
             <button onClick={closeThread} aria-label="Back to conversations"
               className="touch-target shrink-0 rounded-full text-xl font-bold text-amber-700 md:hidden">←</button>

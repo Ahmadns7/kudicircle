@@ -293,15 +293,22 @@ pre, code { max-width: 100%; overflow-x: auto; overflow-wrap: anywhere; }
 input, select, textarea { max-width: 100%; min-width: 0; }
 a, button { overflow-wrap: anywhere; }
 /* Long unbroken strings (URLs, refs, emails) wrap inside cards. */
-p, li, td, th, dd, dt { overflow-wrap: anywhere; }
+p, li, td, th, dd, dt, span, div, h1, h2, h3 { overflow-wrap: anywhere; }
+/* In @layer base so explicit height/width utilities on icons still win;
+   only unconstrained SVGs scale down with their container. */
+@layer base { svg { height: auto; } }
 /* iOS Safari zooms into inputs under 16px — keep form text 16px on
    phones (desktop keeps the smaller design size). */
 @media (max-width: 639px) {
   input, select, textarea { font-size: 16px; }
 }
-/* Touch devices: every tappable control is at least 44px tall. */
+/* Touch devices: every tappable control is at least 44px tall,
+   except .kc-compact controls whose visual size is the design
+   (badge chips, switch toggles, avatar/camera buttons) — inflating
+   those to 44px breaks the layouts they sit in. Primary actions
+   keep the full 44px hit area. */
 @media (pointer: coarse) {
-  button, select, [role="button"], summary { min-height: 44px; }
+  button:not(.kc-compact), select, [role="button"]:not(.kc-compact), summary { min-height: 44px; }
   input[type="checkbox"], input[type="radio"] { min-width: 24px; min-height: 24px; }
 }
 /* Very small phones: reclaim padding so content keeps breathing room. */

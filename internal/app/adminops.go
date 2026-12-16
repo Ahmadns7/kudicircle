@@ -730,8 +730,9 @@ func (s *Server) adminReleaseReferralReward(w http.ResponseWriter, r *http.Reque
 			var contractID int64
 			err := tx.QueryRow(`SELECT id FROM contracts
 				WHERE (client_id=? OR freelancer_id=?)
-				  AND (status='completed' OR (status='resolved' AND COALESCE(released_kobo,0)>0))
-				ORDER BY id ASC LIMIT 1`, refereeID, refereeID).Scan(&contractID)
+				  AND status IN ('completed','resolved')
+				  AND COALESCE(released_kobo,0)>=?
+				ORDER BY id ASC LIMIT 1`, refereeID, refereeID, referralMinReleasedKobo).Scan(&contractID)
 			if err != nil {
 				return nil, 409, "referee has not completed a qualifying contract yet"
 			}
