@@ -347,11 +347,11 @@ func TestSecExportPasswordPrivacyAndChecks(t *testing.T) {
 		t.Fatalf("second login = %d", status)
 	}
 	if status, _ := user.do("POST", "/api/security/change-password", map[string]any{
-		"currentPassword": "wrongpass1", "newPassword": "Str0ng!Pass99"}, ""); status != 401 {
+		"currentPassword": "wrongpass1", "newPassword": "Str0ng!Pass99", "confirmPassword": "Str0ng!Pass99"}, ""); status != 401 {
 		t.Fatalf("change pw wrong current = %d, want 401", status)
 	}
 	if status, _ := user.do("POST", "/api/security/change-password", map[string]any{
-		"currentPassword": "mango-tractor-42", "newPassword": "Password123!"}, ""); status != 400 {
+		"currentPassword": "mango-tractor-42", "newPassword": "Password123!", "confirmPassword": "Password123!"}, ""); status != 400 {
 		t.Fatalf("change pw to common = %d, want 400", status)
 	}
 	if status, body := user.do("POST", "/api/security/change-password", map[string]any{

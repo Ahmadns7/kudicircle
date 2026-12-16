@@ -461,6 +461,7 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
             </>
           )}
           {mode === 'signup' && <button onClick={() => switchMode('login')} className="block w-full">{t('auth.alreadyHave')}</button>}
+          {mode === 'reset' && <button onClick={() => switchMode('forgot')} className="block w-full">Link expired? Request a new reset link</button>}
           {(mode === 'forgot' || mode === 'reset') && <button onClick={() => switchMode('login')} className="block w-full">{t('auth.backToSignIn')}</button>}
         </div>
       </div>

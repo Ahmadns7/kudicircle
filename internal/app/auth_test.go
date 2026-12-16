@@ -425,7 +425,7 @@ func TestPasswordResetAndVerifyFlow(t *testing.T) {
 	}
 	// single use
 	status, _ = c.do("POST", "/api/auth/reset-password", map[string]any{
-		"token": token, "password": "anotherpass789",
+		"token": token, "password": "anotherpass789", "confirmPassword": "anotherpass789",
 	}, "")
 	if status != 400 {
 		t.Fatalf("reset reuse: %d", status)

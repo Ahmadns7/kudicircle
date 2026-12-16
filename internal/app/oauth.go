@@ -1068,9 +1068,15 @@ func (s *Server) oauthSetPassword(w http.ResponseWriter, r *http.Request, user *
 		Password        string `json:"password"`
 		ConfirmPassword string `json:"confirmPassword"`
 		TwoFactorCode   string `json:"twoFactorCode"`
+		TOTPCode        string `json:"totpCode"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		fail(w, 400, "invalid request")
+		return
+	}
+	if !s.rateLimitAuth(fmt.Sprintf("set-password:%d", user.ID), 5, time.Hour) ||
+		!s.rateLimitAuth("set-password-ip:"+s.clientIP(r), 10, time.Hour) {
+		fail(w, 429, "too many attempts, please try later")
 		return
 	}
 	var hasPassword int
@@ -1079,7 +1085,7 @@ func (s *Server) oauthSetPassword(w http.ResponseWriter, r *http.Request, user *
 		fail(w, 400, "you already have a password — use change password instead")
 		return
 	}
-	if in.ConfirmPassword != "" && in.ConfirmPassword != in.Password {
+	if in.ConfirmPassword == "" || in.ConfirmPassword != in.Password {
 		fail(w, 400, "passwords do not match")
 		return
 	}
@@ -1087,8 +1093,11 @@ func (s *Server) oauthSetPassword(w http.ResponseWriter, r *http.Request, user *
 		fail(w, 400, msg)
 		return
 	}
-	if s.totpEnabled(user.ID) && !s.verifySecondFactor(user.ID, in.TwoFactorCode) {
-		fail(w, 401, "enter the 6-digit code from your authenticator app")
+	code := in.TwoFactorCode
+	if code == "" {
+		code = in.TOTPCode
+	}
+	if !s.checkTOTPIfEnabled(w, r, user, "password_set", code) {
 		return
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)
@@ -1096,11 +1105,21 @@ func (s *Server) oauthSetPassword(w http.ResponseWriter, r *http.Request, user *
 		fail(w, 500, "could not set password")
 		return
 	}
-	if _, err := s.db.Exec(`UPDATE users SET password_hash=?,has_password=1 WHERE id=? AND has_password=0`,
-		string(hash), user.ID); err != nil {
+	res, err := s.db.Exec(`UPDATE users SET password_hash=?,has_password=1,password_changed_at=datetime('now') WHERE id=? AND has_password=0`,
+		string(hash), user.ID)
+	if err != nil {
 		fail(w, 500, "could not set password")
 		return
 	}
-	s.recordSecurityEventReq(r, user.ID, "password_set", "First password set on social account")
-	writeJSON(w, 200, map[string]bool{"ok": true})
+	if n, _ := res.RowsAffected(); n != 1 {
+		fail(w, 400, "you already have a password — use change password instead")
+		return
+	}
+	// A hijacked social session must not silently keep other devices:
+	// revoke other sessions and any outstanding reset/verify links.
+	s.revokeOtherSessions(r, user.ID)
+	s.invalidateAuthTokens(user.ID)
+	s.recordSecurityEventReq(r, user.ID, "password_set", "First password set on social account; other sessions signed out")
+	writeJSON(w, 200, map[string]any{"ok": true, "hasPassword": true,
+		"message": "Password set — you can now sign in with your email or username too. Other devices have been signed out."})
 }

@@ -33,7 +33,7 @@ const en = {
   // auth
   'auth.welcomeBack': 'Welcome back — sign in with your email or username.',
   'auth.createIntro': 'Create your account — feed, groups, freelance work, and private messaging.',
-  'auth.forgotIntro': 'Enter your email or username and we will create a reset link.',
+  'auth.forgotIntro': 'Enter your email or username and we will email you a reset link (expires in 1 hour). Signed up with Google/GitHub and have no password yet? This also sets your first password.',
   'auth.resetIntro': 'Choose a new password for your account.',
   'auth.yourName': 'Your name', 'auth.username': 'Username',
   'auth.email': 'Email', 'auth.emailOrUsername': 'Email or username',
@@ -135,7 +135,7 @@ const ha: Partial<Record<I18nKey, string>> = {
   'lang.choose': 'Zaɓi harshenka',
   'auth.welcomeBack': 'Barka da dawowa — shiga da imel ko sunan mai amfani.',
   'auth.createIntro': 'Ƙirƙiri asusunka — labarai, ƙungiyoyi, aiki mai zaman kansa, da saƙon sirri.',
-  'auth.forgotIntro': 'Shigar da imel ko sunan mai amfani, za mu ƙirƙiri hanyar sake saita kalmar sirri.',
+  'auth.forgotIntro': 'Shigar da imel ko sunan mai amfani, za mu aiko maka hanyar sake saiti ta imel (tana ƙarewa cikin awa 1). Ka shiga da Google/GitHub ba ka da kalmar sirri tukuna? Wannan ma zai saita maka ta farko.',
   'auth.resetIntro': 'Zaɓi sabuwar kalmar sirri don asusunka.',
   'auth.yourName': 'Sunanka', 'auth.username': 'Sunan mai amfani',
   'auth.email': 'Imel', 'auth.emailOrUsername': 'Imel ko sunan mai amfani',

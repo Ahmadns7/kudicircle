@@ -647,7 +647,10 @@ func (s *Server) secRecoveryRegenerate(w http.ResponseWriter, r *http.Request, u
 
 func (s *Server) secStatus(w http.ResponseWriter, r *http.Request, user *User) {
 	alerts, newDeviceOnly := s.loginAlertsEnabled(user.ID)
+	var hasPassword int
+	_ = s.db.QueryRow(`SELECT has_password FROM users WHERE id=?`, user.ID).Scan(&hasPassword)
 	writeJSON(w, 200, map[string]any{
+		"hasPassword":            hasPassword == 1,
 		"totpEnabled":            s.totpEnabled(user.ID),
 		"recoveryCodesRemaining": s.recoveryCodesRemaining(user.ID),
 		"emailVerified":          user.EmailVerified,
@@ -749,8 +752,15 @@ func (s *Server) secChangePassword(w http.ResponseWriter, r *http.Request, user 
 		fail(w, 400, "invalid request")
 		return
 	}
-	if in.ConfirmPassword != "" && in.ConfirmPassword != in.NewPassword {
+	if in.ConfirmPassword == "" || in.ConfirmPassword != in.NewPassword {
 		fail(w, 400, "passwords do not match")
+		return
+	}
+	// Social-only accounts have no current password to step up with.
+	var hasPassword int
+	_ = s.db.QueryRow(`SELECT has_password FROM users WHERE id=?`, user.ID).Scan(&hasPassword)
+	if hasPassword == 0 {
+		fail(w, 400, "you have no password yet — set one up first under Password in Security settings")
 		return
 	}
 	if in.NewPassword == in.CurrentPassword {

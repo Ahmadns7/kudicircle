@@ -1000,7 +1000,9 @@ func (s *Server) forgotPassword(w http.ResponseWriter, r *http.Request) {
 	var id int64
 	var email string
 	if err := s.db.QueryRow(`SELECT id,email FROM users WHERE lower(trim(email))=? OR lower(username)=? LIMIT 1`,
-		identifier, identifier).Scan(&id, &email); err == nil {
+		identifier, identifier).Scan(&id, &email); err == nil && !strings.HasSuffix(email, "@users.kudicircle.qd.je") {
+		// Placeholder emails (social accounts without a real mailbox, e.g.
+		// X) cannot receive a reset link; response stays generic either way.
 		// Per-account cooldown: at most one reset email per account
 		// per 5 minutes, so nobody can email-bomb a victim or keep
 		// invalidating their fresh reset link. Response stays generic.
@@ -1037,13 +1039,26 @@ func (s *Server) resetPassword(w http.ResponseWriter, r *http.Request) {
 		fail(w, 429, "too many attempts, please try later")
 		return
 	}
-	if in.ConfirmPassword != "" && in.ConfirmPassword != in.Password {
+	if in.ConfirmPassword == "" || in.ConfirmPassword != in.Password {
 		fail(w, 400, "passwords do not match")
 		return
 	}
 	if msg := passwordProblem(in.Password, "", ""); msg != "" {
 		fail(w, 400, msg)
 		return
+	}
+	// Peek (without consuming) so identity-based password rules can be
+	// checked before the single-use token is burned.
+	var peekID int64
+	var email, username string
+	_ = s.db.QueryRow(`SELECT u.id,u.email,u.username FROM auth_tokens t JOIN users u ON u.id=t.user_id
+		WHERE t.kind='reset' AND t.token_hash=? AND t.used_at='' AND t.expires_at > datetime('now')`,
+		hashToken("reset:"+strings.TrimSpace(in.Token))).Scan(&peekID, &email, &username)
+	if peekID != 0 {
+		if msg := passwordProblem(in.Password, email, username); msg != "" {
+			fail(w, 400, msg)
+			return
+		}
 	}
 	userID, ok := s.consumeAuthToken("reset", in.Token)
 	if !ok {
@@ -1055,12 +1070,17 @@ func (s *Server) resetPassword(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "could not reset password")
 		return
 	}
-	_, _ = s.db.Exec(`UPDATE users SET password_hash=?,has_password=1 WHERE id=?`, string(hash), userID)
+	// Resetting via an emailed link also proves mailbox ownership, and
+	// gives social-only accounts their first password.
+	if _, err := s.db.Exec(`UPDATE users SET password_hash=?,has_password=1,email_verified=1,password_changed_at=datetime('now') WHERE id=?`,
+		string(hash), userID); err != nil {
+		fail(w, 500, "could not reset password")
+		return
+	}
 	_, _ = s.db.Exec(`DELETE FROM sessions WHERE user_id=?`, userID) // sign out everywhere
 	s.invalidateAuthTokens(userID)                                   // older reset/verify links die too
-	var username string
-	_ = s.db.QueryRow(`SELECT username FROM users WHERE id=?`, userID).Scan(&username)
-	_, _ = s.db.Exec(`DELETE FROM login_attempts WHERE identifier=? AND success=0`, username)
+	_, _ = s.db.Exec(`DELETE FROM login_attempts WHERE success=0 AND identifier IN (?,?)`, username, email)
+	s.recordSecurityEventReq(r, userID, "password_reset", "password reset via emailed link; all sessions signed out")
 	writeJSON(w, 200, map[string]any{"ok": true, "message": "Password updated — please sign in with your new password."})
 }
 

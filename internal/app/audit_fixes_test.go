@@ -625,13 +625,13 @@ func TestAuditCredentialChangeInvalidatesTokens(t *testing.T) {
 	}
 	// Password change invalidates outstanding reset tokens.
 	if st, body := user.do("POST", "/api/security/change-password", map[string]any{
-		"currentPassword": "mango-tractor-42", "newPassword": "velvet-harbor-789",
+		"currentPassword": "mango-tractor-42", "newPassword": "velvet-harbor-789", "confirmPassword": "velvet-harbor-789",
 	}, ""); st != 200 {
 		t.Fatalf("change password: %d %v", st, body)
 	}
 	anon := &testClient{t: t, server: ts}
 	if st, _ := anon.do("POST", "/api/auth/reset-password", map[string]any{
-		"token": resetToken, "password": "another-pass-123",
+		"token": resetToken, "password": "another-pass-123", "confirmPassword": "another-pass-123",
 	}, ""); st != 400 {
 		t.Fatalf("reset with pre-change token = %d, want 400", st)
 	}

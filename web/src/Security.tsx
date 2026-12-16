@@ -17,6 +17,7 @@ const pretty = (s: string) => s.replaceAll('_', ' ').replace(/\b\w/g, (c) => c.t
 
 type Privacy = { visibility: string; discoverable: boolean; messagePolicy: string }
 type Status = {
+  hasPassword: boolean
   totpEnabled: boolean
   recoveryCodesRemaining: number
   emailVerified: boolean
@@ -67,10 +68,7 @@ type OAuthIdentity = {
 
 function ConnectedAccounts() {
   const [providers, setProviders] = useState<OAuthIdentity[]>([])
-  const [hasPassword, setHasPassword] = useState(true)
   const [loaded, setLoaded] = useState(false)
-  const [newPassword, setNewPassword] = useState('')
-  const [confirmPassword, setConfirmPassword] = useState('')
   const params = new URLSearchParams(window.location.search)
   const justLinked = params.get('oauth') === 'linked' ? params.get('provider') : null
   const linkError = params.get('oauthError')
@@ -79,14 +77,13 @@ function ConnectedAccounts() {
     try {
       const r = await api<{ providers: OAuthIdentity[]; hasPassword: boolean }>('/api/auth/oauth/identities')
       setProviders(r.providers)
-      setHasPassword(r.hasPassword)
     } catch { /* section stays empty */ } finally { setLoaded(true) }
   }, [])
   useEffect(() => { void load() }, [load])
 
   if (!loaded) return null
   const anyEnabled = providers.some((p) => p.enabled || p.linked)
-  if (!anyEnabled && hasPassword) return null
+  if (!anyEnabled) return null
 
   return (
     <Section title="Connected accounts"
@@ -133,34 +130,6 @@ function ConnectedAccounts() {
           </li>
         ))}
       </ul>
-      {!hasPassword && (
-        <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-900 dark:bg-amber-950/40">
-          <p className="text-sm font-semibold text-amber-800 dark:text-amber-200">
-            You signed up with a social account and have no password yet. Set one to also sign in with email,
-            and to unlock unlinking and other sensitive actions.
-          </p>
-          <Field label="New password">
-            <input type="password" autoComplete="new-password" value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)} className={input} />
-          </Field>
-          <Field label="Confirm password">
-            <input type="password" autoComplete="new-password" value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)} className={input} />
-          </Field>
-          <button type="button" className={btn} disabled={!newPassword || newPassword !== confirmPassword}
-            onClick={() => void act(async () => {
-              await api('/api/auth/set-password', {
-                method: 'POST',
-                body: JSON.stringify({ password: newPassword, confirmPassword }),
-              })
-              setNewPassword(''); setConfirmPassword('')
-              toast('Password set — you can now sign in with email too')
-              await load()
-            }, 'Could not set password')}>
-            Set password
-          </button>
-        </div>
-      )}
     </Section>
   )
 }
@@ -193,6 +162,7 @@ export default function SecurityCenter({ user }: { user: any }) {
   const [emailCode, setEmailCode] = useState('')
   const [uploadQuota, setUploadQuota] = useState<{ usedToday: number; dailyLimit: number; bytesUsedToday: number; dailyByteLimit: number } | null>(null)
   const [newPw, setNewPw] = useState('')
+  const [confirmPw, setConfirmPw] = useState('')
   const [newPwHint, setNewPwHint] = useState('')
   const [emailPw, setEmailPw] = useState('')
   const [newEmail, setNewEmail] = useState('')
@@ -347,6 +317,80 @@ export default function SecurityCenter({ user }: { user: any }) {
 
       <ConnectedAccounts />
 
+      {/* 4. Password: set up (social-only) or change/reset */}
+      {!status.hasPassword ? (
+        <Section title="🔑 Set up a password"
+          hint="You signed up with Google/GitHub (or another social account), so you have no password yet. Set one to also sign in with your email or username, and to unlock unlinking and other sensitive actions. Other devices will be signed out.">
+          <Field label="New password">
+            <input type="password" className={input} value={newPw} autoComplete="new-password"
+              onChange={(e) => void checkNewPassword(e.target.value)} />
+          </Field>
+          {newPwHint && <p className="text-sm text-slate-500" role="status">{newPwHint}</p>}
+          <Field label="Confirm password">
+            <input type="password" className={input} value={confirmPw} autoComplete="new-password"
+              onChange={(e) => setConfirmPw(e.target.value)} />
+          </Field>
+          {confirmPw && confirmPw !== newPw && <p className="text-sm font-semibold text-red-600">Passwords do not match</p>}
+          {status.totpEnabled && (
+            <Field label="Authenticator code (2FA is on)">
+              <input className={input} inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+                placeholder="Fresh 6-digit code" value={pwCode}
+                onChange={(e) => setPwCode(e.target.value.replace(/\D/g, ''))} />
+            </Field>
+          )}
+          <button type="button" className={btn}
+            disabled={busy || newPw.length < 8 || newPw !== confirmPw || (status.totpEnabled && pwCode.length !== 6)}
+            onClick={() => void run(async () => {
+              const r = await post<{ message: string }>('/api/auth/set-password', {
+                password: newPw, confirmPassword: confirmPw,
+                twoFactorCode: status.totpEnabled ? pwCode : undefined,
+              })
+              setNewPw(''); setConfirmPw(''); setNewPwHint(''); setPwCode('')
+              toast(r.message, 'success')
+              await load()
+            })}>
+            Set password
+          </button>
+        </Section>
+      ) : (
+        <Section title="🔑 Password"
+          hint="Change your password here. Forgot it? Sign out, tap 'Forgot your password?' on the sign-in screen, and we will email you a reset link (expires in 1 hour). Changing or resetting signs out other devices.">
+          <Field label="Current password">
+            <input type="password" className={input} value={curPw} autoComplete="current-password"
+              onChange={(e) => setCurPw(e.target.value)} />
+          </Field>
+          <Field label="New password">
+            <input type="password" className={input} value={newPw} autoComplete="new-password"
+              onChange={(e) => void checkNewPassword(e.target.value)} />
+          </Field>
+          {newPwHint && <p className="text-sm text-slate-500" role="status">{newPwHint}</p>}
+          <Field label="Confirm new password">
+            <input type="password" className={input} value={confirmPw} autoComplete="new-password"
+              onChange={(e) => setConfirmPw(e.target.value)} />
+          </Field>
+          {confirmPw && confirmPw !== newPw && <p className="text-sm font-semibold text-red-600">Passwords do not match</p>}
+          {status.totpEnabled && (
+            <Field label="Authenticator code (2FA is on)">
+              <input className={input} inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+                placeholder="Fresh 6-digit code" value={pwCode}
+                onChange={(e) => setPwCode(e.target.value.replace(/\D/g, ''))} />
+            </Field>
+          )}
+          <button type="button" className={btn}
+            disabled={busy || !curPw || newPw.length < 8 || newPw !== confirmPw || (status.totpEnabled && pwCode.length !== 6)}
+            onClick={() => void run(async () => {
+              await post('/api/security/change-password', {
+                currentPassword: curPw, newPassword: newPw, confirmPassword: confirmPw,
+                twoFactorCode: status.totpEnabled ? pwCode : undefined,
+              })
+              setCurPw(''); setNewPw(''); setConfirmPw(''); setNewPwHint(''); setPwCode('')
+              await load()
+            }, 'Password changed. Other devices signed out.')}>
+            Change password
+          </button>
+        </Section>
+      )}
+
       {/* 1-2. TOTP 2FA + recovery codes */}
       <Section title="Two-factor authentication (2FA)"
         hint={status.totpEnabled
@@ -445,37 +489,6 @@ export default function SecurityCenter({ user }: { user: any }) {
             </button>
           </div>
         )}
-      </Section>
-
-      {/* 4. Change password */}
-      <Section title="Change password" hint="Other devices will be signed out.">
-        <Field label="Current password">
-          <input type="password" className={input} value={curPw} autoComplete="current-password"
-            onChange={(e) => setCurPw(e.target.value)} />
-        </Field>
-        <Field label="New password">
-          <input type="password" className={input} value={newPw} autoComplete="new-password"
-            onChange={(e) => void checkNewPassword(e.target.value)} />
-        </Field>
-        {newPwHint && <p className="text-sm text-slate-500" role="status">{newPwHint}</p>}
-        {status.totpEnabled && (
-          <Field label="Authenticator code (2FA is on)">
-            <input className={input} inputMode="numeric" autoComplete="one-time-code" maxLength={6}
-              placeholder="Fresh 6-digit code" value={pwCode}
-              onChange={(e) => setPwCode(e.target.value.replace(/\D/g, ''))} />
-          </Field>
-        )}
-        <button type="button" className={btn} disabled={busy || !curPw || newPw.length < 8 || (status.totpEnabled && pwCode.length !== 6)}
-          onClick={() => void run(async () => {
-            await post('/api/security/change-password', {
-              currentPassword: curPw, newPassword: newPw, confirmPassword: newPw,
-              twoFactorCode: status.totpEnabled ? pwCode : undefined,
-            })
-            setCurPw(''); setNewPw(''); setNewPwHint(''); setPwCode('')
-            await load()
-          }, 'Password changed. Other devices signed out.')}>
-          Change password
-        </button>
       </Section>
 
       {/* 5. Change email */}
