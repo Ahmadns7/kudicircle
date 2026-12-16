@@ -569,6 +569,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerUserPickerRoutes(mux)  // search-as-you-type user picker (userpicker.go)
 	s.registerBadgeRoutes(mux)       // badges + profile README (badges.go)
 	s.registerMasterRoutes(mux)      // staff roles / master admin (master.go)
+	s.registerAssistantRoutes(mux)   // AI help assistant (assistant.go)
 	mux.HandleFunc("GET /uploads/", s.serveUpload)
 	mux.Handle("/", s.static())
 	return s.securityHeaders(s.apiGuard(mux))

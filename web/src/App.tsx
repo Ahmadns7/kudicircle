@@ -187,11 +187,16 @@ function RichText({ text }: { text: string }) {
     : <span key={i}>{part}</span>)}</>
 }
 
+const AssistantWidget = lazy(() => import('./Assistant'))
+
 export default function App() {
   return (
     <LanguageProvider>
       <ToastProvider>
         <AppInner />
+        <ErrorBoundary>
+          <Suspense fallback={null}><AssistantWidget /></Suspense>
+        </ErrorBoundary>
       </ToastProvider>
     </LanguageProvider>
   )
