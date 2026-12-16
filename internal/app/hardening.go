@@ -161,7 +161,18 @@ func (s *Server) apiGuard(next http.Handler) http.Handler {
 				return
 			}
 			if r.Body != nil {
-				r.Body = http.MaxBytesReader(w, r.Body, apiMaxBodyBytes)
+				// Media routes carry their own tighter per-kind caps in
+				// the handler; the blanket ceiling must not undercut
+				// them (it silently broke >17MB showcase videos).
+				limit := int64(apiMaxBodyBytes)
+				switch {
+				case r.URL.Path == "/api/upload/video":
+					limit = maxVideoBytes + maxVideoPosterByte + (1 << 20)
+				case strings.HasPrefix(r.URL.Path, "/api/messages/") &&
+					strings.HasSuffix(r.URL.Path, "/media"):
+					limit = dmBodyMaxBytes
+				}
+				r.Body = http.MaxBytesReader(w, r.Body, limit)
 			}
 		}
 		rec := &statusRecorder{ResponseWriter: w}

@@ -1373,6 +1373,8 @@ type w2Message struct {
 	ReadAt     string         `json:"readAt,omitempty"`
 	Reactions  map[string]int `json:"reactions"`
 	MyReaction string         `json:"myReaction,omitempty"`
+	// DM media (chatmedia.go); always present, empty for text-only.
+	Attachments []chatAttachment `json:"attachments"`
 }
 
 const w2MessageSelect = `
@@ -1419,6 +1421,7 @@ func (s *Server) w2ScanMessages(rows *sql.Rows, viewerID int64) []w2Message {
 		}
 		rrows.Close()
 	}
+	s.attachMessageMedia(out)
 	return out
 }
 
@@ -1441,6 +1444,10 @@ func (s *Server) w2ConversationList(w http.ResponseWriter, r *http.Request, user
 		LastDeleted   bool   `json:"lastDeleted"`
 		LastAt        string `json:"lastAt"`
 		Unread        int    `json:"unread"`
+		// Kind of the last message's attachment (chatmedia.go), so the
+		// list can preview "📷 Photo" instead of an empty caption.
+		LastAttachmentKind string `json:"lastAttachmentKind,omitempty"`
+		LastAttachmentName string `json:"lastAttachmentName,omitempty"`
 	}
 	rows, err := s.db.Query(`
 SELECT peer.id,peer.name,peer.username,peer.avatar_url,peer.status,
@@ -1454,7 +1461,11 @@ SELECT peer.id,peer.name,peer.username,peer.avatar_url,peer.status,
      AND u.id>COALESCE((SELECT cr.last_read_message_id FROM work2_conversation_reads cr
        WHERE cr.user_id=? AND cr.peer_id=peer.id),0)
      AND NOT EXISTS(SELECT 1 FROM work2_message_reads rd
-       WHERE rd.message_id=u.id AND rd.user_id=?))
+       WHERE rd.message_id=u.id AND rd.user_id=?)),
+ CASE WHEN COALESCE(m.deleted_at,'')<>'' THEN '' ELSE
+   COALESCE((SELECT a.kind FROM message_attachments a WHERE a.message_id=m.id ORDER BY a.id LIMIT 1),'') END,
+ CASE WHEN COALESCE(m.deleted_at,'')<>'' THEN '' ELSE
+   COALESCE((SELECT a.original_name FROM message_attachments a WHERE a.message_id=m.id ORDER BY a.id LIMIT 1),'') END
 FROM messages m
 JOIN users peer ON peer.id=CASE WHEN m.from_id=? THEN m.to_id ELSE m.from_id END
 WHERE (m.from_id=? OR m.to_id=?) AND m.moderation_hidden=0 AND peer.id<>?
@@ -1474,7 +1485,7 @@ ORDER BY m.id DESC LIMIT 100`,
 		var online, deleted int
 		if rows.Scan(&c.PeerID, &c.PeerName, &c.PeerUsername, &c.PeerAvatar, &c.PeerStatus,
 			&online, &c.LastMessageID, &c.LastFromID, &c.LastBody, &deleted, &c.LastAt,
-			&c.Unread) != nil {
+			&c.Unread, &c.LastAttachmentKind, &c.LastAttachmentName) != nil {
 			continue
 		}
 		c.PeerOnline = online == 1
@@ -1620,6 +1631,7 @@ func (s *Server) w2DeleteMessage(w http.ResponseWriter, r *http.Request, user *U
 	}
 	_, _ = s.db.Exec(`DELETE FROM work2_pinned_messages WHERE message_id=?`, pathID(r, "id"))
 	_, _ = s.db.Exec(`DELETE FROM work2_message_reactions WHERE message_id=?`, pathID(r, "id"))
+	s.purgeMessageAttachments(pathID(r, "id")) // DM media bytes go too (chatmedia.go)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
@@ -1788,8 +1800,10 @@ func (s *Server) w2SearchMessages(w http.ResponseWriter, r *http.Request, user *
 		PeerName string `json:"peerName"`
 	}
 	rows, err := s.db.Query(w2MessageSelect+`WHERE (m.from_id=? OR m.to_id=?)
-		AND COALESCE(m.deleted_at,'')='' AND m.moderation_hidden=0 AND m.body LIKE ? ESCAPE '\'
-		ORDER BY m.id DESC LIMIT 50`, user.ID, user.ID, user.ID, like)
+		AND COALESCE(m.deleted_at,'')='' AND m.moderation_hidden=0
+		AND (m.body LIKE ? ESCAPE '\' OR EXISTS(SELECT 1 FROM message_attachments a
+		  WHERE a.message_id=m.id AND a.original_name LIKE ? ESCAPE '\'))
+		ORDER BY m.id DESC LIMIT 50`, user.ID, user.ID, user.ID, like, like)
 	if err != nil {
 		fail(w, 500, "search failed")
 		return
