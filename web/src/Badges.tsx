@@ -312,7 +312,6 @@ export function BadgeChips({ userId, max = 4, size = 'sm', overflow = 'chip' }: 
         <button
           key={b.key}
           type="button"
-          role="listitem"
           title={`${badgeTitle(b)} — tap for badge info`}
           aria-label={`${badgeAriaLabel(b)}. Tap for badge info`}
           onClick={(e) => { e.stopPropagation(); setSelected(b) }}
@@ -325,7 +324,6 @@ export function BadgeChips({ userId, max = 4, size = 'sm', overflow = 'chip' }: 
       {extra > 0 && overflow === 'chip' && (
         <button
           type="button"
-          role="listitem"
           title={`More badges: ${hidden.map(badgeDisplayName).join(', ')} — tap to see all`}
           aria-label={`and ${extra} more ${extra === 1 ? 'badge' : 'badges'}: ${hidden.map(badgeDisplayName).join(', ')}. Tap to see all badges`}
           onClick={(e) => { e.stopPropagation(); setShowAll(true) }}

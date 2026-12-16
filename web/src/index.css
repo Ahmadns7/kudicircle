@@ -55,11 +55,12 @@
     --kc-skeleton-shine: #334155;
 }
 
+:root { --kc-header-h: 7.5rem; }
 html {
   scroll-behavior: smooth;
   overflow-x: clip;
   /* Keep anchored / skip-link targets clear of the sticky header. */
-  scroll-padding-top: 5rem;
+  scroll-padding-top: calc(var(--kc-header-h, 7.5rem) + 0.5rem);
 }
 
 body {
@@ -315,3 +316,6 @@ p, li, td, th, dd, dt, span, div, h1, h2, h3 { overflow-wrap: anywhere; }
 @media (max-width: 360px) {
   body { font-size: 14.5px; }
 }
+
+/* Anchored panels clear the measured sticky header (audit 2026-12-16). */
+.scroll-mt-24 { scroll-margin-top: calc(var(--kc-header-h, 7.5rem) + 0.5rem) !important; }

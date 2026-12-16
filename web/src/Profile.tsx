@@ -1274,7 +1274,7 @@ export function ProfilePage({ me, userId, username, postsContent, manageContent,
       ) : (
         <>
           {/* Sticky tab bar (below the app header) */}
-          <div className="sticky top-[7.25rem] z-[5] -mx-1 bg-slate-50/95 px-1 py-2 backdrop-blur md:top-[7.5rem] dark:bg-slate-950/95">
+          <div className="sticky top-[var(--kc-header-h,7.5rem)] z-[5] -mx-1 bg-slate-50/95 px-1 py-2 backdrop-blur dark:bg-slate-950/95">
             <div role="tablist" aria-label="Profile sections"
               className="flex gap-1.5 overflow-x-auto pb-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {tabs.map((t) => (

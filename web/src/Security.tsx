@@ -3,6 +3,7 @@ import { EmptyState, LogDetailSheet, PasswordField, ProfileLink, ViewSkeleton, a
 import { isStepUpCancelled, useStepUp } from './StepUp'
 import { VerifiedBadgePage } from './Trust'
 import { ProviderIcon } from './oauthIcons'
+import { passkeysSupported, registerPasskey, stepUpWithPasskey } from './passkey'
 
 // Batch A (features 1-20): Security Center — 2FA + recovery codes,
 // security activity, password/email change, deactivation, data export,
@@ -200,6 +201,142 @@ function TelegramConnect() {
   )
 }
 
+type PasskeyInfo = {
+  id: number; name: string; transports: string; synced: boolean
+  createdAt: string; lastUsedAt: string
+}
+
+function Passkeys({ hasPassword, totpEnabled }: { hasPassword: boolean; totpEnabled: boolean }) {
+  const { withStepUp, stepUpSheet } = useStepUp()
+  const [keys, setKeys] = useState<PasskeyInfo[]>([])
+  const [loaded, setLoaded] = useState(false)
+  const [supported, setSupported] = useState(true)
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const load = useCallback(async () => {
+    try {
+      const r = await api<{ passkeys: PasskeyInfo[]; supported: boolean }>('/api/security/passkeys')
+      setKeys(r.passkeys)
+      setSupported(r.supported)
+    } catch { /* section stays empty */ } finally { setLoaded(true) }
+  }, [])
+  useEffect(() => { void load() }, [load])
+
+  if (!loaded) return null
+  const deviceSupported = passkeysSupported()
+
+  return (
+    <Section title="🔐 Passkeys — fingerprint, face or PIN"
+      hint="Sign in and confirm sensitive actions with your fingerprint, face, or device PIN/password. The check happens on your device — KudiCircle never receives your fingerprint, face or PIN, only a signature. Passkeys can't be phished: they only work on the real KudiCircle site. Your password and authenticator app stay as backup.">
+      {!deviceSupported && (
+        <p role="status" className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+          This browser or device doesn't support passkeys yet. Try a recent Chrome, Safari, Edge or
+          Samsung Internet on your phone or computer. Your password and 2FA still work as normal.
+        </p>
+      )}
+      {deviceSupported && !supported && (
+        <p role="status" className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+          Passkeys work on the main address — open https://kudicircle.qd.je to add one.
+        </p>
+      )}
+      {keys.length > 0 && (
+        <ul className="space-y-2">
+          {keys.map((k) => (
+            <li key={k.id} className="flex flex-wrap items-center gap-3 rounded-2xl bg-slate-50 px-4 py-3 dark:bg-slate-800/60">
+              <span aria-hidden="true" className="text-xl">🔐</span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold text-slate-900 dark:text-white">{k.name}</span>
+                <span className="block text-xs text-slate-500">
+                  Added {k.createdAt} UTC{k.synced ? ' · synced passkey' : ''}
+                  {k.lastUsedAt ? ` · last used ${k.lastUsedAt} UTC` : ' · not used yet'}
+                </span>
+              </span>
+              <button type="button" className={btnGhost} disabled={busy}
+                onClick={() => {
+                  const next = window.prompt('Rename this passkey', k.name)?.trim()
+                  if (!next || next === k.name) return
+                  void act(async () => {
+                    await api(`/api/security/passkeys/${k.id}/rename`, {
+                      method: 'POST', body: JSON.stringify({ name: next }),
+                    })
+                    await load()
+                  }, 'Could not rename passkey')
+                }}>
+                Rename
+              </button>
+              <button type="button" className={btnDanger} disabled={busy}
+                onClick={() => {
+                  if (!window.confirm(`Remove "${k.name}"? That device will no longer sign in with fingerprint/face/PIN. Your password still works.`)) return
+                  void act(async () => {
+                    await withStepUp('remove this passkey', (creds) =>
+                      api(`/api/security/passkeys/${k.id}/delete`, {
+                        method: 'POST', body: JSON.stringify(creds),
+                      }))
+                    toast('Passkey removed')
+                    await load()
+                  }, 'Could not remove passkey')
+                }}>
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {deviceSupported && supported && (
+        <div className="space-y-3">
+          {!hasPassword && !totpEnabled && (
+            <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+              Set up a password first in the Password section below (Getting Started step 5) —
+              then you can add a passkey. This stops anyone with your signed-in session from
+              planting their own fingerprint on your account.
+            </p>
+          )}
+          <Field label="Name this passkey (optional)">
+            <input className={`${input} min-h-12 text-base`} value={name} maxLength={60}
+              placeholder="e.g. My phone, Laptop" onChange={(e) => setName(e.target.value)} />
+          </Field>
+          <button type="button" className={`${btn} min-h-11 w-full sm:w-auto`}
+            disabled={busy || (!hasPassword && !totpEnabled)}
+            onClick={() => void act(async () => {
+              setBusy(true)
+              try {
+                // Step-up first: password, or fresh authenticator code
+                // when 2FA is on. withStepUp retries with credentials;
+                // a fresh passkey grant also satisfies the server.
+                await withStepUp('add a passkey', async (creds) => {
+                  await registerPasskey(name.trim() || 'Passkey', creds)
+                })
+                setName('')
+                toast('Passkey added — you can now sign in with fingerprint, face or PIN', 'success')
+                await load()
+              } finally { setBusy(false) }
+            }, 'Could not add passkey')}>
+            {busy ? 'Waiting for your device…' : '＋ Add a passkey'}
+          </button>
+          {keys.length > 0 && (
+            <button type="button" className={`${btnGhost} min-h-11 w-full sm:w-auto`} disabled={busy}
+              onClick={() => void act(async () => {
+                setBusy(true)
+                try {
+                  await stepUpWithPasskey()
+                  toast('Confirmed with passkey — sensitive actions are unlocked for 5 minutes', 'success')
+                } finally { setBusy(false) }
+              }, 'Passkey confirmation did not work')}>
+              Test passkey confirmation
+            </button>
+          )}
+          <p className="text-xs text-slate-500">
+            Tip: add a passkey on each device you use. Synced passkeys (Google Password Manager,
+            iCloud Keychain) follow you to new devices automatically.
+          </p>
+        </div>
+      )}
+      {stepUpSheet}
+    </Section>
+  )
+}
+
 export default function SecurityCenter({ user }: { user: any }) {
   const [status, setStatus] = useState<Status | null>(null)
   const [checkup, setCheckup] = useState<Checkup | null>(null)
@@ -385,6 +522,8 @@ export default function SecurityCenter({ user }: { user: any }) {
       <ConnectedAccounts />
 
       <TelegramConnect />
+
+      <Passkeys hasPassword={status.hasPassword} totpEnabled={status.totpEnabled} />
 
       {/* 4. Password: set up (social-only) or change/reset */}
       {!status.hasPassword ? (

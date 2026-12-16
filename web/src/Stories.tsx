@@ -245,12 +245,13 @@ export function StoryViewer({ groups, startAuthor, meId, goProfile, onClose, onC
             <span className="text-white/60">· tap to see who</span>
           </button>
         ) : (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-2">
             <input aria-label={`Reply to ${story.author}'s story`} value={reply} maxLength={1000}
               onChange={(e) => setReply(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter' && reply.trim()) document.getElementById('story-reply-send')?.click() }}
               placeholder={`Reply to ${story.author.split(' ')[0]}…`}
-              className="min-h-11 min-w-0 flex-1 rounded-full border border-white/30 bg-transparent px-4 text-base outline-none placeholder:text-white/60 focus:border-amber-400" />
+              className="min-h-11 min-w-0 basis-full rounded-full sm:basis-auto sm:flex-1 border border-white/30 bg-transparent px-4 text-base outline-none placeholder:text-white/60 focus:border-amber-400" />
             {reply.trim() ? (
               <button id="story-reply-send" aria-label="Send reply" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-amber-500 text-lg font-bold"
                 onClick={() => void act(async () => {
@@ -258,10 +259,10 @@ export function StoryViewer({ groups, startAuthor, meId, goProfile, onClose, onC
                   setReply(''); toast('Reply sent 💬', 'success')
                 }, 'Could not send reply')}>➤</button>
             ) : (
-              <span className="flex shrink-0 gap-0.5">
+              <span className="flex shrink-0 flex-wrap gap-0.5">
                 {REACTIONS.map(([kind, emoji]) => (
                   <button key={kind} aria-label={`React ${kind}`} aria-pressed={myReaction === kind}
-                    className={`grid h-11 w-10 shrink-0 place-items-center rounded-full text-xl transition active:scale-125 ${myReaction === kind ? 'bg-white/20 ring-2 ring-amber-400' : ''}`}
+                    className={`grid h-11 w-11 shrink-0 place-items-center rounded-full text-xl transition active:scale-125 ${myReaction === kind ? 'bg-white/20 ring-2 ring-amber-400' : ''}`}
                     onClick={() => void act(async () => {
                       const r = await api<{ myReaction: string }>(`/api/stories/${story.id}/react`, { method: 'POST', body: JSON.stringify({ kind }) })
                       setMyReaction(r.myReaction)
@@ -269,6 +270,7 @@ export function StoryViewer({ groups, startAuthor, meId, goProfile, onClose, onC
                 ))}
               </span>
             )}
+            </div>
           </div>
         )}
       </div>

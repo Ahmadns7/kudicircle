@@ -319,7 +319,7 @@ export default function MessagesPage({ me, initialPeer, onInitialPeerConsumed, g
   const latestIncomingId = [...messages].reverse().find((m) => active && m.fromId === active.id)?.id ?? 0
 
   return (
-    <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm md:grid md:h-[calc(100dvh-11.5rem)] md:min-h-[30rem] md:grid-cols-[19rem_minmax(0,1fr)] dark:border-slate-800 dark:bg-slate-900">
+    <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm md:grid md:h-[calc(100dvh-var(--kc-header-h,7.5rem)-4rem)] md:min-h-[30rem] md:grid-cols-[19rem_minmax(0,1fr)] dark:border-slate-800 dark:bg-slate-900">
       {/* ---- Conversation list (full page on mobile) ---- */}
       <section aria-label="Conversations"
         className={`${active ? 'hidden md:flex' : 'flex'} min-h-0 flex-col md:border-r md:border-slate-200 dark:md:border-slate-800`}>

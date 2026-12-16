@@ -287,6 +287,7 @@ function AppInner() {
     if (failed) toast('Some content could not load — check your connection and try again', 'error')
   }, [])
 
+  const headerRef = useRef<HTMLElement | null>(null)
   const meRef = useRef<User | null>(null)
   const peopleRef = useRef<User[]>([])
   const viewRef = useRef<View>(view)
@@ -380,6 +381,15 @@ function AppInner() {
   }, [go, goFreelance])
 
   useEffect(() => { meRef.current = me }, [me])
+  useEffect(() => {
+    const el = headerRef.current
+    if (!el) return
+    const set = () => document.documentElement.style.setProperty('--kc-header-h', `${el.offsetHeight}px`)
+    set()
+    const ro = new ResizeObserver(set)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [me])
   useEffect(() => { peopleRef.current = people }, [people])
   useEffect(() => { viewRef.current = view }, [view])
 
@@ -720,7 +730,7 @@ function AppInner() {
       <div className="relative">
         {!authEntry && (
           <button onClick={() => setAuthMode(null)}
-            className="absolute left-4 top-4 z-10 inline-flex min-h-11 items-center rounded-full border border-slate-300 bg-white/90 px-4 py-2 text-sm font-bold text-slate-800 backdrop-blur hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900/90 dark:text-white dark:hover:bg-slate-800">
+            className="relative z-10 m-4 mb-0 inline-flex min-h-11 items-center rounded-full border border-slate-300 bg-white/90 px-4 py-2 text-sm font-bold text-slate-800 backdrop-blur hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900/90 dark:text-white dark:hover:bg-slate-800">
             ← KudiCircle home
           </button>
         )}
@@ -743,7 +753,7 @@ function AppInner() {
   return (
     <div className="min-h-dvh overflow-x-clip bg-slate-50 text-slate-700 dark:bg-slate-950 dark:text-slate-300">
       <a href="#main-content" className="skip-link">Skip to content</a>
-      <header className="sticky top-0 z-10 border-b border-slate-200/70 bg-white/85 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/85">
+      <header ref={headerRef} className="sticky top-0 z-10 border-b border-slate-200/70 bg-white/85 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/85">
         <div className="relative mx-auto flex max-w-6xl flex-wrap items-center gap-x-1.5 gap-y-2 pb-2.5 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-5 md:gap-2 md:pb-2.5 md:pt-[max(0.75rem,env(safe-area-inset-top))]">
           <button onClick={() => go({ kind: 'home' })} className="order-1 flex min-h-11 shrink-0 items-center gap-2 text-[17px] font-extrabold tracking-tight text-slate-900 md:order-1 dark:text-white">
             <span aria-hidden="true" className="grid h-8 w-8 place-items-center rounded-full bg-gradient-to-br from-amber-400 to-orange-600 text-sm text-white shadow-[0_1px_2px_rgb(217_119_6/0.35)]">◉</span>

@@ -215,6 +215,9 @@ func (s *Server) verifyUserPassword(userID int64, pw string) bool {
 
 // stepUp verifies the current password for a sensitive action.
 func (s *Server) stepUp(w http.ResponseWriter, r *http.Request, user *User, pw string) bool {
+	if s.passkeyStepUpFresh(r, user.ID) {
+		return true
+	}
 	limitKey := fmt.Sprintf("sec-stepup:%d", user.ID)
 	if !s.rateLimitPeek(limitKey, 10, 15*time.Minute) {
 		fail(w, 429, "too many attempts, please wait a few minutes")
@@ -696,6 +699,7 @@ func (s *Server) secStatus(w http.ResponseWriter, r *http.Request, user *User) {
 	writeJSON(w, 200, map[string]any{
 		"hasPassword":            hasPassword == 1,
 		"totpEnabled":            s.totpEnabled(user.ID),
+		"passkeyCount":           s.passkeyCount(user.ID),
 		"recoveryCodesRemaining": s.recoveryCodesRemaining(user.ID),
 		"emailVerified":          user.EmailVerified,
 		"email":                  user.Email,
@@ -976,12 +980,20 @@ WHERE token_hash=? AND used_at='' AND expires_at > datetime('now')`,
 func (s *Server) secDeactivate(w http.ResponseWriter, r *http.Request, user *User) {
 	var in struct {
 		Password string `json:"password"`
+		TOTPCode string `json:"totpCode"`
+		Code     string `json:"code"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		fail(w, 400, "invalid request")
 		return
 	}
+	if in.TOTPCode == "" {
+		in.TOTPCode = in.Code
+	}
 	if !s.stepUp(w, r, user, in.Password) {
+		return
+	}
+	if !s.checkTOTPIfEnabled(w, r, user, "deactivate", in.TOTPCode) {
 		return
 	}
 	if _, err := s.db.Exec(`UPDATE users SET deactivated_at=datetime('now'),last_seen='' WHERE id=?`, user.ID); err != nil {

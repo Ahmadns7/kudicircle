@@ -198,7 +198,9 @@ export default function AssistantWidget() {
     if (!open) return
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
     document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = prevOverflow }
   }, [open])
 
   async function ask(text: string) {
@@ -246,7 +248,7 @@ export default function AssistantWidget() {
       <article className="min-w-0 max-w-[86%] flex-1 rounded-3xl rounded-tl-md border border-slate-200/80 bg-slate-50 px-4 py-3 text-sm text-slate-800 shadow-sm dark:border-slate-700/60 dark:bg-slate-800/80 dark:text-slate-100">
         <header className="mb-1.5 flex items-baseline gap-2">
           <span className="font-extrabold text-slate-900 dark:text-white">Kudi</span>
-          <time className="text-[11px] text-slate-400" dateTime={new Date(m.at).toISOString()}>{timeLabel(m.at, ha)}</time>
+          <time className="text-[11px] text-slate-500 dark:text-slate-400" dateTime={new Date(m.at).toISOString()}>{timeLabel(m.at, ha)}</time>
         </header>
         <ChatMarkdown text={m.content} />
         <footer className="mt-2.5 flex justify-end border-t border-slate-200/70 pt-2 dark:border-slate-700/60">
@@ -270,7 +272,7 @@ export default function AssistantWidget() {
         type="button"
         onClick={() => setOpen(true)}
         aria-label={ha ? 'Tambayi Kudi, mataimakin KudiCircle' : 'Ask Kudi, the KudiCircle assistant'}
-        className="fixed right-4 bottom-[calc(6.25rem+env(safe-area-inset-bottom))] z-40 flex min-h-12 items-center gap-2 rounded-full bg-amber-600 py-1.5 pr-4 pl-1.5 font-bold text-white shadow-lg transition active:scale-95 md:bottom-6"
+        className="fixed right-4 bottom-[calc(6.25rem+env(safe-area-inset-bottom))] z-40 flex min-h-12 items-center gap-2 rounded-full bg-amber-700 py-1.5 pr-4 pl-1.5 font-bold text-white shadow-lg transition active:scale-95 md:bottom-6"
       >
         <KudiAvatar className="h-10 w-10 ring-white/80" />
         <span className="hidden sm:inline">{ha ? 'Tambayi Kudi' : 'Ask Kudi'}</span>
@@ -286,7 +288,7 @@ export default function AssistantWidget() {
               </span>
               <div className="min-w-0 flex-1">
                 <h2 className="font-extrabold text-slate-900 dark:text-white">Kudi</h2>
-                <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                <p className="truncate text-xs text-slate-500 dark:text-slate-500 dark:text-slate-400">
                   {busy
                     ? (ha ? 'Yana tunani…' : 'Thinking…')
                     : (ha ? 'Mataimakin KudiCircle · kuɗi test mode ne' : 'KudiCircle assistant · money is test mode')}
@@ -295,14 +297,14 @@ export default function AssistantWidget() {
               <button type="button" onClick={() => setOpen(false)} aria-label="Close assistant"
                 className="flex min-h-11 min-w-11 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">✕</button>
             </header>
-            <div ref={scrollRef} className="min-h-48 flex-1 space-y-4 overflow-y-auto bg-slate-50/60 px-3.5 py-4 dark:bg-slate-950/40">
+            <div ref={scrollRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto bg-slate-50/60 px-3.5 py-4 dark:bg-slate-950/40">
               {msgs.length === 0 && assistantCard({ id: 0, role: 'assistant', content: greeting, at: Date.now() })}
               {msgs.map((m) => m.role === 'assistant' ? assistantCard(m) : (
                 <div key={m.id} className="msg-in flex flex-col items-end">
-                  <div className="max-w-[85%] rounded-3xl rounded-br-md bg-amber-600 px-4 py-2.5 text-sm break-words whitespace-pre-wrap text-white shadow-sm">
+                  <div className="max-w-[85%] rounded-3xl rounded-br-md bg-amber-700 px-4 py-2.5 text-sm break-words whitespace-pre-wrap text-white shadow-sm">
                     {m.content}
                   </div>
-                  <time className="mt-1 pr-1 text-[11px] text-slate-400" dateTime={new Date(m.at).toISOString()}>
+                  <time className="mt-1 pr-1 text-[11px] text-slate-500 dark:text-slate-400" dateTime={new Date(m.at).toISOString()}>
                     {ha ? 'Kai' : 'You'} · {timeLabel(m.at, ha)}
                   </time>
                 </div>
@@ -312,7 +314,7 @@ export default function AssistantWidget() {
                   <KudiAvatar className="mt-1 h-9 w-9 animate-pulse ring-amber-500/60" />
                   <div className="rounded-3xl rounded-tl-md border border-slate-200/80 bg-slate-50 px-4 py-3 shadow-sm dark:border-slate-700/60 dark:bg-slate-800/80">
                     <p className="mb-1 text-sm font-extrabold text-slate-900 dark:text-white">Kudi</p>
-                    <p className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
+                    <p className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-500 dark:text-slate-400">
                       {ha ? 'Kudi yana tunani…' : 'Kudi is thinking…'}
                       <span aria-hidden="true" className="flex gap-1">
                         <span className="h-2 w-2 animate-bounce rounded-full bg-amber-500 [animation-delay:0ms]" />
@@ -353,11 +355,11 @@ export default function AssistantWidget() {
                 className="min-h-11 min-w-0 flex-1 rounded-full border border-slate-300 bg-white px-4 py-2.5 text-base text-slate-900 outline-none focus:border-amber-500 focus:ring-4 focus:ring-amber-500/10 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
               <button type="submit" disabled={busy || !input.trim()}
-                className="min-h-11 shrink-0 rounded-full bg-amber-600 px-5 py-2.5 font-bold text-white transition active:scale-95 disabled:opacity-50">
+                className="min-h-11 shrink-0 rounded-full bg-amber-700 px-5 py-2.5 font-bold text-white transition active:scale-95 disabled:opacity-50">
                 {ha ? 'Aika' : 'Send'}
               </button>
             </form>
-            <p className="px-4 pb-3 text-center text-[11px] text-slate-400">
+            <p className="px-4 pb-3 text-center text-[11px] text-slate-500 dark:text-slate-400">
               {ha ? 'Kudi na iya yin kuskure. Ba ya shiga asusu ko motsa kuɗi.' : 'Kudi can make mistakes. It cannot access accounts or move money.'}
             </p>
           </div>

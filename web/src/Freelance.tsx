@@ -430,7 +430,7 @@ export function WalletView({ me }: { me: Me }) {
       </header>
 
       {/* Balance hero */}
-      <section aria-label="Wallet balance" className="list-in relative overflow-hidden rounded-3xl bg-gradient-to-br from-amber-600 via-orange-600 to-amber-700 p-5 text-white shadow-[0_8px_24px_rgb(217_119_6/0.25)] dark:from-amber-700 dark:via-orange-700 dark:to-amber-800 sm:p-6">
+      <section aria-label="Wallet balance" className="list-in relative overflow-hidden rounded-3xl bg-gradient-to-br from-amber-700 via-orange-700 to-amber-800 p-5 text-white shadow-[0_8px_24px_rgb(217_119_6/0.25)] dark:from-amber-700 dark:via-orange-700 dark:to-amber-800 sm:p-6">
         <div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-white/10" />
         <div aria-hidden="true" className="pointer-events-none absolute -bottom-24 -left-10 h-48 w-48 rounded-full bg-black/10" />
         <div className="relative">

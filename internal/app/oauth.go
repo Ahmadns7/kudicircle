@@ -1009,11 +1009,23 @@ func (s *Server) oauthUnlink(w http.ResponseWriter, r *http.Request, user *User)
 		fail(w, 404, "unknown provider")
 		return
 	}
+	var in struct {
+		Password string `json:"password"`
+		TOTPCode string `json:"totpCode"`
+		Code     string `json:"code"`
+	}
+	_ = readJSON(r, &in) // body optional; step-up below enforces credentials
+	if in.TOTPCode == "" {
+		in.TOTPCode = in.Code
+	}
 	var hasPassword, identityCount int
 	_ = s.db.QueryRow(`SELECT has_password FROM users WHERE id=?`, user.ID).Scan(&hasPassword)
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM oauth_identities WHERE user_id=?`, user.ID).Scan(&identityCount)
 	if hasPassword == 0 && identityCount <= 1 {
 		fail(w, 400, "this is your only sign-in method — set a password first, then unlink")
+		return
+	}
+	if !s.checkStepUp(w, r, user, "oauth_unlink", in.Password, in.TOTPCode) {
 		return
 	}
 	res, err := s.db.Exec(`DELETE FROM oauth_identities WHERE user_id=? AND provider=?`, user.ID, key)
@@ -1025,7 +1037,8 @@ func (s *Server) oauthUnlink(w http.ResponseWriter, r *http.Request, user *User)
 		fail(w, 404, "that account is not linked")
 		return
 	}
-	s.recordSecurityEventReq(r, user.ID, "oauth_unlinked", p.Label+" account unlinked")
+	s.revokeOtherSessions(r, user.ID)
+	s.recordSecurityEventReq(r, user.ID, "oauth_unlinked", p.Label+" account unlinked; other sessions revoked")
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 

@@ -90,9 +90,9 @@ var assistantKB = []kbEntry{
 	{"marketplace", "marketplace market buy sell listing kasuwa saye sayar",
 		"The Marketplace is for naira listings with photos and categories. Browse/search/filter, message the seller (friends rule may apply — add them first if needed), and mark your item sold when done. Stay safe: meet in public places and use KudiCircle escrow contracts for services rather than paying strangers directly. Money features are test mode.",
 		"Marketplace don tallace-tallace ne da hotuna. Bincika, aika saƙo ga mai sayarwa, yi alamar sold idan an gama. Ka yi hankali: haɗu a wurin jama'a."},
-	{"security", "security safe 2fa two factor password hack scam tsaro",
-		"Protect your account: use a strong unique password, turn on two-factor authentication (2FA) in Settings → Security to earn the Locked Down badge, verify your email, and review active sessions. 2FA works with any authenticator app — Google Authenticator, Microsoft Authenticator, Authy, 1Password, Bitwarden: scan the QR code we show (or enter the secret manually, SHA1, 6 digits, 30 seconds), confirm with the 6-digit code, and save the 10 recovery codes somewhere safe. Signed up with Google/GitHub? Set a password first (Getting Started step 5), then enable 2FA. KudiCircle will never ask for your password, card or bank details — anyone who does is a scammer. Report/block from any post or profile menu.",
-		"Kare asusunka: yi amfani da password mai ƙarfi, kunna 2FA a Settings → Security — yana aiki da Google Authenticator, Microsoft Authenticator, Authy, 1Password da Bitwarden: duba QR code, tabbatar da lambar lambobi 6, ka adana recovery codes. Tabbatar da email. KudiCircle ba za ta taɓa neman password ko bayanan banki ba — duk wanda ya nema ɗan damfara ne."},
+	{"security", "security safe 2fa two factor password hack scam tsaro passkey fingerprint face pin biometric webauthn",
+		"Protect your account: use a strong unique password, turn on two-factor authentication (2FA) in Settings → Security to earn the Locked Down badge, verify your email, and review active sessions. 2FA works with any authenticator app — Google Authenticator, Microsoft Authenticator, Authy, 1Password, Bitwarden: scan the QR code we show (or enter the secret manually, SHA1, 6 digits, 30 seconds), confirm with the 6-digit code, and save the 10 recovery codes somewhere safe. Passkeys: Settings → Security → Passkeys lets you sign in and confirm sensitive actions with fingerprint, face or device PIN — the check happens on your device, KudiCircle never sees your fingerprint, face or PIN, and passkeys only work on the real site so they cannot be phished. Signed up with Google/GitHub? Set a password first (Getting Started step 5), then enable 2FA or add a passkey. KudiCircle will never ask for your password, card or bank details — anyone who does is a scammer. Report/block from any post or profile menu.",
+		"Kare asusunka: yi amfani da password mai ƙarfi, kunna 2FA ko ƙara passkey (yatsa, fuska ko PIN na na'ura) a Settings → Security — dubawar tana faruwa a na'urarka, KudiCircle ba ta ganin yatsanka, fuskarka ko PIN ɗinka — yana aiki da Google Authenticator, Microsoft Authenticator, Authy, 1Password da Bitwarden: duba QR code, tabbatar da lambar lambobi 6, ka adana recovery codes. Tabbatar da email. KudiCircle ba za ta taɓa neman password ko bayanan banki ba — duk wanda ya nema ɗan damfara ne."},
 	{"verification-badge", "identity verified verification badge get verified tabbatar da kai",
 		"Email Verified is free (confirm your email). Identity verification is handled by admins today — complete your profile and ask via Feedback/support. A paid Identity Verified badge (₦1,500 planned) and Plus/Pro tiers are in the revenue plan but NOT live yet; money is test mode, so don't pay anyone claiming to sell verification.",
 		"Email Verified kyauta ne. Tabbatar da identity admin ke yi a yanzu. Badge na biya (₦1,500) yana cikin shiri amma bai fara ba tukuna; kada ka biya kowa da'awar sayar da verification."},
@@ -292,13 +292,14 @@ func (s *Server) llmAnswer(ctx context.Context, lang, question string, history [
 	if !s.rateLimitAuth("assistant-global-llm", 120, 10*time.Minute) {
 		return ""
 	}
-	url := os.Getenv("AI_CHAT_URL")
-	if url == "" {
-		url = "http://127.0.0.1:20128/v1/chat/completions"
+	chatURL := os.Getenv("AI_CHAT_URL")
+	if chatURL == "" {
+		chatURL = "http://127.0.0.1:20128/v1/chat/completions"
 	}
 	// Only ever talk to a loopback router unless explicitly overridden
 	// with a full https URL by the operator.
-	if !strings.HasPrefix(url, "http://127.0.0.1") && !strings.HasPrefix(url, "http://localhost") && !strings.HasPrefix(url, "https://") {
+	if u, err := url.Parse(chatURL); err != nil || u.User != nil ||
+		!((u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost")) || u.Scheme == "https") {
 		return ""
 	}
 	key := os.Getenv("AI_CHAT_KEY")
@@ -344,13 +345,13 @@ func (s *Server) llmAnswer(ctx context.Context, lang, question string, history [
 	})
 	reqCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, url, bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, chatURL, bytes.NewReader(payload))
 	if err != nil {
 		return ""
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+key)
-	res, err := http.DefaultClient.Do(req)
+	res, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
 	if err != nil {
 		return ""
 	}

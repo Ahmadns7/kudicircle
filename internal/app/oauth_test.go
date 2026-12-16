@@ -407,7 +407,7 @@ func TestOAuthLinkUnlinkAndSetPassword(t *testing.T) {
 
 	client := &testClient{t: t, server: ts, cookie: sessionCookie + "=" + session.Value, userID: userID}
 	// Cannot unlink the only sign-in method.
-	if status, _ := client.do("DELETE", "/api/auth/oauth/x", nil, ""); status != 400 {
+	if status, _ := client.do("DELETE", "/api/auth/oauth/x", map[string]any{"password": "mango-tractor-42"}, ""); status != 400 {
 		t.Fatalf("unlink only method: %d, want 400", status)
 	}
 	// Set a first password, then unlink works.
@@ -415,7 +415,7 @@ func TestOAuthLinkUnlinkAndSetPassword(t *testing.T) {
 		map[string]any{"password": "mango-tractor-42", "confirmPassword": "mango-tractor-42"}, ""); status != 200 {
 		t.Fatalf("set-password: %d %v", status, body)
 	}
-	if status, _ := client.do("DELETE", "/api/auth/oauth/x", nil, ""); status != 200 {
+	if status, _ := client.do("DELETE", "/api/auth/oauth/x", map[string]any{"password": "mango-tractor-42"}, ""); status != 200 {
 		t.Fatalf("unlink after password: %d", status)
 	}
 	// Identities list reflects state and never carries secrets.

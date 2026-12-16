@@ -1172,6 +1172,10 @@ func (s *Server) getJob(w http.ResponseWriter, r *http.Request, user *User) {
 		fail(w, 404, "job not found")
 		return
 	}
+	if j.Status != "open" && j.ClientID != user.ID && !user.IsAdmin {
+		fail(w, 404, "job not found")
+		return
+	}
 	// Proposals: client and admins see all; a freelancer sees only their own.
 	rows, err := s.db.Query(`SELECT p.id,p.job_id,p.freelancer_id,u.name,u.username,u.avatar_url,p.message,
 		p.price_kobo,p.delivery_days,p.status,
