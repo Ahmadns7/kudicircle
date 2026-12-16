@@ -451,7 +451,7 @@ CREATE TABLE IF NOT EXISTS shouts(
 	if err := s.migrateGrowth(); err != nil {
 		return err
 	}
-	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migrateGroups, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage, s.migrateProfile, s.migrateStories, s.migrateVideo, s.migratePerf, s.migrateAbuse, s.migrateTxnRefs, s.migrateEscrowAdmin, s.migrateBadges, s.migrateMaster, s.migrateAutoFollow, s.migrateFun, s.migrateOAuth, s.migrateAuditFixes, s.migrateTelegram, s.migrateTelegram2, s.migrateTelegramChannel, s.migrateTelegramWelcome, s.migrateAffiliate, s.migratePasskeys, s.migrateExtras, s.migrateChatMedia, s.migrateAnalytics} {
+	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migrateGroups, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage, s.migrateProfile, s.migrateStories, s.migrateVideo, s.migratePerf, s.migrateAbuse, s.migrateTxnRefs, s.migrateEscrowAdmin, s.migrateBadges, s.migrateMaster, s.migrateAutoFollow, s.migrateFun, s.migrateOAuth, s.migrateAuditFixes, s.migrateTelegram, s.migrateTelegram2, s.migrateTelegramChannel, s.migrateTelegramWelcome, s.migrateAffiliate, s.migratePasskeys, s.migrateExtras, s.migrateChatMedia, s.migrateAnalytics, s.migrateReferralPlan} {
 		if err := m(); err != nil {
 			return err
 		}
@@ -577,22 +577,23 @@ func (s *Server) Handler() http.Handler {
 	s.registerProfileRoutes(mux)
 	s.registerStoryRoutes(mux)
 	s.registerVideoRoutes(mux)
-	s.registerAbuseRoutes(mux)       // admin abuse signals/blocklists (abuse.go)
-	s.registerAuditLogRoutes(mux)    // admin audit log + session devices (auditlog.go)
-	s.registerTxnRefRoutes(mux)      // txn references + invoice verify/QR (txnref.go)
-	s.registerEscrowAdminRoutes(mux) // admin escrow dashboard (escrow_admin.go)
-	s.registerUserPickerRoutes(mux)  // search-as-you-type user picker (userpicker.go)
-	s.registerBadgeRoutes(mux)       // badges + profile README (badges.go)
-	s.registerMasterRoutes(mux)      // staff roles / master admin (master.go)
-	s.registerAssistantRoutes(mux)   // AI help assistant (assistant.go)
-	s.registerFunRoutes(mux)         // fun hub: streak/quiz/wheel/points (fun.go)
-	s.registerOAuthRoutes(mux)       // social sign-in: Google/GitHub/Facebook/X (oauth.go)
-	s.registerTelegramRoutes(mux)    // Telegram bot webhook + linking (telegram.go)
-	s.registerAffiliateRoutes(mux)   // affiliate links + commission tracking (affiliate.go)
-	s.registerPasskeyRoutes(mux)     // passkeys/WebAuthn (passkey.go)
-	s.registerExtrasRoutes(mux)      // toolbox notes/tasks/links (extras.go)
-	s.registerChatMediaRoutes(mux)   // DM media: photos/video/voice/files (chatmedia.go)
-	s.registerAnalyticsRoutes(mux)   // admin analytics + page-visit beacon (analytics.go)
+	s.registerAbuseRoutes(mux)        // admin abuse signals/blocklists (abuse.go)
+	s.registerAuditLogRoutes(mux)     // admin audit log + session devices (auditlog.go)
+	s.registerTxnRefRoutes(mux)       // txn references + invoice verify/QR (txnref.go)
+	s.registerEscrowAdminRoutes(mux)  // admin escrow dashboard (escrow_admin.go)
+	s.registerUserPickerRoutes(mux)   // search-as-you-type user picker (userpicker.go)
+	s.registerBadgeRoutes(mux)        // badges + profile README (badges.go)
+	s.registerMasterRoutes(mux)       // staff roles / master admin (master.go)
+	s.registerAssistantRoutes(mux)    // AI help assistant (assistant.go)
+	s.registerFunRoutes(mux)          // fun hub: streak/quiz/wheel/points (fun.go)
+	s.registerOAuthRoutes(mux)        // social sign-in: Google/GitHub/Facebook/X (oauth.go)
+	s.registerTelegramRoutes(mux)     // Telegram bot webhook + linking (telegram.go)
+	s.registerAffiliateRoutes(mux)    // affiliate links + commission tracking (affiliate.go)
+	s.registerPasskeyRoutes(mux)      // passkeys/WebAuthn (passkey.go)
+	s.registerExtrasRoutes(mux)       // toolbox notes/tasks/links (extras.go)
+	s.registerChatMediaRoutes(mux)    // DM media: photos/video/voice/files (chatmedia.go)
+	s.registerAnalyticsRoutes(mux)    // admin analytics + page-visit beacon (analytics.go)
+	s.registerReferralPlanRoutes(mux) // full referral plan: credit/triggers (referral_plan.go)
 	mux.HandleFunc("GET /uploads/", s.serveUpload)
 	mux.Handle("/", s.static())
 	return s.securityHeaders(s.apiGuard(mux))

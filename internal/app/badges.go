@@ -199,6 +199,10 @@ var badgeCatalogDefs = []badgeDef{
 	{"community_voice", "Community Voice", "📣", "Active voice in the community", "Publish 25 posts", "community", "silver", false, false},
 	{"connector", "Connector", "🧑‍🤝‍🧑", "Builds real connections", "Reach 25 friends", "community", "bronze", false, false},
 	{"group_founder", "Group Founder", "🏠", "Started a community group", "Create a group with 10+ members", "community", "silver", false, false},
+	{"referral_connector", "Referral Connector", "🌱", "Invited friends who did real business", "Reach 1 rewarded referral", "community", "bronze", false, false},
+	{"referral_ambassador", "Referral Ambassador", "🔗", "Trusted KudiCircle ambassador", "Reach 10 rewarded referrals", "community", "silver", false, false},
+	{"referral_builder", "Community Builder", "📣", "Builds the KudiCircle community", "Reach 25 rewarded referrals", "community", "gold", false, false},
+	{"referral_champion", "Circle Champion", "👑", "Top KudiCircle referrer", "Reach 50 rewarded referrals", "community", "platinum", false, false},
 	// Engagement — auto-computed from likes/comments/shares given and
 	// received (see engagement section below; thresholds are tunable
 	// by the master via /api/master/badge-settings).
@@ -226,7 +230,7 @@ type badgeStats struct {
 	username, createdAt, adminSince                             string
 	completed, clientCompleted, ratingCount, repeatClients      int
 	ratingAvg                                                   float64
-	posts, friends, skillTests, auditActions                    int
+	posts, friends, skillTests, auditActions, rewardedReferrals int
 	biggestGroup                                                int
 	hasReadme                                                   bool
 	completion                                                  int
@@ -267,6 +271,8 @@ func (s *Server) loadBadgeStats(userID int64) (badgeStats, bool) {
 		userID, userID, userID, userID, userID, userID, userID, userID, userID, userID, userID).
 		Scan(&st.completed, &st.clientCompleted, &st.ratingAvg, &st.ratingCount, &st.repeatClients,
 			&st.posts, &st.friends, &st.skillTests, &st.auditActions, &st.biggestGroup)
+	_ = s.db.QueryRow(`SELECT COUNT(DISTINCT referee_id) FROM referral_rewards
+		WHERE referrer_id=? AND status IN ('pending','held','available')`, userID).Scan(&st.rewardedReferrals)
 	// Early adopter rank among real (non-test, non-demo) accounts.
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM users WHERE id<=? AND is_test=0
 		AND lower(email) NOT LIKE '%@demo.kudicircle.local' AND lower(username) NOT LIKE 'demo\_%' ESCAPE '\'`,
@@ -349,6 +355,14 @@ func autoBadge(key string, st badgeStats) (bool, *badgeProgress) {
 		return st.friends >= 25, prog(st.friends, 25, "friends")
 	case "group_founder":
 		return st.biggestGroup >= 10, prog(st.biggestGroup, 10, "members in your largest group")
+	case "referral_connector":
+		return st.rewardedReferrals >= 1, prog(st.rewardedReferrals, 1, "rewarded referrals")
+	case "referral_ambassador":
+		return st.rewardedReferrals >= 10, prog(st.rewardedReferrals, 10, "rewarded referrals")
+	case "referral_builder":
+		return st.rewardedReferrals >= 25, prog(st.rewardedReferrals, 25, "rewarded referrals")
+	case "referral_champion":
+		return st.rewardedReferrals >= 50, prog(st.rewardedReferrals, 50, "rewarded referrals")
 	}
 	return false, nil
 }

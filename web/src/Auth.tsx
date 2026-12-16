@@ -80,6 +80,16 @@ const REFERRAL_STORAGE_KEY = 'kudicircle:referralCode'
 
 /** Referral code from ?ref=CODE, persisted in sessionStorage so it
  *  survives landing -> signup navigation (and mode switches) in this tab. */
+/** Accept a bare code or a pasted referral link (…?ref=CODE). */
+function normalizeReferralCode(value: string): string {
+  const trimmed = value.trim().slice(0, 512)
+  const fromLink = trimmed.match(/[?&]ref=([^&#\s]+)/)?.[1]
+  if (fromLink) {
+    try { return decodeURIComponent(fromLink).trim().slice(0, 64) } catch { return fromLink.slice(0, 64) }
+  }
+  return trimmed.replace(/\s+/g, '').slice(0, 64)
+}
+
 function initialReferralCode(): string {
   try {
     const fromUrl = new URLSearchParams(window.location.search).get('ref')?.trim().slice(0, 64) ?? ''
@@ -160,7 +170,7 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
   /** Landing-page CTA target. A ?reset= / ?verify= link still wins over this. */
   initialMode?: 'login' | 'signup'
 }) {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const params = new URLSearchParams(window.location.search)
   const resetToken = params.get('reset') ?? ''
   const verifyToken = params.get('verify') ?? ''
@@ -188,6 +198,14 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
   const [busy, setBusy] = useState(false)
   const [honeypot, setHoneypot] = useState('')
   const [referralCode, setReferralCode] = useState(initialReferralCode)
+  const updateReferralCode = (value: string) => {
+    const code = normalizeReferralCode(value)
+    setReferralCode(code)
+    try {
+      if (code) window.sessionStorage.setItem(REFERRAL_STORAGE_KEY, code)
+      else window.sessionStorage.removeItem(REFERRAL_STORAGE_KEY)
+    } catch { /* private mode */ }
+  }
   const formStartedAt = useRef(Date.now())
 
   const switchMode = (m: Mode) => {
@@ -279,7 +297,7 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
           body: JSON.stringify({
             name: name.trim(), username: username.trim(), email: email.trim(),
             password, confirmPassword: confirm, rememberMe: remember,
-            ...(referralCode ? { referralCode } : {}), ...botFields(),
+            ...(referralCode.trim() ? { referralCode: referralCode.trim() } : {}), ...botFields(),
           }),
         })
         try { window.sessionStorage.removeItem(REFERRAL_STORAGE_KEY) } catch { /* private mode */ }
@@ -350,7 +368,7 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
         )}
         {mode === 'signup' && referralCode && (
           <p role="status" className="mt-4 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">
-            🎁 Referral code applied: {referralCode} — you and your inviter can each earn ₦500 after your first completed contract.
+            {lang === 'ha' ? `🎁 An saka code na gayyata: ${referralCode} — kai da mai gayyatarka za ku samu credit idan ka yi aiki na gaske (misali contract na farko). Test mode.` : `🎁 Referral code applied: ${referralCode} — you and your inviter can each earn credit when you do real business (for example, your first completed contract). Test mode.`}
           </p>
         )}
 
@@ -402,6 +420,21 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
               <div>
                 <label className={label} htmlFor="email">{t('auth.email')}</label>
                 <input id="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" className={`${input} mt-1`} />
+              </div>
+              <div>
+                <label className={label} htmlFor="referral-code">
+                  {lang === 'ha' ? 'Code na gayyata (idan akwai)' : 'Referral code (optional)'}
+                </label>
+                <input id="referral-code" autoComplete="off" autoCapitalize="none" autoCorrect="off"
+                  spellCheck={false} maxLength={512} value={referralCode}
+                  onChange={(e) => updateReferralCode(e.target.value)}
+                  placeholder={lang === 'ha' ? 'Saka code ko link ɗin gayyata' : 'Enter a code or paste a referral link'}
+                  aria-describedby="referral-code-hint" className={`${input} mt-1`} />
+                <p id="referral-code-hint" className="mt-1 text-left text-xs text-slate-500">
+                  {lang === 'ha'
+                    ? 'Idan wani ya gayyace ka, saka code ɗinsa a nan. Ana tabbatar da mai gayyata lokacin rajista — ba za a iya ƙara shi daga baya ba.'
+                    : 'Invited by someone? Enter their code here. Your referrer is fixed at signup and cannot be added later.'}
+                </p>
               </div>
             </>
           )}

@@ -260,21 +260,15 @@ func (s *Server) applyReferralCode(newUserID int64, newUserName, rawCode string)
 	}
 }
 
-// maybeRewardReferralTx pays the referral bonus when a contract completes.
-// It checks BOTH parties as potential referees. The caller must already
-// have transitioned the contract to completed/resolved inside tx (and, for
-// resolved, already released escrow so released_kobo reflects the share).
-// Qualifying completion: status completed/resolved with at least
-// referralMinReleasedKobo actually released. "First" counts
-// qualifying contracts involving the referee, including this one, so
-// a zero/small-release contract does not burn the bonus.
-// Idempotent: the pending->rewarded/capped transition is conditional and
-// only the winner posts ledger entries, all inside the caller's tx.
+// maybeRewardReferralTx creates pending Kudi Credit rewards when a
+// contract completes: scaled first-contract reward (7-day cooling) plus
+// 5%-of-commission lifetime share for 12 months. Credit is released by
+// processReferralRewards (referral_plan.go), never as withdrawable wallet.
 func maybeRewardReferralTx(tx *sql.Tx, contractID, clientID, freelancerID int64) error {
 	var status string
-	var released int64
-	if err := tx.QueryRow(`SELECT status,COALESCE(released_kobo,0) FROM contracts WHERE id=?`, contractID).
-		Scan(&status, &released); err != nil {
+	var released, amount int64
+	if err := tx.QueryRow(`SELECT status,COALESCE(released_kobo,0),amount_kobo FROM contracts WHERE id=?`, contractID).
+		Scan(&status, &released, &amount); err != nil {
 		return err
 	}
 	if (status != "completed" && status != "resolved") || released < referralMinReleasedKobo {
@@ -284,18 +278,27 @@ func maybeRewardReferralTx(tx *sql.Tx, contractID, clientID, freelancerID int64)
 	if freelancerID != clientID {
 		parties = append(parties, freelancerID)
 	}
+	commission := amount - released
+	if commission < 0 {
+		commission = 0
+	}
 	for _, refereeID := range parties {
-		var referralID, referrerID int64
-		err := tx.QueryRow(`SELECT id,referrer_id FROM referrals WHERE referee_id=? AND status='pending'`, refereeID).
-			Scan(&referralID, &referrerID)
+		other := clientID
+		if refereeID == clientID {
+			other = freelancerID
+		}
+		var referrerID int64
+		err := tx.QueryRow(`SELECT referrer_id FROM referrals WHERE referee_id=?`, refereeID).Scan(&referrerID)
 		if err == sql.ErrNoRows {
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		if referrerID == refereeID {
-			continue // CHECK constraint makes this impossible; guard anyway
+		if referrerID == other {
+			// Fake-contract guard: no reward when counterparty is referrer.
+			_, _ = tx.Exec(`UPDATE referrals SET flagged=1,flag_reason='first contract counterparty is referrer' WHERE referee_id=?`, refereeID)
+			continue
 		}
 		var qualifying int
 		if err := tx.QueryRow(`SELECT COUNT(*) FROM contracts
@@ -305,70 +308,48 @@ func maybeRewardReferralTx(tx *sql.Tx, contractID, clientID, freelancerID int64)
 			refereeID, refereeID, referralMinReleasedKobo).Scan(&qualifying); err != nil {
 			return err
 		}
-		if qualifying != 1 {
-			continue // not their first qualifying contract
-		}
-		var referrerBanned, refereeBanned int
-		if err := tx.QueryRow(`SELECT is_banned FROM users WHERE id=?`, referrerID).Scan(&referrerBanned); err != nil {
-			return err
-		}
-		if err := tx.QueryRow(`SELECT is_banned FROM users WHERE id=?`, refereeID).Scan(&refereeBanned); err != nil {
-			return err
-		}
-		if referrerBanned == 1 || refereeBanned == 1 {
-			continue // defer: leave pending
-		}
-		var rewarded int
-		if err := tx.QueryRow(`SELECT COUNT(*) FROM referrals WHERE referrer_id=? AND status='rewarded'`,
-			referrerID).Scan(&rewarded); err != nil {
-			return err
-		}
-		if rewarded >= referralCap {
-			_, err := tx.Exec(`UPDATE referrals SET status='capped',contract_id=?
-				WHERE id=? AND status='pending'`, contractID, referralID)
+		if qualifying == 1 {
+			reward := int64(referralBonusKobo)
+			if amount < 20000*100 {
+				reward = amount / 10
+				if reward < 100*100 {
+					reward = 100 * 100
+				}
+				if reward > referralBonusKobo {
+					reward = referralBonusKobo
+				}
+			}
+			rewardID, err := createReferralRewardTx(tx, refereeID, "first_contract",
+				fmt.Sprintf("contract:%d:referee:%d:first", contractID, refereeID),
+				reward, reward, commission, 7)
 			if err != nil {
 				return err
 			}
-			continue
+			if rewardID > 0 {
+				_, _ = tx.Exec(`UPDATE referrals SET contract_id=?,first_contract_reward_id=? WHERE referee_id=?`,
+					contractID, rewardID, refereeID)
+			}
+			if err := recordAffiliateCommissionTx(tx, refereeID, "contract", "referral_first_contract",
+				commission, fmt.Sprintf("contract:%d:referee:%d", contractID, refereeID)); err != nil {
+				return err
+			}
 		}
-		if hold := referralRewardHoldTx(tx, referralID, referrerID); hold != "" {
-			// Deferred, not lost: stays pending+flagged for admin
-			// review/release (adminops.go) or a later completion.
-			holdReferralTx(tx, referralID, hold)
-			continue
+		// Lifetime commission share: 5% of commission, 12 months.
+		var referralCreated string
+		_ = tx.QueryRow(`SELECT created_at FROM referrals WHERE referee_id=?`, refereeID).Scan(&referralCreated)
+		if t, e := time.Parse("2006-01-02 15:04:05", referralCreated); e == nil && time.Since(t) <= 365*24*time.Hour && commission > 0 {
+			if _, err := createReferralRewardTx(tx, refereeID, "commission_share",
+				fmt.Sprintf("contract:%d:referee:%d:commission", contractID, refereeID),
+				commission*5/100, 0, commission, 30); err != nil {
+				return err
+			}
 		}
-		res, err := tx.Exec(`UPDATE referrals SET status='rewarded',contract_id=?,bonus_kobo=?,
-			rewarded_at=datetime('now') WHERE id=? AND status='pending'`,
-			contractID, referralBonusKobo, referralID)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n != 1 {
-			continue // already rewarded/capped by a concurrent path
-		}
-		if _, err := postLedger(tx, "referral_bonus", refereeID, contractID,
-			2*referralBonusKobo, 0, "Referral bonus: ₦500 each (test mode)", []ledgerEntry{
-				{acctExternal, -2 * referralBonusKobo},
-				{userAccount(referrerID), referralBonusKobo},
-				{userAccount(refereeID), referralBonusKobo},
-			}); err != nil {
-			return err
-		}
-		// Affiliate groundwork: pending commission share of platform
-		// revenue (25% of the ~5% contract commission), test mode.
-		if err := recordAffiliateCommissionTx(tx, refereeID, "contract", "referral_first_contract",
-			released*500/10000, fmt.Sprintf("contract:%d:referee:%d", contractID, refereeID)); err != nil {
-			return err
-		}
-		notifyTx(tx, referrerID, refereeID, "referral_bonus",
-			"You earned a ₦500 referral bonus — your referral completed their first contract.", referralID)
-		notifyTx(tx, refereeID, referrerID, "referral_bonus",
-			"You earned a ₦500 referral bonus for completing your first contract.", referralID)
 	}
 	return nil
 }
 
 func (s *Server) myReferrals(w http.ResponseWriter, r *http.Request, user *User) {
+	s.processReferralRewards()
 	code, err := s.ensureReferralCode(user.ID)
 	if err != nil {
 		fail(w, 500, "could not load your referral code")
@@ -408,10 +389,107 @@ func (s *Server) myReferrals(w http.ResponseWriter, r *http.Request, user *User)
 		}
 		rows.Close()
 	}
+	// Full-plan extension: credit, tier, leaderboard, rewards, products.
+	var creditAvailable, creditPending, creditExpired int64
+	_ = s.db.QueryRow(`SELECT
+		COALESCE(SUM(CASE WHEN status='available' AND remaining_kobo>0 THEN remaining_kobo ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN status='pending' THEN remaining_kobo ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN status='expired' THEN amount_kobo ELSE 0 END),0)
+		FROM kudi_credit_lots WHERE user_id=?`, user.ID).Scan(&creditAvailable, &creditPending, &creditExpired)
+	lots := []map[string]any{}
+	if rows, err := s.db.Query(`SELECT amount_kobo,remaining_kobo,status,source,available_at,expires_at
+		FROM kudi_credit_lots WHERE user_id=? ORDER BY id DESC LIMIT 50`, user.ID); err == nil {
+		for rows.Next() {
+			var amt, rem int64
+			var st, src, avail, exp string
+			if rows.Scan(&amt, &rem, &st, &src, &avail, &exp) == nil {
+				lots = append(lots, map[string]any{"amountKobo": amt, "remainingKobo": rem,
+					"status": st, "source": src, "availableAt": avail, "expiresAt": exp})
+			}
+		}
+		rows.Close()
+	}
+	rewards := []map[string]any{}
+	if rows, err := s.db.Query(`SELECT trigger_kind,status,referrer_credit_kobo,referee_credit_kobo,release_at,hold_reason,created_at
+		FROM referral_rewards WHERE referrer_id=? OR referee_id=? ORDER BY id DESC LIMIT 50`, user.ID, user.ID); err == nil {
+		for rows.Next() {
+			var trig, st, rel, hold, created string
+			var rc, ec int64
+			if rows.Scan(&trig, &st, &rc, &ec, &rel, &hold, &created) == nil {
+				rewards = append(rewards, map[string]any{"trigger": trig, "status": st,
+					"referrerCreditKobo": rc, "refereeCreditKobo": ec, "releaseAt": rel,
+					"holdReason": hold, "createdAt": created})
+			}
+		}
+		rows.Close()
+	}
+	leaderboard := []map[string]any{}
+	if rows, err := s.db.Query(`SELECT u.name,u.username,COUNT(DISTINCT rr.referee_id) AS rewarded,
+		COALESCE(SUM(rr.referrer_credit_kobo),0)
+		FROM referral_rewards rr JOIN users u ON u.id=rr.referrer_id
+		WHERE rr.status IN ('pending','held','available') AND COALESCE(u.is_test,0)=0 AND u.is_banned=0
+		GROUP BY rr.referrer_id ORDER BY rewarded DESC,rr.id LIMIT 10`); err == nil {
+		for rows.Next() {
+			var name, username string
+			var rewarded, earnedCredit int64
+			if rows.Scan(&name, &username, &rewarded, &earnedCredit) == nil {
+				leaderboard = append(leaderboard, map[string]any{"name": name, "username": username,
+					"rewarded": rewarded, "earnedKobo": earnedCredit})
+			}
+		}
+		rows.Close()
+	}
+	products := []map[string]any{}
+	for _, key := range []string{"identity_verification", "business_verification", "plus", "pro"} {
+		p := referralProducts[key]
+		products = append(products, map[string]any{"key": p.Key, "name": p.Name,
+			"listKobo": p.ListKobo, "refereeDiscountKobo": p.RefereeDiscount,
+			"referrerCreditKobo": p.ReferrerCredit})
+	}
+	var subPlan, subStatus, subEnd string
+	_ = s.db.QueryRow(`SELECT plan,status,current_period_end FROM user_subscriptions WHERE user_id=?`, user.ID).
+		Scan(&subPlan, &subStatus, &subEnd)
+	var identityVerified, businessVerified int
+	_ = s.db.QueryRow(`SELECT COALESCE((SELECT identity_verified FROM freelancer_profiles WHERE user_id=?),0),
+		COALESCE(business_verified,0) FROM users WHERE id=?`, user.ID, user.ID).
+		Scan(&identityVerified, &businessVerified)
+	protectDeals := []map[string]any{}
+	if rows, err := s.db.Query(`SELECT pd.id,pd.amount_kobo,pd.fee_kobo,pd.status,pd.description,pd.created_at,
+		cu.username,pu.username FROM protect_deals pd
+		JOIN users cu ON cu.id=pd.creator_id JOIN users pu ON pu.id=pd.counterparty_id
+		WHERE pd.creator_id=? OR pd.counterparty_id=? ORDER BY pd.id DESC LIMIT 20`, user.ID, user.ID); err == nil {
+		for rows.Next() {
+			var id, amt, fee int64
+			var st, desc, created, creator, counterparty string
+			if rows.Scan(&id, &amt, &fee, &st, &desc, &created, &creator, &counterparty) == nil {
+				protectDeals = append(protectDeals, map[string]any{"id": id, "amountKobo": amt,
+					"feeKobo": fee, "status": st, "description": desc, "createdAt": created,
+					"creator": creator, "counterparty": counterparty})
+			}
+		}
+		rows.Close()
+	}
+	rewardedCount := int(counts["rewarded"])
+	var distinctRewarded int
+	_ = s.db.QueryRow(`SELECT COUNT(DISTINCT referee_id) FROM referral_rewards
+		WHERE referrer_id=? AND status IN ('pending','held','available')`, user.ID).Scan(&distinctRewarded)
+	if distinctRewarded > rewardedCount {
+		rewardedCount = distinctRewarded
+	}
+	tierName, tierBonusBps, tierNext := referralTier(rewardedCount)
 	writeJSON(w, 200, map[string]any{
-		"code": code, "link": "/?ref=" + code,
+		"code": code, "link": "/?ref=" + code, "qrUrl": "/api/me/referrals/qr.svg",
 		"bonusKobo": referralBonusKobo, "cap": referralCap,
 		"counts": counts, "earnedKobo": earned, "referrals": list,
+		"credit": map[string]any{"availableKobo": creditAvailable, "pendingKobo": creditPending,
+			"expiredKobo": creditExpired, "lots": lots, "expiryDays": creditExpiryDays,
+			"nonWithdrawable": true},
+		"tier": map[string]any{"name": tierName, "rewarded": rewardedCount,
+			"nextAt": tierNext, "bonusBps": tierBonusBps},
+		"leaderboard": leaderboard, "rewards": rewards, "products": products,
+		"subscription": map[string]any{"plan": subPlan, "status": subStatus, "currentPeriodEnd": subEnd},
+		"verification": map[string]any{"identityVerified": identityVerified == 1, "businessVerified": businessVerified == 1},
+		"protectDeals": protectDeals, "testMode": true,
 	})
 }
 
@@ -444,7 +522,7 @@ func (s *Server) adminAnalytics(w http.ResponseWriter, r *http.Request, user *Us
 		"gmvKobo":             scalar(`SELECT COALESCE(SUM(amount_kobo),0) FROM contracts WHERE status IN ('in_progress','delivered','completed','disputed','resolved')`),
 		"completedGmvKobo":    scalar(`SELECT COALESCE(SUM(amount_kobo),0) FROM contracts WHERE status IN ('completed','resolved')`),
 		"referrals":           scalar(`SELECT COUNT(*) FROM referrals`),
-		"referralBonusesKobo": scalar(`SELECT COALESCE(SUM(e.amount_kobo),0) FROM ledger_entries e JOIN ledger_transactions t ON t.id=e.tx_id WHERE t.kind='referral_bonus' AND e.account_id LIKE 'user:%'`),
+		"referralBonusesKobo": scalar(`SELECT COALESCE(SUM(amount_kobo),0) FROM kudi_credit_lots WHERE status IN ('available','spent') AND amount_kobo>0`),
 		"pushSubscriptions":   scalar(`SELECT COUNT(*) FROM push_subscriptions`),
 	}
 	contractsByState := map[string]int64{

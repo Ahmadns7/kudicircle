@@ -2293,9 +2293,14 @@ function MarketplaceView({ me, openChat, goProfile }: { me: User; openChat: (u: 
               <button onClick={() => goProfile(l.sellerId)} className="flex min-w-0 max-w-full items-center gap-2 text-sm font-semibold">
                 <Avatar user={{ name: l.seller, avatarUrl: l.sellerAvatar }} size="h-7 w-7 shrink-0" /><span className="truncate">{l.seller}</span>
               </button>
-              {l.sellerId !== me.id && !l.sold && (
-                <button onClick={() => openChat({ id: l.sellerId, name: l.seller, username: l.username, avatarUrl: l.sellerAvatar } as User)} className={`${btn} ml-auto`}>Message seller</button>
-              )}
+              {l.sellerId !== me.id && !l.sold && <>
+                <button onClick={() => openChat({ id: l.sellerId, name: l.seller, username: l.username, avatarUrl: l.sellerAvatar } as User)} className={chip}>Message seller</button>
+                {l.priceNaira > 0 && <button onClick={() => void act(async () => {
+                  if (!window.confirm(`Buy "${l.title}" for ₦${l.priceNaira.toLocaleString()}? Test mode — paid from your wallet/Kudi Credit, 3% marketplace commission (waived up to ₦1,000 on a referred seller's first sale).`)) return
+                  await api(`/api/listings/${l.id}/buy`, { method: 'POST', body: JSON.stringify({ useCredit: true, idempotencyKey: crypto.randomUUID() }) })
+                  toast('Purchase complete (test mode)', 'success'); await load()
+                }, 'Could not complete purchase')} className={`${btn} ml-auto`}>Buy now</button>}
+              </>}
               <ReportBlockMenu targetType="listing" targetId={l.id} ownerId={l.sellerId} meId={me.id} ownerName={l.seller} onBlocked={() => void load()} />
               {l.sellerId === me.id && <>
                 <button onClick={() => void act(async () => { await api(`/api/listings/${l.id}`, { method: 'PATCH', body: JSON.stringify({ sold: !l.sold }) }); await load() }, l.sold ? 'Could not mark available' : 'Could not mark sold')} className={`${chip} ml-auto`}>{l.sold ? 'Mark available' : 'Mark sold'}</button>

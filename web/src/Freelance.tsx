@@ -1270,7 +1270,7 @@ function JobsTab({ me, goProfile, openChat, goMine, openJobId }: {
                 <div className="mt-2 flex flex-wrap gap-2">
                   <button className={chip} disabled={openingId === j.id} onClick={() => open(j.id)}>{openingId === j.id ? t('jobs.opening') : t('jobs.viewProposals')}</button>
                   {j.status === 'open' && <button className={chip} onClick={async () => {
-                    try { await api(`/api/jobs/${j.id}/feature`, { method: 'POST', body: '{}' }, idem()); await load() } catch (e) { err(e) }
+                    try { await api(`/api/jobs/${j.id}/feature`, { method: 'POST', body: JSON.stringify({ useCredit: true }) }, idem()); await load() } catch (e) { err(e) }
                   }}>⭐ Feature (₦1,000 / 7 days)</button>}
                   {j.status !== 'filled' && <button className={chip} onClick={async () => {
                     try {
@@ -1823,7 +1823,7 @@ function MyFreelanceTab({ me }: { me: Me }) {
               }}>Edit</button>
               {sv.status === 'active' && (
                 <button className={chip} onClick={async () => {
-                  try { await api(`/api/services/${sv.id}/feature`, { method: 'POST', body: '{}' }, idem()); await load() } catch (e) { err(e) }
+                  try { await api(`/api/services/${sv.id}/feature`, { method: 'POST', body: JSON.stringify({ useCredit: true }) }, idem()); await load() } catch (e) { err(e) }
                 }}>⭐ Feature (₦1,000 / 7 days)</button>
               )}
               {sv.status === 'active' && (

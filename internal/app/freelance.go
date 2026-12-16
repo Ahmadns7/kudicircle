@@ -902,7 +902,8 @@ func (s *Server) hireService(w http.ResponseWriter, r *http.Request, user *User)
 
 // --- featured listings ---
 
-func (s *Server) featureListing(w http.ResponseWriter, r *http.Request, user *User, table, route string, id int64, key string) {
+func (s *Server) featureListing(w http.ResponseWriter, r *http.Request, user *User, table, route string, id int64, key string, useCredit ...bool) {
+	s.processReferralRewards()
 	s.runMoney(w, r, user, route, key, func(tx *sql.Tx) (map[string]any, int, string) {
 		var owner int64
 		var status, featuredUntil string
@@ -926,7 +927,28 @@ func (s *Server) featureListing(w http.ResponseWriter, r *http.Request, user *Us
 		if err != nil {
 			return nil, 500, "fee settings unavailable"
 		}
-		if balanceTx(tx, userAccount(user.ID)) < fees.FeaturedFlatKobo {
+		price := fees.FeaturedFlatKobo
+		discount := int64(0)
+		var priorBoosts int
+		_ = tx.QueryRow(`SELECT COUNT(*) FROM referral_purchases WHERE user_id=? AND product='featured_boost'`, user.ID).Scan(&priorBoosts)
+		firstBoost := priorBoosts == 0
+		if firstBoost && hasReferrerTx(tx, user.ID) {
+			discount = 20000
+			if discount > price {
+				discount = price
+			}
+			price -= discount
+		}
+		creditSpent := int64(0)
+		if len(useCredit) > 0 && useCredit[0] && price > 0 {
+			var err error
+			creditSpent, err = spendCreditTx(tx, user.ID, price, "Kudi Credit spent on featured boost")
+			if err != nil {
+				return nil, 500, "credit spend failed"
+			}
+		}
+		walletDue := price - creditSpent
+		if balanceTx(tx, userAccount(user.ID)) < walletDue {
 			return nil, 400, "insufficient balance"
 		}
 		base := time.Now().UTC()
@@ -934,17 +956,33 @@ func (s *Server) featureListing(w http.ResponseWriter, r *http.Request, user *Us
 			base = t
 		}
 		until := base.Add(time.Duration(fees.FeaturedDays) * 24 * time.Hour).Format("2006-01-02 15:04:05")
-		if _, err := postLedger(tx, "featured", user.ID, 0, fees.FeaturedFlatKobo, fees.FeaturedFlatKobo,
-			"Featured listing", []ledgerEntry{
-				{userAccount(user.ID), -fees.FeaturedFlatKobo},
-				{acctPlatform, fees.FeaturedFlatKobo},
-			}); err != nil {
-			return nil, 400, "insufficient balance"
+		entries := []ledgerEntry{{acctPlatform, price}}
+		if walletDue > 0 {
+			entries = append(entries, ledgerEntry{userAccount(user.ID), -walletDue})
+		}
+		if creditSpent > 0 {
+			entries = append(entries, ledgerEntry{acctPlatform, -creditSpent})
+		}
+		if price > 0 {
+			if _, err := postLedger(tx, "featured", user.ID, 0, price, price,
+				"Featured listing", entries); err != nil {
+				return nil, 400, "insufficient balance"
+			}
+		}
+		sourceRef := fmt.Sprintf("boost:%s:%d:%s", table, id, key)
+		if _, err := tx.Exec(`INSERT INTO referral_purchases(user_id,product,list_kobo,discount_kobo,credit_kobo,wallet_kobo,source_ref)
+			VALUES(?,'featured_boost',?,?,?,?,?)`, user.ID, fees.FeaturedFlatKobo, discount, creditSpent, walletDue, sourceRef); err != nil {
+			return nil, 500, "could not record boost purchase"
+		}
+		if firstBoost && price > 0 {
+			if _, err := createReferralRewardTx(tx, user.ID, "first_boost", sourceRef+":reward", 20000, 0, price, 7); err != nil {
+				return nil, 500, "referral reward failed"
+			}
 		}
 		if _, err := tx.Exec(`UPDATE `+table+` SET featured_until=?,updated_at=datetime('now') WHERE id=?`, until, id); err != nil {
 			return nil, 500, "could not feature listing"
 		}
-		return map[string]any{"ok": true, "featuredUntil": until, "feeKobo": fees.FeaturedFlatKobo}, 200, ""
+		return map[string]any{"ok": true, "featuredUntil": until, "feeKobo": price, "discountKobo": discount, "creditKobo": creditSpent}, 200, ""
 	})
 }
 
@@ -954,10 +992,11 @@ func (s *Server) featureService(w http.ResponseWriter, r *http.Request, user *Us
 	}
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	var in struct {
+		UseCredit      bool   `json:"useCredit"`
 		IdempotencyKey string `json:"idempotencyKey"`
 	}
 	_ = readJSON(r, &in)
-	s.featureListing(w, r, user, "services", "feature_service", id, idempotencyKey(r, in.IdempotencyKey))
+	s.featureListing(w, r, user, "services", "feature_service", id, idempotencyKey(r, in.IdempotencyKey), in.UseCredit)
 }
 
 func (s *Server) featureJob(w http.ResponseWriter, r *http.Request, user *User) {
@@ -966,10 +1005,11 @@ func (s *Server) featureJob(w http.ResponseWriter, r *http.Request, user *User) 
 	}
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	var in struct {
+		UseCredit      bool   `json:"useCredit"`
 		IdempotencyKey string `json:"idempotencyKey"`
 	}
 	_ = readJSON(r, &in)
-	s.featureListing(w, r, user, "jobs", "feature_job", id, idempotencyKey(r, in.IdempotencyKey))
+	s.featureListing(w, r, user, "jobs", "feature_job", id, idempotencyKey(r, in.IdempotencyKey), in.UseCredit)
 }
 
 // --- jobs & proposals ---
@@ -1608,6 +1648,9 @@ func refundEscrow(tx *sql.Tx, actor *User, c contract, kind, memo string) error 
 		{acctEscrow, -remaining},
 		{userAccount(c.ClientID), remaining},
 	})
+	if err == nil && c.ReleasedKobo == 0 {
+		err = clawbackReferralRewardsTx(tx, fmt.Sprintf("contract:%d:", c.ID), "contract escrow refunded")
+	}
 	return err
 }
 

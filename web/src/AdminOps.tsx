@@ -480,13 +480,17 @@ function ModerationTab() {
 function FlagsTab() {
   const [flags, setFlags] = useState<AbuseFlag[]>([])
   const [referrals, setReferrals] = useState<FlaggedReferral[]>([])
+  const [rewards, setRewards] = useState<{ id: number; trigger: string; status: string; holdReason: string; referrerCreditKobo: number; refereeCreditKobo: number; releaseAt: string; referrer: string; referee: string }[]>([])
+  const [verOrders, setVerOrders] = useState<{ id: number; kind: string; status: string; createdAt: string; name: string; username: string }[]>([])
   const { withStepUp, stepUpSheet } = useStepUp()
   const load = useCallback(async () => {
-    const [f, r] = await Promise.all([
+    const [f, r, rw, vo] = await Promise.all([
       api<{ flags: AbuseFlag[] }>('/api/admin/abuse-flags?status=open'),
       api<{ referrals: FlaggedReferral[] }>('/api/admin/referrals/flagged'),
+      api<{ rewards: typeof rewards }>('/api/admin/referral-rewards').catch(() => ({ rewards: [] })),
+      api<{ orders: typeof verOrders }>('/api/admin/verification-orders').catch(() => ({ orders: [] })),
     ])
-    setFlags(f.flags); setReferrals(r.referrals)
+    setFlags(f.flags); setReferrals(r.referrals); setRewards(rw.rewards); setVerOrders(vo.orders)
   }, [])
   useEffect(() => { load().catch(err) }, [load])
   const act = async (fn: () => Promise<unknown>, msg: string) => {
@@ -517,7 +521,7 @@ function FlagsTab() {
       {stepUpSheet}
       <section className={card} aria-label="Flagged referrals">
         <h2 className="font-extrabold text-slate-900 dark:text-white">Flagged referrals ({referrals.length})</h2>
-        <p className="mt-1 text-sm text-slate-500">Held rewards stay pending. Clear the flag if it looks like a shared household, then release the ₦500-each test-mode bonus.</p>
+        <p className="mt-1 text-sm text-slate-500">Held rewards stay pending. Clear the flag if it looks like a shared household, then release the first-contract Kudi Credit (test mode, non-withdrawable).</p>
         {referrals.length === 0 ? <div className="mt-4"><EmptyState title="No flagged referrals." /></div> : (
           <ul className="mt-4 space-y-3">
             {referrals.map((r) => (
@@ -538,6 +542,55 @@ function FlagsTab() {
                     }}>Release bonus</button>
                   )}
                 </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <section className={card} aria-label="Referral rewards review">
+        <h2 className="font-extrabold text-slate-900 dark:text-white">Referral rewards ({rewards.length})</h2>
+        <p className="mt-1 text-sm text-slate-500">Kudi Credit rewards by trigger. Release held rewards after review, or reject/claw back fraudulent ones. Test mode only.</p>
+        {rewards.length === 0 ? <div className="mt-4"><EmptyState title="No referral rewards yet." /></div> : (
+          <ul className="mt-4 space-y-3">
+            {rewards.slice(0, 50).map((r) => (
+              <li key={r.id} className="break-words rounded-2xl border border-slate-200 p-4 text-sm dark:border-slate-800">
+                <p><b>{pretty(r.trigger)}</b> <span className="text-slate-500">@{r.referrer} ← @{r.referee} · {r.status} · releases {r.releaseAt} UTC</span></p>
+                <p className="mt-1 text-slate-500">Referrer ₦{(r.referrerCreditKobo / 100).toLocaleString()} · Referee ₦{(r.refereeCreditKobo / 100).toLocaleString()}{r.holdReason ? ` · Held: ${r.holdReason}` : ''}</p>
+                {(r.status === 'held' || r.status === 'pending' || r.status === 'available') && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {r.status !== 'available' && <button className={btn} onClick={() => {
+                      const key = idem()
+                      void act(() => withStepUp('release this referral reward', (creds) =>
+                        api(`/api/admin/referral-rewards/${r.id}/review`, { method: 'POST', body: JSON.stringify({ action: 'release', ...creds }) }, key)), 'Reward released')
+                    }}>Release</button>}
+                    <button className={btnGhost} onClick={() => {
+                      const key = idem()
+                      void act(() => withStepUp('claw back this referral reward', (creds) =>
+                        api(`/api/admin/referral-rewards/${r.id}/review`, { method: 'POST', body: JSON.stringify({ action: 'clawback', reason: 'admin review', ...creds }) }, key)), 'Reward clawed back')
+                    }}>Reject / claw back</button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <section className={card} aria-label="Verification orders">
+        <h2 className="font-extrabold text-slate-900 dark:text-white">Verification orders ({verOrders.filter((o) => o.status === 'pending_admin').length} pending)</h2>
+        <p className="mt-1 text-sm text-slate-500">Identity/business verification is granted only after approval. Rejection refunds wallet + credit and claws back the referral reward.</p>
+        {verOrders.length === 0 ? <div className="mt-4"><EmptyState title="No verification orders yet." /></div> : (
+          <ul className="mt-4 space-y-3">
+            {verOrders.slice(0, 50).map((o) => (
+              <li key={o.id} className="break-words rounded-2xl border border-slate-200 p-4 text-sm dark:border-slate-800">
+                <p><b>{o.name}</b> <span className="text-slate-500">@{o.username} · {o.kind} · {o.status} · {o.createdAt} UTC</span></p>
+                {o.status === 'pending_admin' && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button className={btn} onClick={() => void act(
+                      () => api(`/api/admin/verification-orders/${o.id}/review`, { method: 'POST', body: JSON.stringify({ approve: true }) }), 'Verification approved')}>Approve</button>
+                    <button className={btnGhost} onClick={() => void act(
+                      () => api(`/api/admin/verification-orders/${o.id}/review`, { method: 'POST', body: JSON.stringify({ approve: false }) }), 'Verification rejected and refunded')}>Reject + refund</button>
+                  </div>
+                )}
               </li>
             ))}
           </ul>

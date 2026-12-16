@@ -439,16 +439,26 @@ func TestAuditReferralThreshold(t *testing.T) {
 	if got := referralStatus(); got == "rewarded" {
 		t.Fatal("below-threshold contract rewarded the referral")
 	}
-	// A qualifying release pays both sides.
+	// A qualifying release creates pending credit for both sides;
+	// after eligibility + cooling it releases as non-withdrawable credit.
 	reward(mkContract("completed", referralMinReleasedKobo))
+	if got := referralStatus(); got != "pending" {
+		t.Fatalf("qualifying contract: referral status = %q, want pending (cooling)", got)
+	}
+	if got := userBalance(s, referrer.userID); got != 0 {
+		t.Fatalf("referrer wallet = %d, want 0 (credit, not cash)", got)
+	}
+	_, _ = s.db.Exec(`UPDATE users SET email_verified=1,created_at=datetime('now','-2 days') WHERE id=?`, referee.userID)
+	_, _ = s.db.Exec(`UPDATE referral_rewards SET release_at=datetime('now','-1 hour') WHERE trigger_kind='first_contract'`)
+	s.processReferralRewards()
 	if got := referralStatus(); got != "rewarded" {
-		t.Fatalf("qualifying contract: referral status = %q, want rewarded", got)
+		t.Fatalf("after cooling: referral status = %q, want rewarded", got)
 	}
-	if got := userBalance(s, referrer.userID); got != referralBonusKobo {
-		t.Fatalf("referrer balance = %d, want %d", got, referralBonusKobo)
+	if got := balanceOf(t, s, creditAccount(referrer.userID)); got != referralBonusKobo {
+		t.Fatalf("referrer credit = %d, want %d", got, referralBonusKobo)
 	}
-	if got := userBalance(s, referee.userID); got != referralBonusKobo {
-		t.Fatalf("referee balance = %d, want %d", got, referralBonusKobo)
+	if got := balanceOf(t, s, creditAccount(referee.userID)); got != referralBonusKobo {
+		t.Fatalf("referee credit = %d, want %d", got, referralBonusKobo)
 	}
 }
 

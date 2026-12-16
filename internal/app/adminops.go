@@ -33,7 +33,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 )
 
@@ -727,53 +726,49 @@ func (s *Server) adminReleaseReferralReward(w http.ResponseWriter, r *http.Reque
 			if referrerID == user.ID || refereeID == user.ID {
 				return nil, 403, "you cannot release your own referral reward — another admin must do it"
 			}
-			var contractID int64
-			err := tx.QueryRow(`SELECT id FROM contracts
+			var contractID, released int64
+			err := tx.QueryRow(`SELECT id,COALESCE(released_kobo,0) FROM contracts
 				WHERE (client_id=? OR freelancer_id=?)
 				  AND status IN ('completed','resolved')
 				  AND COALESCE(released_kobo,0)>=?
-				ORDER BY id ASC LIMIT 1`, refereeID, refereeID, referralMinReleasedKobo).Scan(&contractID)
+				ORDER BY id ASC LIMIT 1`, refereeID, refereeID, referralMinReleasedKobo).Scan(&contractID, &released)
 			if err != nil {
 				return nil, 409, "referee has not completed a qualifying contract yet"
 			}
-			var rewarded int
-			_ = tx.QueryRow(`SELECT COUNT(*) FROM referrals WHERE referrer_id=? AND status='rewarded'`,
-				referrerID).Scan(&rewarded)
-			if rewarded >= referralCap {
-				return nil, 409, "referrer has reached the lifetime referral cap (" +
-					strconv.Itoa(referralCap) + ")"
-			}
 			if hold := referralRewardHoldTx(tx, id, referrerID); hold != "" {
-				// Cluster holds need clear-flag first; cap holds
-				// clear with time. Either way nothing pays now.
 				return nil, 409, "reward still held: " + hold
 			}
-			res, err := tx.Exec(`UPDATE referrals SET status='rewarded',contract_id=?,bonus_kobo=?,
-				rewarded_at=datetime('now'),flagged=0,flag_reason=''
-				WHERE id=? AND status='pending'`, contractID, referralBonusKobo, id)
-			if err != nil {
-				return nil, 500, "could not release reward"
+			// Ensure the pending first-contract credit exists (it may
+			// predate the credit engine), then clear the flag and make
+			// it releasable now. Eligibility (email + 24h) still applies
+			// inside the processor.
+			var existing int
+			_ = tx.QueryRow(`SELECT COUNT(*) FROM referral_rewards WHERE referral_id=? AND trigger_type='first_contract'`, id).Scan(&existing)
+			if existing == 0 {
+				amount := int64(referralBonusKobo)
+				if released < 2_000_000 {
+					amount = released / 10
+					if amount < 10_000 {
+						amount = 10_000
+					}
+					if amount > referralBonusKobo {
+						amount = referralBonusKobo
+					}
+				}
+				if _, err := createReferralRewardTx(tx, refereeID, "first_contract",
+					fmt.Sprintf("contract:%d:first", contractID), amount, amount, released, 0); err != nil {
+					return nil, 500, "could not create reward"
+				}
 			}
-			if n, _ := res.RowsAffected(); n != 1 {
-				return nil, 409, "referral is no longer pending"
-			}
-			if _, err := postLedger(tx, "referral_bonus", refereeID, contractID,
-				2*referralBonusKobo, 0, "Referral bonus: ₦500 each (test mode, admin-released)",
-				[]ledgerEntry{
-					{acctExternal, -2 * referralBonusKobo},
-					{userAccount(referrerID), referralBonusKobo},
-					{userAccount(refereeID), referralBonusKobo},
-				}); err != nil {
-				return nil, 500, "payout failed"
-			}
-			notifyTx(tx, referrerID, user.ID, "referral_bonus",
-				"You earned a ₦500 referral bonus — released after admin review.", id)
-			notifyTx(tx, refereeID, user.ID, "referral_bonus",
-				"You earned a ₦500 referral bonus — released after admin review.", id)
+			_, _ = tx.Exec(`UPDATE referrals SET flagged=0,flag_reason='',flag_cleared_at=datetime('now'),contract_id=? WHERE id=?`, contractID, id)
+			_, _ = tx.Exec(`UPDATE referral_rewards SET status='pending',hold_reason='',release_at=datetime('now')
+				WHERE referral_id=? AND trigger_type='first_contract' AND status IN ('pending','held')`, id)
+			processReferralRewardsTx(tx)
+			var newStatus string
+			_ = tx.QueryRow(`SELECT status FROM referrals WHERE id=?`, id).Scan(&newStatus)
 			recordAdminAuditTx(tx, user.ID, "referral.reward_released", "referral", id,
-				fmt.Sprintf("₦%d each to referrer %d and referee %d (test mode)",
-					referralBonusKobo/100, referrerID, refereeID))
-			return map[string]any{"ok": true, "id": id, "status": "rewarded",
+				fmt.Sprintf("first-contract Kudi Credit released after admin review for referrer %d and referee %d (test mode)", referrerID, refereeID))
+			return map[string]any{"ok": true, "id": id, "status": newStatus,
 				"bonusKobo": referralBonusKobo, "testMode": true}, 200, ""
 		})
 }

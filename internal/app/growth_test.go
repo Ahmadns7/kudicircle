@@ -627,14 +627,14 @@ func TestReferralBonusPaidExactlyOnce(t *testing.T) {
 	}
 	contractID := hireAcceptDeliverRelease(t, client, referee, serviceID, "c1")
 
-	// Freelancer net ₦4,750 + ₦500 bonus; referrer ₦500; platform ₦350.
+	// Cooling: wallet gets escrow only; ₦500 each is pending credit.
 	checks := map[string]int64{
-		userAccount(referee.userID):  475000 + referralBonusKobo,
-		userAccount(referrer.userID): referralBonusKobo,
+		userAccount(referee.userID):  475000,
+		userAccount(referrer.userID): 0,
 		userAccount(client.userID):   490000,
 		acctPlatform:                 35000,
 		acctEscrow:                   0,
-		acctExternal:                 -(1000000 + 2*referralBonusKobo),
+		acctExternal:                 -1000000,
 	}
 	for acct, want := range checks {
 		if got := balanceOf(t, s, acct); got != want {
@@ -645,8 +645,24 @@ func TestReferralBonusPaidExactlyOnce(t *testing.T) {
 	var bonusKobo, refContract int64
 	_ = s.db.QueryRow(`SELECT status,bonus_kobo,COALESCE(contract_id,0) FROM referrals WHERE referee_id=?`,
 		referee.userID).Scan(&refStatus, &bonusKobo, &refContract)
-	if refStatus != "rewarded" || bonusKobo != referralBonusKobo || refContract != contractID {
-		t.Fatalf("referral row = %s/%d/%d", refStatus, bonusKobo, refContract)
+	if refStatus != "pending" || refContract != contractID {
+		t.Fatalf("referral row during cooling = %s/%d/%d", refStatus, bonusKobo, refContract)
+	}
+	// Simulate eligibility + cooling elapsed, then lazy processing releases.
+	_, _ = s.db.Exec(`UPDATE users SET email_verified=1,created_at=datetime('now','-2 days') WHERE id=?`, referee.userID)
+	_, _ = s.db.Exec(`UPDATE referral_rewards SET release_at=datetime('now','-1 hour') WHERE trigger_kind='first_contract'`)
+	_, body = referrer.do("GET", "/api/me/referrals", nil, "")
+	_ = s.db.QueryRow(`SELECT status,bonus_kobo FROM referrals WHERE referee_id=?`, referee.userID).Scan(&refStatus, &bonusKobo)
+	if refStatus != "rewarded" || bonusKobo != referralBonusKobo {
+		t.Fatalf("referral row after release = %s/%d", refStatus, bonusKobo)
+	}
+	for _, uid := range []int64{referrer.userID, referee.userID} {
+		if got := balanceOf(t, s, creditAccount(uid)); got != referralBonusKobo {
+			t.Fatalf("credit balance %d = %d, want %d", uid, got, referralBonusKobo)
+		}
+	}
+	if got := balanceOf(t, s, acctExternal); got != -(1000000 + 2*referralBonusKobo) {
+		t.Fatalf("external after credit release = %d", got)
 	}
 	_, body = referrer.do("GET", "/api/me/referrals", nil, "")
 	counts = body["counts"].(map[string]any)
@@ -656,8 +672,8 @@ func TestReferralBonusPaidExactlyOnce(t *testing.T) {
 	for _, uid := range []int64{referrer.userID, referee.userID} {
 		var n int
 		_ = s.db.QueryRow(`SELECT COUNT(*) FROM notifications WHERE user_id=? AND kind='referral_bonus'`, uid).Scan(&n)
-		if n != 1 {
-			t.Fatalf("referral_bonus notifications for %d = %d, want 1", uid, n)
+		if n != 2 { // pending + available
+			t.Fatalf("referral_bonus notifications for %d = %d, want 2", uid, n)
 		}
 	}
 
@@ -668,23 +684,23 @@ func TestReferralBonusPaidExactlyOnce(t *testing.T) {
 	if status, _ := client.do("POST", fmt.Sprintf("/api/contracts/%d/release", contractID), map[string]any{}, "c1-rel-2"); status != 409 {
 		t.Fatalf("double release = %d, want 409", status)
 	}
-	if got := balanceOf(t, s, userAccount(referrer.userID)); got != referralBonusKobo {
-		t.Fatalf("referrer after replays = %d", got)
+	if got := balanceOf(t, s, creditAccount(referrer.userID)); got != referralBonusKobo {
+		t.Fatalf("referrer credit after replays = %d", got)
 	}
 
 	// Second completed contract: escrow pays, but no second bonus.
 	service2 := makeFreelancerWithService(t, referee, "1000")
 	hireAcceptDeliverRelease(t, client, referee, service2, "c2")
-	if got := balanceOf(t, s, userAccount(referrer.userID)); got != referralBonusKobo {
-		t.Fatalf("referrer after second contract = %d, want %d", got, referralBonusKobo)
+	if got := balanceOf(t, s, creditAccount(referrer.userID)); got != referralBonusKobo {
+		t.Fatalf("referrer credit after second contract = %d, want %d", got, referralBonusKobo)
 	}
-	if got, want := balanceOf(t, s, userAccount(referee.userID)), int64(475000+referralBonusKobo+95000); got != want {
+	if got, want := balanceOf(t, s, userAccount(referee.userID)), int64(475000+95000); got != want {
 		t.Fatalf("referee after second contract = %d, want %d", got, want)
 	}
 	var bonusTxs int
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM ledger_transactions WHERE kind='referral_bonus'`).Scan(&bonusTxs)
-	if bonusTxs != 1 {
-		t.Fatalf("referral_bonus ledger txs = %d, want 1", bonusTxs)
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM ledger_transactions WHERE kind='referral_credit'`).Scan(&bonusTxs)
+	if bonusTxs != 2 { // one lot per side
+		t.Fatalf("referral_credit ledger txs = %d, want 2", bonusTxs)
 	}
 	// Books still balance and analytics report the bonus total paid.
 	if status, body := admin.do("GET", "/api/admin/check-books", nil, ""); status != 200 || body["ok"] != true {
@@ -710,8 +726,8 @@ func TestReferralCap(t *testing.T) {
 		map[string]any{"referralCode": code})
 	client := signup(t, ts, "buyer@test.chat", "Buyer")
 
-	// Seed referralCap already-rewarded referrals for this referrer.
-	for i := 0; i < referralCap; i++ {
+	// Seed referralChampionCap already-rewarded referrals for this referrer.
+	for i := 0; i < referralChampionCap; i++ {
 		res, err := s.db.Exec(`INSERT INTO users(email,name,password_hash,username) VALUES(?,?,?,?)`,
 			fmt.Sprintf("dummy%d@test.chat", i), "Dummy", "x", fmt.Sprintf("dummy%d", i))
 		if err != nil {

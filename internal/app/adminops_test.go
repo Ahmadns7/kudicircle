@@ -279,6 +279,7 @@ func TestReferralFarmingClusterHeldAndReleased(t *testing.T) {
 	if len(flagged["referrals"].([]any)) == 0 {
 		t.Fatalf("flagged referrals empty: %v", flagged)
 	}
+	_, _ = s.db.Exec(`UPDATE users SET email_verified=1,created_at=datetime('now','-2 days') WHERE id=?`, referee.userID)
 	if st, b := admin.do("POST", fmt.Sprintf("/api/admin/referrals/%d/clear-flag", referralID),
 		map[string]any{}, ""); st != 200 {
 		t.Fatalf("clear flag: %d %v", st, b)
@@ -287,11 +288,14 @@ func TestReferralFarmingClusterHeldAndReleased(t *testing.T) {
 		map[string]any{"password": "mango-tractor-42"}, "rel-1"); st != 200 {
 		t.Fatalf("release reward: %d %v", st, b)
 	}
-	if got := balanceOf(t, s, userAccount(referrer.userID)); got != referralBonusKobo {
-		t.Fatalf("referrer after release = %d, want %d", got, referralBonusKobo)
+	if got := balanceOf(t, s, creditAccount(referrer.userID)); got != referralBonusKobo {
+		t.Fatalf("referrer credit after release = %d, want %d", got, referralBonusKobo)
 	}
-	if got, want := balanceOf(t, s, userAccount(referee.userID)), int64(475000+referralBonusKobo); got != want {
-		t.Fatalf("referee after release = %d, want %d", got, want)
+	if got := balanceOf(t, s, creditAccount(referee.userID)); got != referralBonusKobo {
+		t.Fatalf("referee credit after release = %d, want %d", got, referralBonusKobo)
+	}
+	if got := balanceOf(t, s, userAccount(referee.userID)); got != 475000 {
+		t.Fatalf("referee wallet after release = %d, want escrow only", got)
 	}
 	if st, _ := admin.do("POST", fmt.Sprintf("/api/admin/referrals/%d/release-reward", referralID),
 		map[string]any{"password": "mango-tractor-42"}, "rel-2"); st != 409 {
