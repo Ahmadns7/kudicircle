@@ -1217,14 +1217,17 @@ func (s *Server) atPollCallSignals(w http.ResponseWriter, r *http.Request, user 
 	writeJSON(w, 200, map[string]any{"signals": signals, "nextSince": nextSince})
 }
 
-// GET /api/calls/ice-config — public STUN always; TURN only when
-// TURN_URL (comma-separated allowed) is set in the environment, with
-// TURN_USERNAME/TURN_CREDENTIAL passed through when present. Nothing
-// is hardcoded and credentials are only returned to signed-in users.
+// GET /api/calls/ice-config — public STUN always; Metered Open Relay
+// TURN when METERED_TURN_APP/METERED_TURN_API_KEY are set (fetched
+// server-side, see turn_metered.go); static TURN when TURN_URL
+// (comma-separated allowed) is set, with TURN_USERNAME/
+// TURN_CREDENTIAL passed through when present. Nothing is hardcoded
+// and credentials are only returned to signed-in users.
 func (s *Server) atICEConfig(w http.ResponseWriter, r *http.Request, user *User) {
 	servers := []map[string]any{
 		{"urls": []string{"stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"}},
 	}
+	servers = append(servers, meteredTurnServers()...)
 	if turnURL := strings.TrimSpace(os.Getenv("TURN_URL")); turnURL != "" {
 		urls := []string{}
 		for _, u := range strings.Split(turnURL, ",") {
