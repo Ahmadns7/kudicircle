@@ -317,18 +317,49 @@ func totpCodeForCounter(secret []byte, counter int64) string {
 	return fmt.Sprintf("%06d", code%1000000)
 }
 
+// normalizeTOTPSecret tolerates how authenticator apps and humans
+// present base32 secrets: lower case, grouped with spaces or hyphens,
+// and optional padding.
+func normalizeTOTPSecret(secretB32 string) string {
+	secretB32 = strings.ToUpper(strings.TrimSpace(secretB32))
+	secretB32 = strings.NewReplacer(" ", "", "-", "", "=", "").Replace(secretB32)
+	return secretB32
+}
+
+func decodeTOTPSecret(secretB32 string) ([]byte, error) {
+	return totpBase32.DecodeString(normalizeTOTPSecret(secretB32))
+}
+
 func totpCodeAt(secretB32 string, t time.Time) (string, error) {
-	secret, err := totpBase32.DecodeString(strings.ToUpper(strings.TrimSpace(secretB32)))
+	secret, err := decodeTOTPSecret(secretB32)
 	if err != nil {
 		return "", err
 	}
 	return totpCodeForCounter(secret, t.Unix()/30), nil
 }
 
+// otpauthURL builds the standard Key URI (otpauth://) that every
+// authenticator app understands — Google Authenticator, Microsoft
+// Authenticator, Authy, 1Password, Bitwarden, FreeOTP, etc.
+// SHA1 / 6 digits / 30s period is the universally supported profile;
+// the label is "Issuer:account" with each part path-escaped (the
+// colon separator stays literal) and issuer repeated as a parameter.
+func otpauthURL(username, secret string) string {
+	label := "KudiCircle:" + url.PathEscape(username)
+	q := url.Values{}
+	q.Set("secret", normalizeTOTPSecret(secret))
+	q.Set("issuer", "KudiCircle")
+	q.Set("algorithm", "SHA1")
+	q.Set("digits", "6")
+	q.Set("period", "30")
+	return "otpauth://totp/" + label + "?" + q.Encode()
+}
+
 // verifyTOTPCode checks code against the ±1 step window and returns the
 // matched counter (for replay prevention).
 func verifyTOTPCode(secretB32, code string, now time.Time) (int64, bool) {
-	code = strings.TrimSpace(code)
+	// Apps display codes grouped ("123 456"); accept spaces/hyphens.
+	code = strings.NewReplacer(" ", "", "-", "").Replace(strings.TrimSpace(code))
 	if len(code) != 6 {
 		return 0, false
 	}
@@ -337,7 +368,7 @@ func verifyTOTPCode(secretB32, code string, now time.Time) (int64, bool) {
 			return 0, false
 		}
 	}
-	secret, err := totpBase32.DecodeString(strings.ToUpper(strings.TrimSpace(secretB32)))
+	secret, err := decodeTOTPSecret(secretB32)
 	if err != nil || len(secret) == 0 {
 		return 0, false
 	}
@@ -411,6 +442,14 @@ func (s *Server) secTOTPSetup(w http.ResponseWriter, r *http.Request, user *User
 		fail(w, 409, "two-factor authentication is already enabled — disable it first to set up a new authenticator")
 		return
 	}
+	var hasPassword int
+	_ = s.db.QueryRow(`SELECT has_password FROM users WHERE id=?`, user.ID).Scan(&hasPassword)
+	if hasPassword != 1 {
+		// Social-only accounts have no password to step up with yet;
+		// setting one is Getting Started step 5 and unlocks 2FA setup.
+		fail(w, 409, "set up a password first (Settings → Security → Password), then turn on 2FA")
+		return
+	}
 	if !s.stepUp(w, r, user, in.Password) {
 		return
 	}
@@ -429,13 +468,18 @@ func (s *Server) secTOTPSetup(w http.ResponseWriter, r *http.Request, user *User
 		fail(w, 500, "could not start 2FA setup")
 		return
 	}
-	label := url.QueryEscape("KudiCircle:" + user.Username)
-	otpauth := fmt.Sprintf("otpauth://totp/%s?secret=%s&issuer=KudiCircle&algorithm=SHA1&digits=6&period=30",
-		label, secret)
+	otpauth := otpauthURL(user.Username, secret)
+	qrSVG, qrErr := qrCodeSVGLabeled(otpauth, "KudiCircle two-factor authentication QR code")
+	if qrErr != nil {
+		qrSVG = "" // manual secret entry below still works
+	}
 	s.recordSecurityEventReq(r, user.ID, "totp_setup_started", "")
+	w.Header().Set("Cache-Control", "private, no-store")
 	writeJSON(w, 200, map[string]any{
-		"secret": secret, "otpauthUrl": otpauth,
-		"message": "Add this secret to your authenticator app, then confirm with a 6-digit code to enable 2FA.",
+		"secret": secret, "otpauthUrl": otpauth, "qrSvg": qrSVG,
+		"issuer": "KudiCircle", "account": user.Username,
+		"algorithm": "SHA1", "digits": 6, "period": 30,
+		"message": "Scan the QR code with your authenticator app (or enter the secret manually), then confirm with a 6-digit code to enable 2FA.",
 	})
 }
 

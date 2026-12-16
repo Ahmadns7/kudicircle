@@ -534,6 +534,10 @@ func (s *Server) invoiceQRCodeSVG(w http.ResponseWriter, r *http.Request, user *
 // qrCodeSVG renders content as a QR code SVG (run-length merged rows,
 // quiet zone included by the encoder's bitmap).
 func qrCodeSVG(content string) (string, error) {
+	return qrCodeSVGLabeled(content, "Verification QR code")
+}
+
+func qrCodeSVGLabeled(content, label string) (string, error) {
 	qr, err := qrcode.New(content, qrcode.Medium)
 	if err != nil {
 		return "", err
@@ -542,9 +546,9 @@ func qrCodeSVG(content string) (string, error) {
 	n := len(bitmap)
 	var b strings.Builder
 	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" `+
-		`width="256" height="256" role="img" aria-label="Invoice verification QR code">`+
-		`<title>Invoice verification QR code</title>`+
-		`<rect width="%d" height="%d" fill="#ffffff"/><path fill="#000000" d="`, n, n, n, n)
+		`width="256" height="256" role="img" aria-label="%s">`+
+		`<title>%s</title>`+
+		`<rect width="%d" height="%d" fill="#ffffff"/><path fill="#000000" d="`, n, n, html.EscapeString(label), html.EscapeString(label), n, n)
 	for y, row := range bitmap {
 		for x := 0; x < len(row); {
 			if !row[x] {

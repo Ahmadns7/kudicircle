@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { EmptyState, LogDetailSheet, ProfileLink, ViewSkeleton, act, api, btn, btnDanger, btnGhost, card, input, toast, type ApiError } from './ui'
+import { EmptyState, LogDetailSheet, PasswordField, ProfileLink, ViewSkeleton, act, api, btn, btnDanger, btnGhost, card, input, toast, type ApiError } from './ui'
 import { isStepUpCancelled, useStepUp } from './StepUp'
 import { VerifiedBadgePage } from './Trust'
 import { ProviderIcon } from './oauthIcons'
@@ -134,6 +134,69 @@ function ConnectedAccounts() {
   )
 }
 
+type TelegramStatus = {
+  enabled: boolean; botUsername: string; linked: boolean
+  tgUsername?: string; notificationsEnabled?: boolean; linkedAt?: string
+}
+
+function TelegramConnect() {
+  const [status, setStatus] = useState<TelegramStatus | null>(null)
+  const [busy, setBusy] = useState(false)
+  const load = useCallback(async () => {
+    try { setStatus(await api<TelegramStatus>('/api/telegram/status')) } catch { /* hidden */ }
+  }, [])
+  useEffect(() => { void load() }, [load])
+  if (!status?.enabled) return null
+  return (
+    <Section title="✈️ Telegram alerts"
+      hint={`Link @${status.botUsername} for instant proposal, escrow, dispute and badge alerts — plus /balance, /escrow, /refer and transaction verification in Telegram. The bot never asks for your password or OTP.`}>
+      {status.linked ? (
+        <>
+          <p role="status" className="rounded-2xl bg-green-50 px-4 py-3 text-sm font-semibold text-green-700 dark:bg-green-950 dark:text-green-300">
+            ✓ Linked{status.tgUsername ? ` as @${status.tgUsername}` : ''} · notifications {status.notificationsEnabled ? 'on' : 'off'}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={btnGhost} disabled={busy}
+              onClick={() => void act(async () => {
+                setBusy(true)
+                try {
+                  await api('/api/telegram/notifications', { method: 'POST', body: JSON.stringify({ enabled: !status.notificationsEnabled }) })
+                  await load()
+                } finally { setBusy(false) }
+              }, 'Could not update Telegram notifications')}>
+              {status.notificationsEnabled ? 'Pause notifications' : 'Resume notifications'}
+            </button>
+            <button type="button" className={btnDanger} disabled={busy}
+              onClick={() => {
+                if (!window.confirm('Unlink Telegram? Alerts will stop immediately.')) return
+                void act(async () => {
+                  await api('/api/telegram/link', { method: 'DELETE' })
+                  toast('Telegram unlinked')
+                  await load()
+                }, 'Could not unlink Telegram')
+              }}>
+              Unlink Telegram
+            </button>
+          </div>
+        </>
+      ) : (
+        <button type="button" className={btn} disabled={busy}
+          onClick={() => void act(async () => {
+            setBusy(true)
+            try {
+              const r = await api<{ url: string }>('/api/telegram/link-code', { method: 'POST', body: '{}' })
+              window.open(r.url, '_blank', 'noopener')
+              toast('Telegram opened — tap Start to finish linking (code valid 10 minutes)')
+              window.setTimeout(() => void load(), 8000)
+            } finally { setBusy(false) }
+          }, 'Could not create a Telegram link code')}>
+          Connect Telegram
+        </button>
+      )}
+    </Section>
+  )
+}
+
 export default function SecurityCenter({ user }: { user: any }) {
   const [status, setStatus] = useState<Status | null>(null)
   const [checkup, setCheckup] = useState<Checkup | null>(null)
@@ -152,6 +215,7 @@ export default function SecurityCenter({ user }: { user: any }) {
   const [totpPassword, setTotpPassword] = useState('')
   const [totpSecret, setTotpSecret] = useState('')
   const [totpUrl, setTotpUrl] = useState('')
+  const [totpQrSvg, setTotpQrSvg] = useState('')
   const [totpCode, setTotpCode] = useState('')
   const [totpConfirmCode, setTotpConfirmCode] = useState('')
   const { withStepUp, stepUpSheet } = useStepUp()
@@ -317,28 +381,28 @@ export default function SecurityCenter({ user }: { user: any }) {
 
       <ConnectedAccounts />
 
+      <TelegramConnect />
+
       {/* 4. Password: set up (social-only) or change/reset */}
       {!status.hasPassword ? (
         <Section title="🔑 Set up a password"
           hint="You signed up with Google/GitHub (or another social account), so you have no password yet. Set one to also sign in with your email or username, and to unlock unlinking and other sensitive actions. Other devices will be signed out.">
-          <Field label="New password">
-            <input type="password" className={input} value={newPw} autoComplete="new-password"
-              onChange={(e) => void checkNewPassword(e.target.value)} />
-          </Field>
+          <PasswordField label="New password" value={newPw} autoComplete="new-password"
+            placeholder="Choose a password" hint="At least 8 characters with a letter and a number."
+            showStrength onChange={(v) => void checkNewPassword(v)} />
           {newPwHint && <p className="text-sm text-slate-500" role="status">{newPwHint}</p>}
-          <Field label="Confirm password">
-            <input type="password" className={input} value={confirmPw} autoComplete="new-password"
-              onChange={(e) => setConfirmPw(e.target.value)} />
-          </Field>
-          {confirmPw && confirmPw !== newPw && <p className="text-sm font-semibold text-red-600">Passwords do not match</p>}
+          <PasswordField label="Confirm password" value={confirmPw} autoComplete="new-password"
+            placeholder="Type it again" onChange={setConfirmPw} />
+          {confirmPw && confirmPw !== newPw && <p role="alert" className="text-sm font-semibold text-red-600 dark:text-red-400">Passwords do not match</p>}
+          {confirmPw && confirmPw === newPw && newPw.length >= 8 && <p role="status" className="text-sm font-semibold text-green-700 dark:text-green-400">✓ Passwords match</p>}
           {status.totpEnabled && (
             <Field label="Authenticator code (2FA is on)">
-              <input className={input} inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+              <input className={`${input} min-h-12 text-base`} inputMode="numeric" autoComplete="one-time-code" maxLength={6}
                 placeholder="Fresh 6-digit code" value={pwCode}
                 onChange={(e) => setPwCode(e.target.value.replace(/\D/g, ''))} />
             </Field>
           )}
-          <button type="button" className={btn}
+          <button type="button" className={`${btn} min-h-11 w-full sm:w-auto`}
             disabled={busy || newPw.length < 8 || newPw !== confirmPw || (status.totpEnabled && pwCode.length !== 6)}
             onClick={() => void run(async () => {
               const r = await post<{ message: string }>('/api/auth/set-password', {
@@ -355,28 +419,24 @@ export default function SecurityCenter({ user }: { user: any }) {
       ) : (
         <Section title="🔑 Password"
           hint="Change your password here. Forgot it? Sign out, tap 'Forgot your password?' on the sign-in screen, and we will email you a reset link (expires in 1 hour). Changing or resetting signs out other devices.">
-          <Field label="Current password">
-            <input type="password" className={input} value={curPw} autoComplete="current-password"
-              onChange={(e) => setCurPw(e.target.value)} />
-          </Field>
-          <Field label="New password">
-            <input type="password" className={input} value={newPw} autoComplete="new-password"
-              onChange={(e) => void checkNewPassword(e.target.value)} />
-          </Field>
+          <PasswordField label="Current password" value={curPw} autoComplete="current-password"
+            placeholder="Your current password" onChange={setCurPw} />
+          <PasswordField label="New password" value={newPw} autoComplete="new-password"
+            placeholder="Choose a new password" hint="At least 8 characters with a letter and a number."
+            showStrength onChange={(v) => void checkNewPassword(v)} />
           {newPwHint && <p className="text-sm text-slate-500" role="status">{newPwHint}</p>}
-          <Field label="Confirm new password">
-            <input type="password" className={input} value={confirmPw} autoComplete="new-password"
-              onChange={(e) => setConfirmPw(e.target.value)} />
-          </Field>
-          {confirmPw && confirmPw !== newPw && <p className="text-sm font-semibold text-red-600">Passwords do not match</p>}
+          <PasswordField label="Confirm new password" value={confirmPw} autoComplete="new-password"
+            placeholder="Type it again" onChange={setConfirmPw} />
+          {confirmPw && confirmPw !== newPw && <p role="alert" className="text-sm font-semibold text-red-600 dark:text-red-400">Passwords do not match</p>}
+          {confirmPw && confirmPw === newPw && newPw.length >= 8 && <p role="status" className="text-sm font-semibold text-green-700 dark:text-green-400">✓ Passwords match</p>}
           {status.totpEnabled && (
             <Field label="Authenticator code (2FA is on)">
-              <input className={input} inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+              <input className={`${input} min-h-12 text-base`} inputMode="numeric" autoComplete="one-time-code" maxLength={6}
                 placeholder="Fresh 6-digit code" value={pwCode}
                 onChange={(e) => setPwCode(e.target.value.replace(/\D/g, ''))} />
             </Field>
           )}
-          <button type="button" className={btn}
+          <button type="button" className={`${btn} min-h-11 w-full sm:w-auto`}
             disabled={busy || !curPw || newPw.length < 8 || newPw !== confirmPw || (status.totpEnabled && pwCode.length !== 6)}
             onClick={() => void run(async () => {
               await post('/api/security/change-password', {
@@ -395,18 +455,30 @@ export default function SecurityCenter({ user }: { user: any }) {
       <Section title="Two-factor authentication (2FA)"
         hint={status.totpEnabled
           ? `2FA is on. ${status.recoveryCodesRemaining} recovery code(s) remaining.`
-          : 'Add a code from an authenticator app (Google Authenticator, Authy, etc.) at sign-in.'}>
-        {!status.totpEnabled && !totpSecret && (
+          : 'Works with any authenticator app — Google Authenticator, Microsoft Authenticator, Authy, 1Password, Bitwarden and more. Standard 6-digit codes that refresh every 30 seconds.'}>
+        {!status.totpEnabled && !status.hasPassword && (
+          <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+            You signed up with Google/GitHub and have no password yet. Set one up first in the
+            Password section above (Getting Started step 5), then come back here to turn on 2FA.
+          </p>
+        )}
+        {!status.totpEnabled && status.hasPassword && !totpSecret && (
           <div className="space-y-3">
+            <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-600 dark:text-slate-300">
+              <li>Install an authenticator app if you don't have one (Google Authenticator, Microsoft Authenticator, Authy, 1Password or Bitwarden).</li>
+              <li>Confirm your password below — we'll show a QR code.</li>
+              <li>Scan it with the app, then enter the 6-digit code it shows.</li>
+            </ol>
             <Field label="Confirm your password to start setup">
               <input type="password" className={input} value={totpPassword} autoComplete="current-password"
                 onChange={(e) => setTotpPassword(e.target.value)} />
             </Field>
             <button type="button" className={btn} disabled={busy || !totpPassword}
               onClick={() => void run(async () => {
-                const r = await post<{ secret: string; otpauthUrl: string }>('/api/security/totp/setup', { password: totpPassword })
+                const r = await post<{ secret: string; otpauthUrl: string; qrSvg?: string }>('/api/security/totp/setup', { password: totpPassword })
                 setTotpSecret(r.secret)
                 setTotpUrl(r.otpauthUrl)
+                setTotpQrSvg(r.qrSvg ?? '')
                 setTotpPassword('')
               })}>
               Set up 2FA
@@ -415,20 +487,58 @@ export default function SecurityCenter({ user }: { user: any }) {
         )}
         {!status.totpEnabled && totpSecret && (
           <div className="space-y-3">
-            <p className="text-sm">
-              Add this secret to your authenticator app, then enter the 6-digit code it shows.
+            <p className="text-sm font-semibold">Step 1 — Scan this QR code with your authenticator app</p>
+            {totpQrSvg ? (
+              <img
+                src={`data:image/svg+xml;utf8,${encodeURIComponent(totpQrSvg)}`}
+                alt="QR code to add KudiCircle to your authenticator app"
+                width={208} height={208}
+                className="mx-auto block rounded-2xl bg-white p-2"
+              />
+            ) : (
+              <p className="text-sm text-slate-500">QR code unavailable — use the manual secret below.</p>
+            )}
+            <p className="text-center text-xs text-slate-500">
+              On this same phone?{' '}
+              <a href={totpUrl} className="font-semibold text-orange-600 underline dark:text-orange-400">
+                Tap to open in your authenticator app
+              </a>
             </p>
-            <p className="break-all rounded-2xl bg-slate-100 px-4 py-3 font-mono text-sm dark:bg-slate-800">{totpSecret}</p>
-            <p className="break-all text-xs text-slate-500">{totpUrl}</p>
+            <details className="rounded-2xl bg-slate-100 px-4 py-3 dark:bg-slate-800">
+              <summary className="cursor-pointer text-sm font-semibold">Can't scan? Enter the secret manually</summary>
+              <div className="mt-2 space-y-2 text-sm">
+                <p className="break-all font-mono tracking-wider">
+                  {totpSecret.replace(/(.{4})/g, '$1 ').trim()}
+                </p>
+                <button type="button" className={btnGhost}
+                  onClick={() => void run(async () => {
+                    await navigator.clipboard.writeText(totpSecret)
+                  }, 'Secret copied.')}>
+                  Copy secret
+                </button>
+                <ul className="list-disc space-y-1 pl-5 text-slate-600 dark:text-slate-300">
+                  <li><strong>Google Authenticator:</strong> + → Enter a setup key → account name "KudiCircle", paste the key, type: Time-based.</li>
+                  <li><strong>Microsoft Authenticator:</strong> + → Other account → Or enter code manually.</li>
+                  <li><strong>Authy:</strong> Add Account → Enter key manually.</li>
+                  <li><strong>1Password / Bitwarden:</strong> edit the KudiCircle login → one-time password → paste the key.</li>
+                  <li>If the app asks: algorithm <strong>SHA1</strong>, digits <strong>6</strong>, period <strong>30 seconds</strong>.</li>
+                </ul>
+              </div>
+            </details>
+            <p className="text-sm font-semibold">Step 2 — Enter the 6-digit code your app shows</p>
             <Field label="6-digit code">
-              <input className={input} inputMode="numeric" autoComplete="one-time-code" maxLength={6}
-                value={totpCode} onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))} />
+              <input className={input} inputMode="numeric" autoComplete="one-time-code" maxLength={7}
+                placeholder="123 456"
+                value={totpCode} onChange={(e) => setTotpCode(e.target.value.replace(/[^\d ]/g, ''))} />
             </Field>
-            <button type="button" className={btn} disabled={busy || totpCode.length !== 6}
+            <p className="text-xs text-slate-500">Setup expires in 15 minutes. If a code is rejected, check your phone's clock is set to automatic time.</p>
+            <button type="button" className={btn} disabled={busy || totpCode.replace(/\D/g, '').length !== 6}
               onClick={() => void run(async () => {
                 const r = await post<{ recoveryCodes: string[] }>('/api/security/totp/enable', { code: totpCode })
                 setRecoveryCodes(r.recoveryCodes)
                 setTotpSecret('')
+                setTotpUrl('')
+                setTotpQrSvg('')
                 setTotpCode('')
                 await load()
               }, '2FA is on. Save your recovery codes now.')}>
@@ -481,12 +591,29 @@ export default function SecurityCenter({ user }: { user: any }) {
             <ul className="mt-2 grid grid-cols-2 gap-1 font-mono text-sm">
               {recoveryCodes.map((c) => <li key={c}>{c}</li>)}
             </ul>
-            <button type="button" className={`${btnGhost} mt-3`}
-              onClick={() => void run(async () => {
-                await navigator.clipboard.writeText(recoveryCodes.join('\n'))
-              }, 'Recovery codes copied.')}>
-              Copy codes
-            </button>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" className={btnGhost}
+                onClick={() => void run(async () => {
+                  await navigator.clipboard.writeText(recoveryCodes.join('\n'))
+                }, 'Recovery codes copied.')}>
+                Copy codes
+              </button>
+              <button type="button" className={btnGhost}
+                onClick={() => {
+                  const blob = new Blob(
+                    [`KudiCircle recovery codes\nEach code works once if you lose your authenticator. Keep this file private.\n\n${recoveryCodes.join('\n')}\n`],
+                    { type: 'text/plain' },
+                  )
+                  const url = URL.createObjectURL(blob)
+                  const a = document.createElement('a')
+                  a.href = url
+                  a.download = 'kudicircle-recovery-codes.txt'
+                  a.click()
+                  URL.revokeObjectURL(url)
+                }}>
+                Download codes
+              </button>
+            </div>
           </div>
         )}
       </Section>
