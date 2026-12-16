@@ -1083,7 +1083,7 @@ export function ProfilePage({ me, userId, username, postsContent, manageContent,
         <div className="px-4 pb-5 sm:px-6">
           {/* Avatar overlaps the cover; identity sits fully below it so a
               long name/badges can never slide up behind the cover image. */}
-          <div className="relative z-10 -mt-12 sm:-mt-14">
+          <div className="relative z-[1] -mt-12 sm:-mt-14">
             <span className="relative inline-block">
               <ProfileAvatar profile={profile} />
               {isMe && (

@@ -928,7 +928,7 @@ function AppInner() {
   return (
     <div className="min-h-dvh overflow-x-clip bg-slate-50 text-slate-700 dark:bg-slate-950 dark:text-slate-300">
       <a href="#main-content" className="skip-link">Skip to content</a>
-      <header ref={headerRef} className="sticky top-0 z-10 border-b border-slate-200/70 bg-white/85 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/85">
+      <header ref={headerRef} className="sticky top-0 z-40 border-b border-slate-200/70 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/95">
         <div className="relative mx-auto flex max-w-6xl flex-wrap items-center gap-x-1.5 gap-y-2 pb-2.5 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-5 md:gap-2 md:pb-2.5 md:pt-[max(0.75rem,env(safe-area-inset-top))]">
           <button onClick={() => go({ kind: 'home' })} className="order-1 flex min-h-11 shrink-0 items-center gap-2 text-[17px] font-extrabold tracking-tight text-slate-900 md:order-1 dark:text-white">
             <span aria-hidden="true" className="grid h-8 w-8 place-items-center rounded-full bg-gradient-to-br from-amber-400 to-orange-600 text-sm text-white shadow-[0_1px_2px_rgb(217_119_6/0.35)]">◉</span>
