@@ -45,6 +45,7 @@ package app
 
 import (
 	"database/sql"
+	"encoding/csv"
 	"fmt"
 	"net/http"
 	"sort"
@@ -67,12 +68,14 @@ CREATE INDEX IF NOT EXISTS idx_contracts_escrow_frozen
 
 func (s *Server) registerEscrowAdminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/escrow/summary", s.requireAdmin(s.adminEscrowSummary))
+	mux.HandleFunc("GET /api/admin/escrow/export", s.requireAdmin(s.adminEscrowExport))
 	mux.HandleFunc("GET /api/admin/escrow", s.requireAdmin(s.adminEscrowList))
 	mux.HandleFunc("GET /api/admin/escrow/{contractId}", s.requireAdmin(s.adminEscrowDetail))
 	mux.HandleFunc("POST /api/admin/escrow/{contractId}/release", s.requireAdmin(s.adminEscrowAction("release")))
 	mux.HandleFunc("POST /api/admin/escrow/{contractId}/refund", s.requireAdmin(s.adminEscrowAction("refund")))
 	mux.HandleFunc("POST /api/admin/escrow/{contractId}/freeze", s.requireAdmin(s.adminEscrowAction("freeze")))
 	mux.HandleFunc("POST /api/admin/escrow/{contractId}/unfreeze", s.requireAdmin(s.adminEscrowAction("unfreeze")))
+	mux.HandleFunc("POST /api/admin/escrow/{contractId}/split", s.requireAdmin(s.adminEscrowAction("split")))
 }
 
 // requireAdmin is the site-admin gate for these routes: requireAuth plus
@@ -165,6 +168,7 @@ type escrowRow struct {
 	CanRefund       bool        `json:"canRefund"`
 	CanFreeze       bool        `json:"canFreeze"`
 	CanUnfreeze     bool        `json:"canUnfreeze"`
+	CanSplit        bool        `json:"canSplit"`
 	SelfParty       bool        `json:"selfParty"`
 }
 
@@ -227,6 +231,7 @@ func scanEscrowRow(sc interface{ Scan(...any) error }, viewerID int64) (escrowRo
 	e.CanRefund = open && e.RemainingKobo > 0 && !e.SelfParty
 	e.CanFreeze = open && !e.Frozen && !e.SelfParty
 	e.CanUnfreeze = open && e.Frozen && !e.SelfParty
+	e.CanSplit = open && !e.Frozen && e.RemainingKobo > 1 && !e.SelfParty
 	return e, nil
 }
 
@@ -274,22 +279,9 @@ func (s *Server) adminEscrowSummary(w http.ResponseWriter, r *http.Request, user
 
 // --- list ---
 
-func (s *Server) adminEscrowList(w http.ResponseWriter, r *http.Request, user *User) {
-	q := r.URL.Query()
-	status := strings.ToLower(strings.TrimSpace(q.Get("status")))
-	search := strings.TrimSpace(q.Get("q"))
-	if len(search) > 200 {
-		search = search[:200]
-	}
-	limit, _ := strconv.Atoi(q.Get("limit"))
-	if limit <= 0 || limit > 200 {
-		limit = 100
-	}
-	offset, _ := strconv.Atoi(q.Get("offset"))
-	if offset < 0 {
-		offset = 0
-	}
-
+// escrowListWhere builds the WHERE clause shared by list + export.
+// Search text is LIKE-escaped so %/_ in a query match literally.
+func (s *Server) escrowListWhere(status, search string) (string, []any, bool) {
 	var where []string
 	var args []any
 	switch status {
@@ -308,15 +300,15 @@ func (s *Server) adminEscrowList(w http.ResponseWriter, r *http.Request, user *U
 		where = append(where, `c.status=?`)
 		args = append(args, status)
 	default:
-		fail(w, 400, "unknown escrow status filter")
-		return
+		return "", nil, false
 	}
 	if search != "" {
-		like := "%" + strings.ToLower(search) + "%"
+		esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.ToLower(search))
+		like := "%" + esc + "%"
 		clauses := []string{
-			`lower(c.title) LIKE ?`, `lower(cu.name) LIKE ?`, `lower(fu.name) LIKE ?`,
-			`lower(COALESCE(cu.username,'')) LIKE ?`, `lower(COALESCE(fu.username,'')) LIKE ?`,
-			`lower(cu.email) LIKE ?`, `lower(fu.email) LIKE ?`,
+			`lower(c.title) LIKE ? ESCAPE '\'`, `lower(cu.name) LIKE ? ESCAPE '\'`, `lower(fu.name) LIKE ? ESCAPE '\'`,
+			`lower(COALESCE(cu.username,'')) LIKE ? ESCAPE '\'`, `lower(COALESCE(fu.username,'')) LIKE ? ESCAPE '\'`,
+			`lower(cu.email) LIKE ? ESCAPE '\'`, `lower(fu.email) LIKE ? ESCAPE '\'`,
 		}
 		for range clauses {
 			args = append(args, like)
@@ -327,7 +319,7 @@ func (s *Server) adminEscrowList(w http.ResponseWriter, r *http.Request, user *U
 		}
 		if s.escrowHasReferenceColumn() {
 			clauses = append(clauses, `EXISTS(SELECT 1 FROM ledger_transactions t
-				WHERE t.contract_id=c.id AND lower(t.reference) LIKE ?)`)
+				WHERE t.contract_id=c.id AND lower(t.reference) LIKE ? ESCAPE '\')`)
 			args = append(args, like)
 		}
 		where = append(where, `(`+strings.Join(clauses, " OR ")+`)`)
@@ -336,17 +328,55 @@ func (s *Server) adminEscrowList(w http.ResponseWriter, r *http.Request, user *U
 	if len(where) > 0 {
 		whereSQL = "WHERE " + strings.Join(where, " AND ") + " "
 	}
+	return whereSQL, args, true
+}
+
+func escrowSortSQL(sortKey string) string {
+	switch sortKey {
+	case "oldest":
+		return `ORDER BY c.created_at ASC, c.id ASC`
+	case "amount_desc":
+		return `ORDER BY (c.amount_kobo-COALESCE(c.released_kobo,0)-COALESCE(c.refunded_kobo,0)) DESC, c.id DESC`
+	case "amount_asc":
+		return `ORDER BY (c.amount_kobo-COALESCE(c.released_kobo,0)-COALESCE(c.refunded_kobo,0)) ASC, c.id ASC`
+	case "newest":
+		return `ORDER BY c.updated_at DESC, c.id DESC`
+	default: // dispute queue first, oldest dispute first
+		return `ORDER BY (c.status='disputed') DESC,
+		         CASE WHEN c.status='disputed' THEN c.updated_at END ASC,
+		         c.updated_at DESC, c.id DESC`
+	}
+}
+
+func (s *Server) adminEscrowList(w http.ResponseWriter, r *http.Request, user *User) {
+	q := r.URL.Query()
+	status := strings.ToLower(strings.TrimSpace(q.Get("status")))
+	search := strings.TrimSpace(q.Get("q"))
+	if len(search) > 200 {
+		search = search[:200]
+	}
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	offset, _ := strconv.Atoi(q.Get("offset"))
+	if offset < 0 {
+		offset = 0
+	}
+	whereSQL, args, ok := s.escrowListWhere(status, search)
+	if !ok {
+		fail(w, 400, "unknown escrow status filter")
+		return
+	}
 
 	var total int64
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM contracts c
 		JOIN users cu ON cu.id=c.client_id JOIN users fu ON fu.id=c.freelancer_id `+whereSQL,
 		args...).Scan(&total)
 
-	rows, err := s.db.Query(escrowSelect(s.escrowRefExpr())+whereSQL+`
-		ORDER BY (c.status='disputed') DESC,
-		         CASE WHEN c.status='disputed' THEN c.updated_at END ASC,
-		         c.updated_at DESC, c.id DESC
-		LIMIT ? OFFSET ?`, append(args, limit, offset)...)
+	rows, err := s.db.Query(escrowSelect(s.escrowRefExpr())+whereSQL+
+		escrowSortSQL(strings.ToLower(strings.TrimSpace(q.Get("sort"))))+
+		` LIMIT ? OFFSET ?`, append(args, limit, offset)...)
 	if err != nil {
 		fail(w, 500, "could not load escrow contracts")
 		return
@@ -361,6 +391,62 @@ func (s *Server) adminEscrowList(w http.ResponseWriter, r *http.Request, user *U
 	writeJSON(w, 200, map[string]any{
 		"testMode": true, "total": total, "limit": limit, "offset": offset, "contracts": out,
 	})
+}
+
+// --- export (CSV, admin only, audit-logged) ---
+
+func csvSafe(v string) string {
+	if v != "" && strings.ContainsRune("=+-@\t\r", rune(v[0])) {
+		return "'" + v
+	}
+	return v
+}
+
+func (s *Server) adminEscrowExport(w http.ResponseWriter, r *http.Request, user *User) {
+	q := r.URL.Query()
+	status := strings.ToLower(strings.TrimSpace(q.Get("status")))
+	search := strings.TrimSpace(q.Get("q"))
+	if len(search) > 200 {
+		search = search[:200]
+	}
+	whereSQL, args, ok := s.escrowListWhere(status, search)
+	if !ok {
+		fail(w, 400, "unknown escrow status filter")
+		return
+	}
+	rows, err := s.db.Query(escrowSelect(s.escrowRefExpr())+whereSQL+
+		escrowSortSQL(strings.ToLower(strings.TrimSpace(q.Get("sort"))))+
+		` LIMIT 5000`, args...)
+	if err != nil {
+		fail(w, 500, "could not export escrow contracts")
+		return
+	}
+	defer rows.Close()
+	s.recordAdminAudit(user.ID, "escrow.export", "contract", 0,
+		fmt.Sprintf("status=%s q=%s", status, search), r)
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="kudicircle-escrow.csv"`)
+	w.Header().Set("Cache-Control", "no-store")
+	cw := csv.NewWriter(w)
+	_ = cw.Write([]string{"contract_id", "title", "escrow_state", "status", "frozen",
+		"client", "client_username", "freelancer", "freelancer_username",
+		"amount_ngn", "released_ngn", "refunded_ngn", "remaining_ngn",
+		"reference", "latest_reference", "created_at_utc", "updated_at_utc", "test_mode"})
+	ngn := func(kobo int64) string { return fmt.Sprintf("%.2f", float64(kobo)/100) }
+	for rows.Next() {
+		e, err := scanEscrowRow(rows, user.ID)
+		if err != nil {
+			continue
+		}
+		_ = cw.Write([]string{
+			strconv.FormatInt(e.ContractID, 10), csvSafe(e.Title), e.EscrowState, e.Status,
+			strconv.FormatBool(e.Frozen), csvSafe(e.Client.Name), csvSafe(e.Client.Username),
+			csvSafe(e.Freelancer.Name), csvSafe(e.Freelancer.Username),
+			ngn(e.AmountKobo), ngn(e.ReleasedKobo), ngn(e.RefundedKobo), ngn(e.RemainingKobo),
+			e.Reference, e.LatestReference, e.CreatedAt, e.UpdatedAt, "true",
+		})
+	}
+	cw.Flush()
 }
 
 // --- detail ---
@@ -518,6 +604,7 @@ func (s *Server) adminEscrowAction(action string) handlerFunc {
 			TwoFactorCode  string `json:"twoFactorCode"`
 			TOTPCode       string `json:"totpCode"`
 			IdempotencyKey string `json:"idempotencyKey"`
+			FreelancerKobo *int64 `json:"freelancerKobo"`
 		}
 		if err := readJSON(r, &in); err != nil {
 			fail(w, 400, "invalid request")
@@ -532,7 +619,7 @@ func (s *Server) adminEscrowAction(action string) handlerFunc {
 		// client or payout is stopped; disputed contracts are checked
 		// again inside the tx (resolution reason), held release and
 		// unfreeze may omit it.
-		if (action == "refund" || action == "freeze") && in.Reason == "" {
+		if (action == "refund" || action == "freeze" || action == "split") && in.Reason == "" {
 			fail(w, 400, "a written reason is required to "+action+" escrow")
 			return
 		}
@@ -621,15 +708,25 @@ func (s *Server) adminEscrowAction(action string) handlerFunc {
 					notifyTx(tx, c.FreelancerID, user.ID, "escrow_"+action, text, id)
 					return base(c.Status), 200, ""
 
-				case "release", "refund":
+				case "release", "refund", "split":
 					if escrowIsSettled(c.Status) || !open {
 						return nil, 409, "escrow is already settled for this contract (" + c.Status + ") — nothing was moved"
 					}
 					if remaining <= 0 {
 						return nil, 409, "no escrow remains on this contract — nothing was moved"
 					}
-					if action == "release" && frozen == 1 {
+					if (action == "release" || action == "split") && frozen == 1 {
 						return nil, 409, "escrow is frozen for this contract — unfreeze it before releasing"
+					}
+					share := remaining
+					if action == "split" {
+						if in.FreelancerKobo == nil {
+							return nil, 400, "freelancerKobo is required for a split"
+						}
+						share = *in.FreelancerKobo
+						if share <= 0 || share >= remaining {
+							return nil, 400, "split must give the freelancer more than zero and less than the full held amount — use release or refund for the extremes"
+						}
 					}
 					if disputed && in.Reason == "" {
 						return nil, 400, "a written resolution reason is required for a disputed contract"
@@ -637,6 +734,9 @@ func (s *Server) adminEscrowAction(action string) handlerFunc {
 					to := "completed"
 					if action == "refund" {
 						to = "cancelled"
+					}
+					if action == "split" && !disputed {
+						to = "completed"
 					}
 					if disputed {
 						to = "resolved"
@@ -661,12 +761,12 @@ func (s *Server) adminEscrowAction(action string) handlerFunc {
 							VALUES(?,?,'resolution',?)`, id, user.ID, in.Reason)
 					}
 					out := base(to)
-					if action == "release" {
+					if action == "release" || action == "split" {
 						kind := "escrow_release"
 						if disputed {
 							kind = "dispute_resolution"
 						}
-						commission, err := releaseEscrow(tx, user, c, remaining, kind)
+						commission, err := releaseEscrow(tx, user, c, share, kind)
 						if err != nil {
 							return nil, 500, "release failed"
 						}
@@ -674,10 +774,18 @@ func (s *Server) adminEscrowAction(action string) handlerFunc {
 							return nil, 500, "release failed"
 						}
 						out["commissionKobo"] = commission
-						out["freelancerNetKobo"] = remaining - commission
+						out["freelancerNetKobo"] = share - commission
+						out["freelancerShareKobo"] = share
+						out["clientRefundKobo"] = remaining - share
 						text := "An admin released the escrow for: " + c.Title
-						if disputed {
+						if action == "split" {
+							text = "Escrow split on: " + c.Title + ". " + in.Reason
+						}
+						if disputed && action == "release" {
 							text = "Dispute resolved (release) on: " + c.Title + ". " + in.Reason
+						}
+						if disputed && action == "split" {
+							text = "Dispute resolved (split) on: " + c.Title + ". " + in.Reason
 						}
 						notifyTx(tx, c.ClientID, user.ID, "escrow_released", text, id)
 						notifyTx(tx, c.FreelancerID, user.ID, "escrow_released", text, id)

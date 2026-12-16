@@ -6,6 +6,8 @@ package app
 
 import (
 	"fmt"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 )
@@ -365,5 +367,77 @@ func TestAdminEscrowDisputeResolveRelease(t *testing.T) {
 	}
 	if got := auditCount(t, s, "escrow.release", contractID); got != 1 {
 		t.Fatalf("audit escrow.release = %d, want 1", got)
+	}
+}
+
+func TestAdminEscrowSplitExportAndSearchEscape(t *testing.T) {
+	s, admin, client, freelancer, contractID := escrowFixture(t)
+
+	// Wildcard search must match literally, not everything.
+	if status, body := admin.do("GET", "/api/admin/escrow?q=%25", nil, ""); status != 200 || body["total"].(float64) != 0 {
+		t.Fatalf("wildcard search: %d %v", status, body)
+	}
+	// Split extremes rejected, nothing moves.
+	for _, share := range []int64{0, 500000, 600000} {
+		status, body := admin.do("POST", fmt.Sprintf("/api/admin/escrow/%d/split", contractID),
+			map[string]any{"reason": "half done", "password": escrowAdminPassword, "freelancerKobo": share},
+			fmt.Sprintf("esc-split-bad-%d", share))
+		if status != 400 {
+			t.Fatalf("split %d: %d %v, want 400", share, status, body)
+		}
+	}
+	if got := balanceOf(t, s, acctEscrow); got != 500000 {
+		t.Fatalf("escrow after bad splits = %d", got)
+	}
+	// Non-admin split/export forbidden.
+	if status, _ := client.do("POST", fmt.Sprintf("/api/admin/escrow/%d/split", contractID),
+		map[string]any{"reason": "x", "password": escrowAdminPassword, "freelancerKobo": 100}, "esc-split-na"); status != 403 {
+		t.Fatalf("non-admin split = %d, want 403", status)
+	}
+	// Valid split: ₦2,000 to freelancer (less commission), ₦3,000 back.
+	status, body := admin.do("POST", fmt.Sprintf("/api/admin/escrow/%d/split", contractID),
+		map[string]any{"reason": "half the work delivered", "password": escrowAdminPassword, "freelancerKobo": 200000},
+		"esc-split-1")
+	if status != 200 {
+		t.Fatalf("split: %d %v", status, body)
+	}
+	if got := balanceOf(t, s, acctEscrow); got != 0 {
+		t.Fatalf("escrow after split = %d, want 0", got)
+	}
+	var released, refunded int64
+	var cstatus string
+	_ = s.db.QueryRow(`SELECT released_kobo,refunded_kobo,status FROM contracts WHERE id=?`, contractID).
+		Scan(&released, &refunded, &cstatus)
+	if released != 200000 || refunded != 300000 {
+		t.Fatalf("split amounts released=%d refunded=%d status=%s", released, refunded, cstatus)
+	}
+	if auditCount(t, s, "escrow.split", contractID) != 1 {
+		t.Fatal("missing escrow.split audit row")
+	}
+	// Idempotent replay does not move money again.
+	if status, _ := admin.do("POST", fmt.Sprintf("/api/admin/escrow/%d/split", contractID),
+		map[string]any{"reason": "half the work delivered", "password": escrowAdminPassword, "freelancerKobo": 200000},
+		"esc-split-1"); status != 200 {
+		t.Fatalf("split replay = %d", status)
+	}
+	if got := balanceOf(t, s, userAccount(freelancer.userID)); got <= 0 {
+		t.Fatalf("freelancer balance = %d", got)
+	}
+	// Export: admin gets CSV with the contract; client gets 403.
+	req, _ := http.NewRequest("GET", admin.server.URL+"/api/admin/escrow/export?status=all", nil)
+	req.Header.Set("Cookie", admin.cookie)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawBytes, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	raw := string(rawBytes)
+	if res.StatusCode != 200 || !strings.Contains(res.Header.Get("Content-Type"), "text/csv") ||
+		!strings.Contains(raw, "contract_id") || !strings.Contains(raw, "2000.00") {
+		t.Fatalf("export: %d %s %q", res.StatusCode, res.Header.Get("Content-Type"), raw)
+	}
+	if status, _ := client.do("GET", "/api/admin/escrow/export", nil, ""); status != 403 {
+		t.Fatalf("non-admin export = %d, want 403", status)
 	}
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { EmptyState, ViewSkeleton, api, btn, btnDanger, btnGhost, card, chip, input, smallBtn, toast } from './ui'
 import { StepUpPrompt, stepUpReady } from './Trust'
 
@@ -25,7 +26,7 @@ type EscrowRow = {
   amountKobo: number; releasedKobo: number; refundedKobo: number; remainingKobo: number
   commissionBps: number; reference: string; latestReference: string
   resolution?: string; deliveredAt?: string; createdAt: string; updatedAt: string
-  canRelease: boolean; canRefund: boolean; canFreeze: boolean; canUnfreeze: boolean; selfParty: boolean
+  canRelease: boolean; canRefund: boolean; canFreeze: boolean; canUnfreeze: boolean; canSplit: boolean; selfParty: boolean
 }
 type Bucket = { count: number; amountKobo: number }
 type Summary = {
@@ -47,7 +48,8 @@ type Detail = {
 }
 
 type Filter = 'all' | 'held' | 'disputed' | 'frozen' | 'released' | 'refunded'
-type Action = 'release' | 'refund' | 'freeze' | 'unfreeze'
+type Action = 'release' | 'refund' | 'freeze' | 'unfreeze' | 'split'
+type Sort = 'queue' | 'newest' | 'oldest' | 'amount_desc' | 'amount_asc'
 
 const STATE_STYLE: Record<string, string> = {
   held: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
@@ -74,6 +76,9 @@ export function EscrowAdmin() {
   const [total, setTotal] = useState(0)
   const [filter, setFilter] = useState<Filter>('all')
   const [q, setQ] = useState('')
+  const [sort, setSort] = useState<Sort>('queue')
+  const [splitPct, setSplitPct] = useState(50)
+  const [exporting, setExporting] = useState(false)
   const [loading, setLoading] = useState(true)
   const [detail, setDetail] = useState<Detail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
@@ -85,14 +90,14 @@ export function EscrowAdmin() {
   const [stepCode, setStepCode] = useState('')
 
   const load = useCallback(async () => {
-    const params = new URLSearchParams({ status: filter, limit: '100' })
+    const params = new URLSearchParams({ status: filter, limit: '50', sort })
     if (q.trim()) params.set('q', q.trim())
     const [sum, list] = await Promise.all([
       api<Summary>('/api/admin/escrow/summary'),
       api<{ total: number; contracts: EscrowRow[] }>(`/api/admin/escrow?${params}`),
     ])
     setSummary(sum); setRows(list.contracts); setTotal(list.total)
-  }, [filter, q])
+  }, [filter, q, sort])
 
   // Debounce search/filter reloads a touch so typing doesn't spam.
   useEffect(() => {
@@ -101,6 +106,17 @@ export function EscrowAdmin() {
     }, q ? 300 : 0)
     return () => clearTimeout(t)
   }, [load, q])
+
+  useEffect(() => {
+    if (!detail && !pending) return
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { setDetail(null); if (!busy) setPending(null) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => { document.body.style.overflow = prev; window.removeEventListener('keydown', onKey) }
+  }, [detail, pending, busy])
 
   useEffect(() => {
     api<{ totpEnabled: boolean }>('/api/security/status')
@@ -115,12 +131,36 @@ export function EscrowAdmin() {
     } catch (e) { err(e) } finally { setDetailLoading(false) }
   }
 
+  const loadMore = async () => {
+    const params = new URLSearchParams({ status: filter, limit: '50', sort, offset: String(rows.length) })
+    if (q.trim()) params.set('q', q.trim())
+    try {
+      const list = await api<{ total: number; contracts: EscrowRow[] }>(`/api/admin/escrow?${params}`)
+      setRows((prev) => [...prev, ...list.contracts]); setTotal(list.total)
+    } catch (e) { err(e) }
+  }
+
+  const exportCsv = async () => {
+    setExporting(true)
+    try {
+      const params = new URLSearchParams({ status: filter, sort })
+      if (q.trim()) params.set('q', q.trim())
+      const res = await fetch(`/api/admin/escrow/export?${params}`, { credentials: 'same-origin' })
+      if (!res.ok) throw new Error('Export failed')
+      const url = URL.createObjectURL(await res.blob())
+      const a = document.createElement('a')
+      a.href = url; a.download = 'kudicircle-escrow.csv'; a.click()
+      URL.revokeObjectURL(url)
+      toast('Escrow CSV exported (test mode)', 'success')
+    } catch (e) { err(e) } finally { setExporting(false) }
+  }
+
   const startAction = (row: EscrowRow, action: Action) => {
-    setPending({ row, action }); setReason(''); setStepPassword(''); setStepCode('')
+    setPending({ row, action }); setReason(''); setStepPassword(''); setStepCode(''); setSplitPct(50)
   }
 
   const reasonRequired = pending !== null &&
-    (pending.action === 'refund' || pending.action === 'freeze' || pending.row.status === 'disputed')
+    (pending.action === 'refund' || pending.action === 'freeze' || pending.action === 'split' || pending.row.status === 'disputed')
 
   const runAction = async () => {
     if (!pending) return
@@ -136,11 +176,14 @@ export function EscrowAdmin() {
             reason: reason.trim(),
             password: totpEnabled ? undefined : stepPassword,
             twoFactorCode: totpEnabled ? stepCode : undefined,
+            freelancerKobo: action === 'split'
+              ? Math.round(row.remainingKobo * splitPct / 100) : undefined,
           }),
         }, idem())
       toast(
         action === 'release' ? `Escrow released for contract #${row.contractId}${res.reference ? ` · ${res.reference}` : ''} (test mode)`
           : action === 'refund' ? `Escrow refunded for contract #${row.contractId}${res.reference ? ` · ${res.reference}` : ''} (test mode)`
+            : action === 'split' ? `Escrow split for contract #${row.contractId}${res.reference ? ` · ${res.reference}` : ''} (test mode)`
             : action === 'freeze' ? `Escrow frozen for contract #${row.contractId} — release is blocked`
               : `Escrow unfrozen for contract #${row.contractId}`,
         'success')
@@ -175,6 +218,11 @@ export function EscrowAdmin() {
           {row.status === 'disputed' ? 'Resolve: refund' : 'Refund'}
         </button>
       )}
+      {row.canSplit && (
+        <button className={big ? btnGhost : smallBtn} onClick={() => startAction(row, 'split')}>
+          {row.status === 'disputed' ? 'Resolve: split' : 'Split'}
+        </button>
+      )}
       {row.canFreeze && <button className={big ? btnGhost : smallBtn} onClick={() => startAction(row, 'freeze')}>❄ Freeze</button>}
       {row.canUnfreeze && <button className={big ? btnGhost : smallBtn} onClick={() => startAction(row, 'unfreeze')}>Unfreeze</button>}
       {row.selfParty && (row.status === 'disputed' || row.remainingKobo > 0) && (
@@ -191,7 +239,12 @@ export function EscrowAdmin() {
           🧪 Test mode — no real money.
           {summary && <> Escrow account {naira(summary.escrowAccountKobo)} · platform {naira(summary.platformKobo)}.</>}
         </p>
-        <button className={`${chip} ml-auto`} onClick={() => load().catch(err)}>↻ Refresh</button>
+        <span className="ml-auto flex gap-2">
+          <button className={chip} disabled={exporting} onClick={() => void exportCsv()}>
+            {exporting ? 'Exporting…' : '⬇ Export CSV'}
+          </button>
+          <button className={chip} onClick={() => load().catch(err)}>↻ Refresh</button>
+        </span>
       </div>
 
       {/* Summary cards double as filters */}
@@ -226,6 +279,15 @@ export function EscrowAdmin() {
           value={q} onChange={(e) => setQ(e.target.value)}
           placeholder="Search KC-TXN-…, #contract, title, name, @username, email…"
           className="min-h-11 min-w-0 w-full flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm sm:w-auto dark:border-slate-700 dark:bg-slate-800" />
+        <select aria-label="Sort escrow contracts" value={sort}
+          onChange={(e) => setSort(e.target.value as Sort)}
+          className="min-h-11 shrink-0 rounded-full border border-slate-300 px-3 py-2 text-sm font-semibold dark:border-slate-700 dark:bg-slate-800">
+          <option value="queue">Disputes first</option>
+          <option value="newest">Newest</option>
+          <option value="oldest">Oldest</option>
+          <option value="amount_desc">Largest held</option>
+          <option value="amount_asc">Smallest held</option>
+        </select>
       </div>
       {filter === 'disputed' && (
         <p className="mt-3 rounded-2xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700 dark:bg-red-950 dark:text-red-300">
@@ -282,8 +344,14 @@ export function EscrowAdmin() {
           </ul>
         )}
 
+      {rows.length < total && (
+        <button className={`${btnGhost} mt-4 w-full sm:w-auto`} onClick={() => void loadMore()}>
+          Load more ({num(rows.length)} of {num(total)})
+        </button>
+      )}
+
       {/* Detail drawer */}
-      {(detail || detailLoading) && (
+      {(detail || detailLoading) && createPortal(
         <div className="fixed inset-0 z-40 flex justify-end bg-slate-950/50" role="dialog" aria-modal="true"
           aria-label="Escrow contract detail" onClick={() => setDetail(null)}>
           <div className="h-full w-full max-w-xl overflow-y-auto bg-white p-4 shadow-xl sm:p-6 dark:bg-slate-900"
@@ -401,11 +469,10 @@ export function EscrowAdmin() {
               </div>
             )}
           </div>
-        </div>
-      )}
+        </div>, document.body)}
 
       {/* Confirm + step-up modal */}
-      {pending && (
+      {pending && createPortal(
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-3 sm:items-center"
           role="dialog" aria-modal="true" aria-label={`Confirm escrow ${pending.action}`}
           onClick={() => !busy && setPending(null)}>
@@ -423,8 +490,21 @@ export function EscrowAdmin() {
               {pending.action === 'refund' && <>The full held amount returns to the client. This cannot be undone.</>}
               {pending.action === 'freeze' && <>Release will be blocked until you unfreeze. Refund stays available.</>}
               {pending.action === 'unfreeze' && <>Release will be possible again.</>}
+              {pending.action === 'split' && <>Part goes to the freelancer, the rest refunds to the client. This cannot be undone.</>}
               {' '}Test mode.
             </p>
+            {pending.action === 'split' && (
+              <div className="mt-4 rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/60">
+                <label className="block text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  Freelancer share: {splitPct}% ({naira(Math.round(pending.row.remainingKobo * splitPct / 100))} before commission)
+                  <input type="range" min={1} max={99} value={splitPct} aria-label="Freelancer share percent"
+                    onChange={(e) => setSplitPct(Number(e.target.value))} className="mt-2 w-full" />
+                </label>
+                <p className="mt-1 text-sm text-slate-500">
+                  Client refunded {naira(pending.row.remainingKobo - Math.round(pending.row.remainingKobo * splitPct / 100))}.
+                </p>
+              </div>
+            )}
             <label className="mt-4 block text-sm font-semibold text-slate-700 dark:text-slate-200">
               Reason{reasonRequired ? ' (required, shown to both parties and audit-logged)' : ' (optional, audit-logged)'}
               <textarea aria-label="Reason for this escrow action" value={reason}
@@ -447,8 +527,7 @@ export function EscrowAdmin() {
               <button className={btnGhost} disabled={busy} onClick={() => setPending(null)}>Cancel</button>
             </div>
           </div>
-        </div>
-      )}
+        </div>, document.body)}
     </section>
   )
 }

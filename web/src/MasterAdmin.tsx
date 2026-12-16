@@ -1782,6 +1782,7 @@ type TabDef = { key: TabKey; label: string; icon: string; minRank: number }
 
 const TABS: TabDef[] = [
   { key: 'overview', label: 'Overview', icon: '🏠', minRank: 1 },
+  { key: 'money', label: 'Escrow', icon: '🔐', minRank: 2 },
   { key: 'users', label: 'Users & Roles', icon: '👥', minRank: 2 },
   { key: 'badges', label: 'Badges', icon: '🏅', minRank: 2 },
   { key: 'posts', label: 'Content', icon: '📝', minRank: 1 },
@@ -1789,7 +1790,6 @@ const TABS: TabDef[] = [
   { key: 'jobs', label: 'Jobs', icon: '💼', minRank: 1 },
   { key: 'services', label: 'Services', icon: '🛠️', minRank: 1 },
   { key: 'market', label: 'Market', icon: '🛍️', minRank: 1 },
-  { key: 'money', label: 'Escrow & Money', icon: '👛', minRank: 2 },
   { key: 'reports', label: 'Reports', icon: '🚩', minRank: 1 },
   { key: 'site', label: 'Site', icon: '🌐', minRank: 2 },
   { key: 'audit', label: 'Audit', icon: '🧾', minRank: 2 },
@@ -1907,7 +1907,7 @@ export function MasterAdminPanel({ me, legacyAdmin }: {
           <div className="space-y-4">
             <section className={card} aria-label="Escrow and money">
               <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
-                👛 Escrow &amp; money
+                🔐 Escrow
               </h2>
               <p className="mt-1 text-sm text-slate-500">
                 Test mode only — practice funds, no real money. Escrow
