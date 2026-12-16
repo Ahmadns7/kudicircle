@@ -32,11 +32,13 @@ const loadStories = () => import('./Stories')
 const loadBadges = () => import('./Badges')
 const loadFun = () => import('./Fun')
 const loadMasterAdmin = () => import('./MasterAdmin')
+const loadExtras = () => import('./Extras')
 const BadgeGalleryPage = lazy(() => loadBadges().then((m) => ({ default: m.BadgeGalleryPage })))
 const BadgeChips = lazy(() => loadBadges().then((m) => ({ default: m.BadgeChips })))
 const FunHubPage = lazy(() => loadFun().then((m) => ({ default: m.FunHubPage })))
 const FunEntryCard = lazy(() => loadFun().then((m) => ({ default: m.FunEntryCard })))
 const MasterAdminPanel = lazy(() => loadMasterAdmin().then((m) => ({ default: m.MasterAdminPanel })))
+const ExtrasHub = lazy(() => loadExtras().then((m) => ({ default: m.default })))
 const FreelanceView = lazy(() => loadFreelance().then((m) => ({ default: m.FreelanceView })))
 const WalletView = lazy(() => loadFreelance().then((m) => ({ default: m.WalletView })))
 const AuthScreen = lazy(() => loadAuth().then((m) => ({ default: m.AuthScreen })))
@@ -141,8 +143,9 @@ function prefetchView(v: View) {
   if (v.kind === 'more') {
     const tabLoaders: Record<string, () => Promise<unknown>> = {
       discover: loadDiscovery, fun: loadFun, work: loadWork, social: loadSocial,
-      security: loadSecurity, settings: loadPlatform,
+      security: loadSecurity, settings: loadPlatform, badges: loadBadges,
     }
+    if (v.tab.startsWith('tools')) { void loadExtras().catch(() => {}); return }
     void tabLoaders[v.tab]?.().catch(() => {})
     return
   }
@@ -213,7 +216,7 @@ const NAV_KEYS: Record<string, I18nKey> = {
   Freelance: 'nav.freelance', Wallet: 'nav.wallet',
   Discover: 'nav.discover', Work: 'nav.work', Social: 'nav.social',
   Security: 'nav.security', Settings: 'nav.settings',
-  'My profile': 'nav.myProfile', Admin: 'nav.admin', Verify: 'nav.verify',
+  'My profile': 'nav.myProfile', Admin: 'nav.admin', Verify: 'nav.verify', More: 'nav.more',
 }
 
 // Staff role for nav/entry gating. Mirrors staffRoleOf in
@@ -763,7 +766,7 @@ function AppInner() {
             {([
               ['Feed', { kind: 'home' }], ['Messages', { kind: 'messages' }], ['People', { kind: 'people' }], ['Groups', { kind: 'groups' }], ['Saved', { kind: 'saved' }],
               ['Events', { kind: 'events' }], ['Marketplace', { kind: 'marketplace' }],
-              ['Freelance', { kind: 'freelance' }], ['Wallet', { kind: 'wallet' }], ['Verify', '/verify'], ['Fees', { kind: 'fees' }], ['Discover', { kind: 'more', tab: 'discover' }], ['Work', { kind: 'more', tab: 'work' }], ['Social', { kind: 'more', tab: 'social' }], ['Security', { kind: 'more', tab: 'security' }], ['Settings', { kind: 'more', tab: 'settings' }],
+              ['Freelance', { kind: 'freelance' }], ['Wallet', { kind: 'wallet' }], ['Verify', '/verify'], ['More', { kind: 'more', tab: 'menu' }],
               ['My profile', { kind: 'profile', userId: me.id, username: me.username }],
               ...(isStaff ? [['Admin', { kind: 'admin' }] as [string, View]] : []),
             ] as [string, View | '/verify'][]).map(([label, target]) => {
@@ -910,38 +913,37 @@ function AppInner() {
           )}
           {view.kind === 'fees' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading fees…" />}><FeesPage /></Suspense></ErrorBoundary>}
           {view.kind === 'more' && (<>
-            <nav aria-label="More sections" className="mb-4 flex flex-wrap gap-1.5">
-              {/* Find People has its own page (/people); this entry keeps
-                  it reachable on mobile via More without crowding the
-                  bottom nav. */}
-              <button onClick={() => go({ kind: 'people' })} {...prefetchProps({ kind: 'people' })}
-                className="min-h-11 rounded-full border border-slate-200/80 bg-white px-4 py-2 text-sm font-bold text-slate-600 transition hover:bg-slate-100 active:scale-[0.98] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800">{t('nav.people')}</button>
-              {isStaff && (
-                <button onClick={() => go({ kind: 'admin' })} {...prefetchProps({ kind: 'admin' })}
-                  className="min-h-11 rounded-full border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-bold text-amber-800 transition hover:bg-amber-100 active:scale-[0.98] dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200 dark:hover:bg-amber-900">
-                  🛡️ {staffRole === 'master' ? 'Master panel' : 'Admin'}
+            {view.tab === 'menu' || view.tab === '' ? (
+              <MoreMenu me={me} isStaff={isStaff} staffRole={staffRole} go={go} />
+            ) : (<>
+              <nav aria-label="More breadcrumb" className="mb-4 flex flex-wrap items-center gap-2">
+                <button onClick={() => go({ kind: 'more', tab: 'menu' })}
+                  className="min-h-11 rounded-full border border-slate-200/80 bg-white px-4 py-2 text-sm font-bold text-slate-600 transition hover:bg-slate-100 active:scale-[0.98] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800">
+                  ← All categories
                 </button>
-              )}
-              <a href="/verify" className="inline-flex min-h-11 items-center rounded-full border border-slate-200/80 bg-white px-4 py-2 text-sm font-bold text-slate-600 transition hover:bg-slate-100 active:scale-[0.98] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800">🔎 {t('nav.verifyTransaction')}</a>
-              {([['discover','Discover'],['fun','🎡 Fun'],['work','Work'],['social','Social'],['security','Security'],['verified','Verified ✓'],['badges','🏅 Badges'],['about','About'],['settings','Settings']] as [string,string][]).map(([tab,label]) => (
-                <button key={tab} onClick={() => go({ kind: 'more', tab })} {...prefetchProps({ kind: 'more', tab })} aria-current={view.tab === tab ? 'page' : undefined}
-                  className={`min-h-11 rounded-full px-4 py-2 text-sm font-bold transition active:scale-[0.98] ${view.tab === tab ? 'bg-amber-700 text-white' : 'border border-slate-200/80 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'}`}>{NAV_KEYS[label] ? t(NAV_KEYS[label]) : label}</button>
-              ))}
-            </nav>
-            <ErrorBoundary>
-              <Suspense fallback={<ViewSkeleton label="Loading…" />}>
-                {view.tab === 'discover' && <DiscoveryHub user={me} />}
-                {view.tab === 'fun' && <FunHubPage />}
-                {view.tab === 'work' && <WorkHub user={me} />}
-                {view.tab === 'social' && <SocialHub user={me} onCreateGroup={() => { void go({ kind: 'groups' }) }} />}
-                {view.tab === 'security' && <SecurityCenter user={me} />}
-                {view.tab === 'verified' && <VerifiedBadgePage />}
-                {view.tab === 'badges' && <BadgeGalleryPage meId={me.id} isAdmin={isStaff} />}
-                {view.tab === 'about' && <AboutKudiCircle />}
-                {view.tab === 'settings' && <PlatformHub user={me} />}
-              </Suspense>
-            </ErrorBoundary></>
-          )}
+                <span aria-current="page" className="min-h-11 content-center rounded-full bg-amber-700 px-4 py-2 text-sm font-bold text-white">
+                  {MORE_TAB_LABELS[view.tab] ?? (view.tab.startsWith('tools') ? '🧰 Toolbox' : view.tab)}
+                </span>
+              </nav>
+              <ErrorBoundary>
+                <Suspense fallback={<ViewSkeleton label="Loading…" />}>
+                  {view.tab === 'discover' && <DiscoveryHub user={me} />}
+                  {view.tab === 'fun' && <FunHubPage />}
+                  {view.tab === 'work' && <WorkHub user={me} />}
+                  {view.tab === 'social' && <SocialHub user={me} onCreateGroup={() => { void go({ kind: 'groups' }) }} />}
+                  {view.tab === 'security' && <SecurityCenter user={me} />}
+                  {view.tab === 'verified' && <VerifiedBadgePage />}
+                  {view.tab === 'badges' && <BadgeGalleryPage meId={me.id} isAdmin={isStaff} />}
+                  {view.tab === 'about' && <AboutKudiCircle />}
+                  {view.tab === 'settings' && <PlatformHub user={me} />}
+                  {view.tab.startsWith('tools') && (
+                    <ExtrasHub user={me} isStaff={isStaff}
+                      initialSection={view.tab.replace('tools-', '')} />
+                  )}
+                </Suspense>
+              </ErrorBoundary>
+            </>)}
+          </>)}
           {view.kind === 'groups' && <GroupsView groups={groups} refresh={refreshSide} open={(g) => go({ kind: 'group', group: g })} />}
           {view.kind === 'group' && (
             <>
@@ -1046,6 +1048,258 @@ function AppInner() {
   )
 }
 
+// --- More, reorganised into smart categories (16 Dec 2026) ---
+// Related things sit together: Profile (profile, security, settings,
+// master panel, badges, README), Work, Money, Social, Discover, Fun
+// and Admin (staff only). Search filters every entry, ⭐ pins and
+// recents are kept on-device, and categories collapse. Every entry is
+// a big tap target and keeps the existing tap-navigation (go/href).
+
+const MORE_TAB_LABELS: Record<string, string> = {
+  discover: '🧭 Discover', fun: '🎡 Fun', work: '💼 Work hub', social: '👥 Social hub',
+  security: '🔐 Security', verified: '✓ Verified badge', badges: '🏅 Badges',
+  about: 'ℹ️ About KudiCircle', settings: '⚙️ Settings',
+  'tools-profile': '🧰 Toolbox · Profile', 'tools-work': '🧰 Toolbox · Work',
+  'tools-money': '🧰 Toolbox · Money', 'tools-social': '🧰 Toolbox · Social',
+  'tools-discover': '🧰 Toolbox · Discover', 'tools-fun': '🧰 Toolbox · Fun',
+  'tools-admin': '🧰 Toolbox · Admin',
+}
+
+type MoreItem = {
+  id: string; icon: string; label: string; desc: string; keywords: string
+  target?: View; href?: string; staffOnly?: boolean
+}
+type MoreCategory = { key: string; icon: string; title: string; desc: string; items: MoreItem[] }
+
+function moreCategories(me: User, isStaff: boolean, staffRole: string | null): MoreCategory[] {
+  const profile: View = { kind: 'profile', userId: me.id, username: me.username }
+  const cats: MoreCategory[] = [
+    {
+      key: 'profile', icon: '👤', title: 'Profile & account',
+      desc: 'You, your badges, security and settings',
+      items: [
+        { id: 'my-profile', icon: '👤', label: 'My profile', desc: 'Posts, about, referrals & manage', keywords: 'me account page wall', target: profile },
+        { id: 'readme', icon: '📄', label: 'Profile README', desc: 'Edit the README on your profile', keywords: 'markdown about bio', target: profile },
+        { id: 'badges', icon: '🏅', label: 'Badges', desc: 'Your badges & the full gallery', keywords: 'achievements awards founder', target: { kind: 'more', tab: 'badges' } },
+        { id: 'verified', icon: '✓', label: 'Verified badge', desc: 'How verification works', keywords: 'trust identity check', target: { kind: 'more', tab: 'verified' } },
+        { id: 'security', icon: '🔐', label: 'Security', desc: 'Password, 2FA, passkeys, sessions', keywords: 'password totp login safety telegram', target: { kind: 'more', tab: 'security' } },
+        { id: 'settings', icon: '⚙️', label: 'Settings', desc: 'Theme, language, notifications, privacy', keywords: 'dark mode hausa preferences', target: { kind: 'more', tab: 'settings' } },
+        { id: 'tools-profile', icon: '🧰', label: 'Profile tools', desc: 'Bio builder, share links, passphrase', keywords: 'bio headline username password', target: { kind: 'more', tab: 'tools-profile' } },
+        ...(isStaff ? [{
+          id: 'master-panel', icon: '🛡️', label: staffRole === 'master' ? 'Master panel' : 'Staff panel',
+          desc: 'Users, badges, content, money, site', keywords: 'admin master moderation',
+          target: { kind: 'admin' } as View,
+        }] : []),
+      ],
+    },
+    {
+      key: 'work', icon: '💼', title: 'Work',
+      desc: 'Jobs, services, contracts and selling',
+      items: [
+        { id: 'freelance', icon: '💼', label: 'Freelance', desc: 'Jobs, services, proposals, contracts', keywords: 'hire gig escrow apply', target: { kind: 'freelance' } },
+        { id: 'work-hub', icon: '🛠️', label: 'Work hub', desc: 'Your work dashboard & tools', keywords: 'dashboard analytics', target: { kind: 'more', tab: 'work' } },
+        { id: 'marketplace', icon: '🛍️', label: 'Marketplace', desc: 'Buy and sell listings', keywords: 'shop sell buy market', target: { kind: 'marketplace' } },
+        { id: 'tools-work', icon: '🧰', label: 'Work tools', desc: 'Tasks, proposals, rates, invoices', keywords: 'todo proposal rate invoice brief checklist', target: { kind: 'more', tab: 'tools-work' } },
+      ],
+    },
+    {
+      key: 'money', icon: '👛', title: 'Money',
+      desc: 'Wallet, escrow and fees — test mode',
+      items: [
+        { id: 'wallet', icon: '👛', label: 'Wallet', desc: 'Balance, escrow, history (test mode)', keywords: 'balance cash out deposit', target: { kind: 'wallet' } },
+        { id: 'verify', icon: '🔎', label: 'Verify transaction', desc: 'Check a KC-TXN reference publicly', keywords: 'receipt proof txn invoice qr', href: '/verify' },
+        { id: 'fees', icon: '🧾', label: 'Fees', desc: 'What KudiCircle charges, clearly', keywords: 'commission charges pricing', target: { kind: 'fees' } },
+        { id: 'referrals', icon: '🎁', label: 'Referrals', desc: 'Invite friends, earn ₦500 test credit', keywords: 'invite bonus earn', target: profile },
+        { id: 'tools-money', icon: '🧰', label: 'Money tools', desc: 'Fee, savings, budget calculators', keywords: 'calculator escrow savings budget loan', target: { kind: 'more', tab: 'tools-money' } },
+      ],
+    },
+    {
+      key: 'social', icon: '👥', title: 'Social',
+      desc: 'People, groups, messages and events',
+      items: [
+        { id: 'people', icon: '🧑‍🤝‍🧑', label: 'Find people', desc: 'Discover members to follow & friend', keywords: 'friends follow members', target: { kind: 'people' } },
+        { id: 'groups', icon: '👥', label: 'Groups', desc: 'Your communities', keywords: 'community join', target: { kind: 'groups' } },
+        { id: 'messages', icon: '💬', label: 'Messages', desc: 'Private chats', keywords: 'chat dm inbox', target: { kind: 'messages' } },
+        { id: 'events', icon: '🎉', label: 'Events', desc: 'Meetups and RSVPs', keywords: 'meetup party rsvp', target: { kind: 'events' } },
+        { id: 'social-hub', icon: '🌐', label: 'Social hub', desc: 'Hashtags, bookmarks & more', keywords: 'trending saved drafts', target: { kind: 'more', tab: 'social' } },
+        { id: 'saved', icon: '🔖', label: 'Saved posts', desc: 'Posts you bookmarked', keywords: 'bookmarks reading', target: { kind: 'saved' } },
+        { id: 'tools-social', icon: '🧰', label: 'Social tools', desc: 'Captions, shoutouts, invites, polls', keywords: 'caption hashtag icebreaker', target: { kind: 'more', tab: 'tools-social' } },
+      ],
+    },
+    {
+      key: 'discover', icon: '🧭', title: 'Discover',
+      desc: 'Explore KudiCircle and useful tools',
+      items: [
+        { id: 'discover-hub', icon: '🧭', label: 'Discover hub', desc: 'People, skills & trending', keywords: 'explore search recommendations', target: { kind: 'more', tab: 'discover' } },
+        { id: 'tools-discover', icon: '🧰', label: 'Notes, links & tools', desc: 'Private notes, reading list, text tools', keywords: 'notes tasks links timezone units colour', target: { kind: 'more', tab: 'tools-discover' } },
+        { id: 'about', icon: 'ℹ️', label: 'About KudiCircle', desc: 'Who builds it, test-mode note', keywords: 'mercureal founder info', target: { kind: 'more', tab: 'about' } },
+      ],
+    },
+    {
+      key: 'fun', icon: '🎡', title: 'Fun',
+      desc: 'Streaks, quiz, wheel and little joys',
+      items: [
+        { id: 'fun-hub', icon: '🎡', label: 'Fun hub', desc: 'Check-in, quiz, wheel, leaderboard', keywords: 'points streak game rewards', target: { kind: 'more', tab: 'fun' } },
+        { id: 'feed', icon: '🏠', label: 'Feed & stories', desc: 'Back to your home feed', keywords: 'home posts stories', target: { kind: 'home' } },
+        { id: 'tools-fun', icon: '🧰', label: 'Fun tools', desc: 'Hausa phrase, pomodoro, dice, picker', keywords: 'hausa proverb breathing timer game', target: { kind: 'more', tab: 'tools-fun' } },
+      ],
+    },
+  ]
+  if (isStaff) {
+    cats.push({
+      key: 'admin', icon: '🛡️', title: 'Admin',
+      desc: 'Staff only — moderation and site controls',
+      items: [
+        { id: 'admin-panel', icon: '🛡️', label: staffRole === 'master' ? 'Master panel' : 'Staff panel', desc: 'Users, escrow, badges, audit, maintenance', keywords: 'admin master moderation escrow', target: { kind: 'admin' } },
+        { id: 'admin-fees', icon: '🧾', label: 'Fees', desc: 'Fee schedule & settings', keywords: 'commission charges', target: { kind: 'fees' } },
+        { id: 'admin-verify', icon: '🔎', label: 'Verify transaction', desc: 'Public transaction check', keywords: 'txn receipt', href: '/verify' },
+        { id: 'tools-admin', icon: '🧰', label: 'Admin tools', desc: 'Announcement & reply templates', keywords: 'announcement moderation templates', target: { kind: 'more', tab: 'tools-admin' } },
+      ],
+    })
+  }
+  return cats
+}
+
+function loadMoreList(key: string): string[] {
+  try {
+    const raw = window.localStorage.getItem(key)
+    const parsed = raw ? JSON.parse(raw) as unknown : []
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : []
+  } catch { return [] }
+}
+function saveMoreList(key: string, value: string[]) {
+  try { window.localStorage.setItem(key, JSON.stringify(value.slice(0, 24))) } catch { /* private mode */ }
+}
+
+function MoreMenu({ me, isStaff, staffRole, go }: {
+  me: User; isStaff: boolean; staffRole: string | null; go: (v: View) => Promise<void>
+}) {
+  const [query, setQuery] = useState('')
+  const [pins, setPins] = useState<string[]>(() => loadMoreList('kc:morePins'))
+  const [recents, setRecents] = useState<string[]>(() => loadMoreList('kc:moreRecents'))
+  const [collapsed, setCollapsed] = useState<string[]>(() => loadMoreList('kc:moreCollapsed'))
+  const categories = moreCategories(me, isStaff, staffRole)
+  const allItems = categories.flatMap((c) => c.items)
+  const byId = new Map(allItems.map((i) => [i.id, i]))
+  const q = query.trim().toLowerCase()
+  const matches = (cat: MoreCategory, item: MoreItem) =>
+    !q || `${cat.title} ${item.label} ${item.desc} ${item.keywords}`.toLowerCase().includes(q)
+
+  const open = (item: MoreItem) => {
+    const next = [item.id, ...recents.filter((id) => id !== item.id)].slice(0, 6)
+    setRecents(next)
+    saveMoreList('kc:moreRecents', next)
+    if (item.target) void go(item.target)
+  }
+  const togglePin = (item: MoreItem) => {
+    const next = pins.includes(item.id) ? pins.filter((id) => id !== item.id) : [item.id, ...pins]
+    setPins(next)
+    saveMoreList('kc:morePins', next)
+  }
+  const toggleCategory = (key: string) => {
+    const next = collapsed.includes(key) ? collapsed.filter((k) => k !== key) : [...collapsed, key]
+    setCollapsed(next)
+    saveMoreList('kc:moreCollapsed', next)
+  }
+
+  const renderItem = (item: MoreItem) => {
+    const pinned = pins.includes(item.id)
+    const inner = (
+      <>
+        <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-amber-50 text-lg dark:bg-amber-950">{item.icon}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-extrabold text-slate-900 dark:text-white">{item.label}</span>
+          <span className="block truncate text-xs text-slate-500">{item.desc}</span>
+        </span>
+        <span aria-hidden="true" className="shrink-0 font-bold text-slate-400">›</span>
+      </>
+    )
+    const cls = 'flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-3xl px-3 py-2.5 text-left transition hover:bg-slate-50 active:scale-[0.99] dark:hover:bg-slate-800/70'
+    return (
+      <li key={item.id} className="flex items-stretch gap-1">
+        {item.href ? (
+          <a href={item.href} className={cls} onClick={() => open(item)}>{inner}</a>
+        ) : (
+          <button type="button" className={cls}
+            {...(item.target ? prefetchProps(item.target) : {})}
+            onClick={() => open(item)}>{inner}</button>
+        )}
+        <button type="button" onClick={() => togglePin(item)}
+          aria-label={`${pinned ? 'Unpin' : 'Pin'} ${item.label}`}
+          aria-pressed={pinned} title={pinned ? 'Unpin' : 'Pin to top'}
+          className="grid w-11 shrink-0 place-items-center rounded-3xl text-base transition hover:bg-slate-50 active:scale-95 dark:hover:bg-slate-800/70">
+          <span aria-hidden="true" className={pinned ? '' : 'opacity-30 grayscale'}>⭐</span>
+        </button>
+      </li>
+    )
+  }
+
+  const pinnedItems = pins.map((id) => byId.get(id)).filter((i): i is MoreItem => !!i)
+  const recentItems = recents.map((id) => byId.get(id)).filter((i): i is MoreItem => !!i && !pins.includes(i.id))
+  const visibleCats = categories
+    .map((cat) => ({ cat, items: cat.items.filter((item) => matches(cat, item)) }))
+    .filter(({ items }) => items.length > 0)
+
+  return (
+    <div className="space-y-4">
+      <div className={card}>
+        <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white">✦ More</h1>
+        <p className="mt-1 text-sm text-slate-500">
+          Everything, grouped by what it is for. ⭐ pins a shortcut to the top.
+        </p>
+        <div className="relative mt-3">
+          <span aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm">🔍</span>
+          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search sections — try “badges”, “fees”, “notes”…"
+            aria-label="Search More sections"
+            className="min-h-11 w-full rounded-full border border-transparent bg-slate-100/80 py-2 pl-10 pr-4 text-base outline-none transition placeholder:text-slate-500 focus:border-amber-500 focus:bg-white focus:ring-4 focus:ring-amber-500/10 sm:text-sm dark:bg-slate-800 dark:focus:bg-slate-900" />
+        </div>
+      </div>
+
+      {!q && pinnedItems.length > 0 && (
+        <section className={card} aria-label="Pinned shortcuts">
+          <h2 className="font-extrabold text-slate-900 dark:text-white">⭐ Pinned</h2>
+          <ul className="mt-2 grid gap-1 sm:grid-cols-2">{pinnedItems.map(renderItem)}</ul>
+        </section>
+      )}
+      {!q && recentItems.length > 0 && (
+        <section className={card} aria-label="Recently used">
+          <h2 className="font-extrabold text-slate-900 dark:text-white">🕐 Recently used</h2>
+          <ul className="mt-2 grid gap-1 sm:grid-cols-2">{recentItems.map(renderItem)}</ul>
+        </section>
+      )}
+
+      {visibleCats.length === 0 && (
+        <div className={card}>
+          <p className="text-sm text-slate-500">
+            Nothing matches “{query}”. Try “wallet”, “groups”, “security” or “fun”.
+          </p>
+        </div>
+      )}
+      {visibleCats.map(({ cat, items }) => {
+        const isCollapsed = !q && collapsed.includes(cat.key)
+        return (
+          <section key={cat.key} className={card} aria-label={cat.title}>
+            <button type="button" onClick={() => toggleCategory(cat.key)}
+              aria-expanded={!isCollapsed}
+              className="flex min-h-11 w-full items-center gap-3 text-left">
+              <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-amber-100 text-lg dark:bg-amber-950">{cat.icon}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-extrabold text-slate-900 dark:text-white">{cat.title}</span>
+                <span className="block truncate text-xs text-slate-500">{cat.desc}</span>
+              </span>
+              <span aria-hidden="true" className="shrink-0 text-slate-400">{isCollapsed ? '▸' : '▾'}</span>
+            </button>
+            {!isCollapsed && (
+              <ul className="mt-2 grid gap-1 sm:grid-cols-2">{items.map(renderItem)}</ul>
+            )}
+          </section>
+        )
+      })}
+    </div>
+  )
+}
+
 function AboutKudiCircle() {
   return (
     <div className={card}>
@@ -1084,7 +1338,7 @@ function MobileNav({ view, meId, meUsername, go, msgUnread }: { view: View; meId
     { label: t('nav.jobs'), icon: '💼', target: { kind: 'freelance' }, active: view.kind === 'freelance' },
     { label: t('nav.wallet'), icon: '👛', target: { kind: 'wallet' }, active: view.kind === 'wallet' },
     { label: t('nav.market'), icon: '🛍️', target: { kind: 'marketplace' }, active: view.kind === 'marketplace' },
-    { label: t('nav.more'), icon: '✦', target: { kind: 'more', tab: 'discover' }, active: view.kind === 'more' || view.kind === 'people' || view.kind === 'admin' },
+    { label: t('nav.more'), icon: '✦', target: { kind: 'more', tab: 'menu' }, active: view.kind === 'more' || view.kind === 'people' || view.kind === 'admin' },
     { label: t('nav.profile'), icon: '👤', target: { kind: 'profile', userId: meId, username: meUsername }, active: view.kind === 'profile' && (view.userId === meId || view.username === meUsername.toLowerCase()) },
   ]
   return (

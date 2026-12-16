@@ -47,7 +47,21 @@ SQLite storage, single binary deployment.
 - Notes: long-form posts with a title
 - Groups: create, list, join/leave, group-only posting and group pages
 - Friends: requests, accept, friend status on profiles
-- Private messaging between members
+- Private messaging between members (friends-only for new chats):
+  reactions, pins, typing/read receipts, plus **DM media** — photos
+  (5MB), video (25MB, ≤2 min), voice notes (≤5 min) and documents
+  (PDF/TXT/MD/CSV/DOCX/XLSX/PPTX/ZIP, 10MB) via attach sheet,
+  drag-and-drop or paste, with preview tray, upload progress and retry.
+  Attachments are private by construction: stored under
+  `private_uploads/dm/` (0600, random names) and served only to the
+  sender/recipient of a live message (identical 404 for everyone else);
+  type is sniffed from magic bytes against an allowlist (executables,
+  scripts, HTML/SVG and double extensions refused), photos are
+  re-encoded with EXIF/GPS stripped (GIF/WebP metadata chunks removed),
+  ZIP-based documents are entry-scanned (no macros/executables/traversal,
+  zip-bomb caps) and always download as `application/octet-stream`.
+  No antivirus engine runs on the small VM — this is allowlist +
+  structural scanning, not AV. Deleting a message purges its files
 - Notifications: friend requests/accepts, likes, reactions, comments and
   replies, shares, follows, mentions, event RSVPs, messages, pokes,
   wall comments, group joins — with unread count
@@ -186,6 +200,22 @@ hours/grouping/digest, admin users/audit/announcements/maintenance/flags,
 feedback, help/rules/transparency, light/dark/system theme, text size,
 reduced motion, data saver, keyboard shortcuts, offline drafts).
 Hubs are under Discover / Work / Social / Security / Settings in the app.
+
+## Categorised More menu + Toolbox (Dec 2026)
+
+More is organised into smart categories — Profile & account (profile,
+README, badges, verified, security, settings, master panel for staff),
+Work, Money, Social, Discover, Fun and Admin (staff only) — with menu
+search, pinned shortcuts, recents and collapsible sections. A further
+100 useful features are documented and prioritised in
+`docs/features-100-more.md`; 68 shipped in that run, including the
+Toolbox (bio/proposal/invoice builders, rate/escrow/savings/budget
+calculators — test-mode planning only, caption/shoutout builders,
+private notes, a task list and a reading list backed by
+`/api/extras/*`, text/timezone/unit tools, Hausa phrase and proverb of
+the day, pomodoro/breathing timers, and staff announcement/moderation
+templates). Notes/tasks/links are private to each user, ownership-checked
+on every request, and saved links are never fetched by the server.
 
 ## Run
 
