@@ -81,6 +81,7 @@ import {
   card, chip, input, responsiveImg, toast,
 } from './ui'
 import type { Language } from './i18n'
+import { isStepUpCancelled, useStepUp } from './StepUp'
 
 export type AutopilotLang = Language
 
@@ -1363,6 +1364,7 @@ type AdminBusinessRow = BusinessVerificationData & {
 }
 
 export function AdminBusinessVerifications({ lang = 'en' }: { lang?: Language }) {
+  const { withStepUp, stepUpSheet } = useStepUp()
   const [rows, setRows] = useState<AdminBusinessRow[] | null>(null)
   const [error, setError] = useState('')
   const [filter, setFilter] = useState<'all' | BusinessVerificationStatus>('pending')
@@ -1389,14 +1391,15 @@ export function AdminBusinessVerifications({ lang = 'en' }: { lang?: Language })
         `A ƙi tabbatar da kasuwancin ${row.businessName || row.userName}?`))) return
     setBusyId(row.id)
     try {
-      await api(`/api/admin/business-verifications/${row.id}/review`, {
-        method: 'POST', body: JSON.stringify({ decision: action === 'approve' ? 'approved' : 'rejected', note: (notes[row.id] ?? '').trim() }),
-      })
+      await withStepUp(action === 'approve' ? 'approve this business' : 'reject this business verification', (creds) =>
+        api(`/api/admin/business-verifications/${row.id}/review`, {
+          method: 'POST', body: JSON.stringify({ decision: action === 'approve' ? 'approved' : 'rejected', note: (notes[row.id] ?? '').trim(), ...creds }),
+        }))
       toast(action === 'approve'
         ? L(lang, 'Business approved', 'An amince da kasuwanci')
         : L(lang, 'Business verification rejected', 'An ƙi tabbatar da kasuwanci'), 'success')
       await load()
-    } catch (e) { toast(errText(e), 'error') }
+    } catch (e) { if (!isStepUpCancelled(e)) toast(errText(e), 'error') }
     finally { setBusyId(0) }
   }
 
@@ -1411,6 +1414,7 @@ export function AdminBusinessVerifications({ lang = 'en' }: { lang?: Language })
   ]
   return (
     <section className={card} aria-label={L(lang, 'Business verification reviews', 'Dubawar tabbatar da kasuwanci')}>
+      {stepUpSheet}
       <h2 className="font-extrabold text-slate-900 dark:text-white">
         {L(lang, 'Business verifications', 'Tabbatar da kasuwanci')}
       </h2>
