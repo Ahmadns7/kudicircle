@@ -342,8 +342,12 @@ export default function Landing({ onSignup, onLogin }: { onSignup: () => void; o
             ))}
             <a href="#fees" onClick={() => setShowFees(true)} className="inline-flex min-h-11 items-center rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">Fees</a>
             <a href="#verified" onClick={() => setShowVerified(true)} className="inline-flex min-h-11 items-center rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">Verified badge</a>
+            <a href="/verify" className="inline-flex min-h-11 items-center rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800"><span aria-hidden="true" className="mr-1">🔎</span>Verify transaction</a>
           </nav>
           <div className="ml-auto flex items-center gap-2">
+            {/* Mobile: icon-only Verify in the header; the labelled
+                link is in the desktop nav above. */}
+            <a href="/verify" aria-label="Verify transaction" title="Verify transaction" className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-full hover:bg-slate-100 active:scale-[0.98] lg:hidden dark:hover:bg-slate-800"><span aria-hidden="true">🔎</span></a>
             <button type="button" onClick={onLogin} className="inline-flex min-h-11 items-center rounded-full px-4 py-2 text-sm font-bold text-slate-800 hover:bg-slate-100 dark:text-white dark:hover:bg-slate-800">Log in</button>
             <button type="button" onClick={onSignup} className={btnPrimary}>Join free</button>
           </div>

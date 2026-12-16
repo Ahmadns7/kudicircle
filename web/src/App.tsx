@@ -205,7 +205,7 @@ const NAV_KEYS: Record<string, I18nKey> = {
   Freelance: 'nav.freelance', Wallet: 'nav.wallet',
   Discover: 'nav.discover', Work: 'nav.work', Social: 'nav.social',
   Security: 'nav.security', Settings: 'nav.settings',
-  'My profile': 'nav.myProfile', Admin: 'nav.admin',
+  'My profile': 'nav.myProfile', Admin: 'nav.admin', Verify: 'nav.verify',
 }
 
 // Staff role for nav/entry gating. Mirrors staffRoleOf in
@@ -727,14 +727,24 @@ function AppInner() {
             {([
               ['Feed', { kind: 'home' }], ['Messages', { kind: 'messages' }], ['People', { kind: 'people' }], ['Groups', { kind: 'groups' }], ['Saved', { kind: 'saved' }],
               ['Events', { kind: 'events' }], ['Marketplace', { kind: 'marketplace' }],
-              ['Freelance', { kind: 'freelance' }], ['Wallet', { kind: 'wallet' }], ['Fees', { kind: 'fees' }], ['Discover', { kind: 'more', tab: 'discover' }], ['Work', { kind: 'more', tab: 'work' }], ['Social', { kind: 'more', tab: 'social' }], ['Security', { kind: 'more', tab: 'security' }], ['Settings', { kind: 'more', tab: 'settings' }],
+              ['Freelance', { kind: 'freelance' }], ['Wallet', { kind: 'wallet' }], ['Verify', '/verify'], ['Fees', { kind: 'fees' }], ['Discover', { kind: 'more', tab: 'discover' }], ['Work', { kind: 'more', tab: 'work' }], ['Social', { kind: 'more', tab: 'social' }], ['Security', { kind: 'more', tab: 'security' }], ['Settings', { kind: 'more', tab: 'settings' }],
               ['My profile', { kind: 'profile', userId: me.id, username: me.username }],
               ...(isStaff ? [['Admin', { kind: 'admin' }] as [string, View]] : []),
-            ] as [string, View][]).map(([label, target]) => {
+            ] as [string, View | '/verify'][]).map(([label, target]) => {
+              const navClass = 'inline-flex min-h-10 items-center rounded-full px-2.5 py-1.5 transition hover:bg-slate-100/80 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white'
+              // Verify is a public standalone page (/verify), not an
+              // in-app view, so it renders as a real link in the nav.
+              if (target === '/verify') {
+                return (
+                  <a key={label} href="/verify" aria-label={t('nav.verifyTransaction')} title={t('nav.verifyTransaction')} className={navClass}>
+                    <span aria-hidden="true" className="mr-1">🔎</span>{t('nav.verify')}
+                  </a>
+                )
+              }
               const active = view.kind === target.kind && (target.kind !== 'profile' || view.kind !== 'profile' || view.userId === me.id || view.username === me.username.toLowerCase())
               return (
                 <button key={label} onClick={() => go(target)} {...prefetchProps(target)} aria-current={active ? 'page' : undefined}
-                  className={`min-h-10 rounded-full px-2.5 py-1.5 transition hover:bg-slate-100/80 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white ${active ? 'bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-200/70 hover:bg-amber-50 hover:text-amber-700 dark:bg-amber-950 dark:text-amber-200 dark:ring-amber-900 dark:hover:bg-amber-950 dark:hover:text-amber-200' : ''}`}>
+                  className={`${navClass} ${active ? 'bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-200/70 hover:bg-amber-50 hover:text-amber-700 dark:bg-amber-950 dark:text-amber-200 dark:ring-amber-900 dark:hover:bg-amber-950 dark:hover:text-amber-200' : ''}`}>
                   {NAV_KEYS[label] ? t(NAV_KEYS[label]) : label}
                   {label === 'Messages' && msgUnread > 0 && (
                     <span aria-label={`${msgUnread} unread messages`} className="ml-1.5 inline-grid h-5 min-w-5 place-items-center rounded-full bg-red-500 px-1 align-middle text-[11px] font-bold text-white">{msgUnread > 99 ? '99+' : msgUnread}</span>
@@ -798,6 +808,14 @@ function AppInner() {
               </div>
             )}
           </div>
+          {/* Mobile: Verify lives in the header (icon, 44px target) so
+              it's one tap away without crowding the 7-item bottom nav.
+              Desktop gets the labelled link in the primary nav above;
+              More also keeps its Verify chip. */}
+          <a href="/verify" aria-label={t('nav.verifyTransaction')} title={t('nav.verifyTransaction')}
+            className="order-3 grid min-h-11 min-w-11 shrink-0 place-items-center rounded-full bg-slate-100/80 px-3 py-1.5 transition hover:bg-slate-200/80 active:scale-[0.98] md:hidden dark:bg-slate-800 dark:hover:bg-slate-700">
+            <span aria-hidden="true">🔎</span>
+          </a>
           <div className="order-6 shrink-0 md:order-5"><LanguageToggle compact /></div>
           <span className="order-7 hidden min-w-0 items-center gap-2 text-sm font-semibold md:order-6 md:flex"><Avatar user={me} size="h-8 w-8" /><span className="max-w-32 truncate">{me.name}</span>{staffRole && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-950">{staffRole === 'master' ? 'master admin' : staffRole}</span>}</span>
           <button onClick={async () => {
@@ -867,7 +885,7 @@ function AppInner() {
                   🛡️ {staffRole === 'master' ? 'Master panel' : 'Admin'}
                 </button>
               )}
-              <a href="/verify" className="inline-flex min-h-11 items-center rounded-full border border-slate-200/80 bg-white px-4 py-2 text-sm font-bold text-slate-600 transition hover:bg-slate-100 active:scale-[0.98] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800">🔎 Verify transaction</a>
+              <a href="/verify" className="inline-flex min-h-11 items-center rounded-full border border-slate-200/80 bg-white px-4 py-2 text-sm font-bold text-slate-600 transition hover:bg-slate-100 active:scale-[0.98] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800">🔎 {t('nav.verifyTransaction')}</a>
               {([['discover','Discover'],['work','Work'],['social','Social'],['security','Security'],['verified','Verified ✓'],['badges','🏅 Badges'],['about','About'],['settings','Settings']] as [string,string][]).map(([tab,label]) => (
                 <button key={tab} onClick={() => go({ kind: 'more', tab })} {...prefetchProps({ kind: 'more', tab })} aria-current={view.tab === tab ? 'page' : undefined}
                   className={`min-h-11 rounded-full px-4 py-2 text-sm font-bold transition active:scale-[0.98] ${view.tab === tab ? 'bg-amber-700 text-white' : 'border border-slate-200/80 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'}`}>{NAV_KEYS[label] ? t(NAV_KEYS[label]) : label}</button>
