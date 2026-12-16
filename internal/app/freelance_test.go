@@ -238,7 +238,7 @@ func TestMoneyScenario(t *testing.T) {
 	}
 	cashoutID := int64(body["id"].(float64))
 	status, body = admin.do("POST", fmt.Sprintf("/api/admin/cashouts/%d/review", cashoutID),
-		map[string]any{"approve": true}, "cash-rev-1")
+		map[string]any{"approve": true, "password": "mango-tractor-42"}, "cash-rev-1")
 	if status != 200 {
 		t.Fatalf("cashout approve: %d %v", status, body)
 	}
@@ -350,7 +350,7 @@ func TestJobFlowAndSplit(t *testing.T) {
 	platformBefore := balanceOf(t, s, acctPlatform)
 	clientBefore := balanceOf(t, s, userAccount(client.userID))
 	status, body = admin.do("POST", fmt.Sprintf("/api/admin/contracts/%d/resolve", contractID), map[string]any{
-		"outcome": "split", "freelancerBps": 5000, "reason": "Half the work was done",
+		"outcome": "split", "freelancerBps": 5000, "reason": "Half the work was done", "password": "mango-tractor-42",
 	}, "resolve-1")
 	if status != 200 {
 		t.Fatalf("resolve: %d %v", status, body)
@@ -587,11 +587,11 @@ func TestCashoutCancelRejectAndFeeSnapshot(t *testing.T) {
 	_, body = user.do("POST", "/api/wallet/cashout", map[string]any{"amount": "2000", "password": "mango-tractor-42"}, "cash-2")
 	id = int64(body["id"].(float64))
 	if status, _ := admin.do("POST", fmt.Sprintf("/api/admin/cashouts/%d/review", id),
-		map[string]any{"approve": false}, "cash-rej-0"); status != 400 {
+		map[string]any{"approve": false, "password": "mango-tractor-42"}, "cash-rej-0"); status != 400 {
 		t.Fatalf("reject without reason = %d, want 400", status)
 	}
 	if status, _ := admin.do("POST", fmt.Sprintf("/api/admin/cashouts/%d/review", id),
-		map[string]any{"approve": false, "reason": "Test rejection"}, "cash-rej-1"); status != 200 {
+		map[string]any{"approve": false, "reason": "Test rejection", "password": "mango-tractor-42"}, "cash-rej-1"); status != 200 {
 		t.Fatalf("reject cashout: %d", status)
 	}
 	if got := balanceOf(t, s, userAccount(user.userID)); got != 990000 {
@@ -603,13 +603,13 @@ func TestCashoutCancelRejectAndFeeSnapshot(t *testing.T) {
 	// Fee change applies to new actions only; out-of-bounds rejected.
 	if status, _ := admin.do("PUT", "/api/admin/fees", map[string]any{
 		"commissionBps": 1000, "depositBps": 100, "cashoutFlatKobo": 10000,
-		"featuredFlatKobo": 100000, "featuredDays": 7,
+		"featuredFlatKobo": 100000, "featuredDays": 7, "password": "mango-tractor-42",
 	}, ""); status != 200 {
 		t.Fatalf("fee update: %d", status)
 	}
 	if status, _ := admin.do("PUT", "/api/admin/fees", map[string]any{
 		"commissionBps": 3100, "depositBps": 100, "cashoutFlatKobo": 10000,
-		"featuredFlatKobo": 100000, "featuredDays": 7,
+		"featuredFlatKobo": 100000, "featuredDays": 7, "password": "mango-tractor-42",
 	}, ""); status != 400 {
 		t.Fatalf("fee out of bounds = %d, want 400", status)
 	}

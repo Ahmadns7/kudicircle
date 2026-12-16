@@ -957,11 +957,14 @@ func (s *Server) adminSetMaintenance(w http.ResponseWriter, r *http.Request, use
 		return
 	}
 	var in struct {
-		Enabled  bool   `json:"enabled"`
-		Mode     string `json:"mode"`
-		Message  string `json:"message"`
-		StartsAt string `json:"startsAt"`
-		EndsAt   string `json:"endsAt"`
+		Enabled       bool   `json:"enabled"`
+		Mode          string `json:"mode"`
+		Message       string `json:"message"`
+		StartsAt      string `json:"startsAt"`
+		EndsAt        string `json:"endsAt"`
+		Password      string `json:"password"`
+		TotpCode      string `json:"totpCode"`
+		TwoFactorCode string `json:"twoFactorCode"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		fail(w, 400, "invalid request")
@@ -996,6 +999,10 @@ func (s *Server) adminSetMaintenance(w http.ResponseWriter, r *http.Request, use
 	}
 	if !start.IsZero() && !end.IsZero() && !end.After(start) {
 		fail(w, 400, "schedule end must be after start")
+		return
+	}
+	// Dangerous (can take the whole platform down): step-up.
+	if !s.masterStepUp(w, r, user, "admin.maintenance.set", in.Password, in.TotpCode, in.TwoFactorCode) {
 		return
 	}
 	normalize := func(t time.Time) string {

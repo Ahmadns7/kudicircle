@@ -321,6 +321,18 @@ func (s *Server) moneyGuard(w http.ResponseWriter, r *http.Request, user *User, 
 	return true
 }
 
+// idempotentReplay reports whether this money action already ran
+// under the given idempotency key (so step-up is not re-burned).
+func (s *Server) idempotentReplay(userID int64, route, key string) bool {
+	if key == "" {
+		return false
+	}
+	var n int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM idempotency_keys
+		WHERE user_id=? AND route=? AND key=?`, userID, route, key).Scan(&n)
+	return n > 0
+}
+
 func idempotencyKey(r *http.Request, bodyKey string) string {
 	if k := strings.TrimSpace(r.Header.Get("Idempotency-Key")); k != "" {
 		return k
@@ -754,9 +766,17 @@ func (s *Server) adminReviewCashout(w http.ResponseWriter, r *http.Request, user
 		Approve        bool   `json:"approve"`
 		Reason         string `json:"reason"`
 		IdempotencyKey string `json:"idempotencyKey"`
+		Password       string `json:"password"`
+		TotpCode       string `json:"totpCode"`
+		TwoFactorCode  string `json:"twoFactorCode"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		fail(w, 400, "invalid request")
+		return
+	}
+	// Dangerous (money payout): step-up, skipped on idempotent replay.
+	if !s.idempotentReplay(user.ID, "cashout_review", idempotencyKey(r, in.IdempotencyKey)) &&
+		!s.masterStepUp(w, r, user, "admin.cashout.review", in.Password, in.TotpCode, in.TwoFactorCode) {
 		return
 	}
 	in.Reason = strings.TrimSpace(in.Reason)
@@ -884,9 +904,18 @@ func (s *Server) adminFeeSettings(w http.ResponseWriter, r *http.Request, user *
 		fail(w, 403, "cross-origin request blocked")
 		return
 	}
-	var in FeeSettings
+	var in struct {
+		FeeSettings
+		Password      string `json:"password"`
+		TotpCode      string `json:"totpCode"`
+		TwoFactorCode string `json:"twoFactorCode"`
+	}
 	if err := readJSON(r, &in); err != nil {
 		fail(w, 400, "invalid request")
+		return
+	}
+	// Dangerous (platform-wide money config): step-up.
+	if !s.masterStepUp(w, r, user, "admin.fees.update", in.Password, in.TotpCode, in.TwoFactorCode) {
 		return
 	}
 	if in.CommissionBps < 0 || in.CommissionBps > 3000 || in.DepositBps < 0 || in.DepositBps > 3000 ||
@@ -914,7 +943,7 @@ func (s *Server) adminFeeSettings(w http.ResponseWriter, r *http.Request, user *
 		return
 	}
 	oldJSON, _ := json.Marshal(old)
-	newJSON, _ := json.Marshal(in)
+	newJSON, _ := json.Marshal(in.FeeSettings)
 	if _, err := tx.Exec(`INSERT INTO fee_setting_changes(actor_id,old_values,new_values) VALUES(?,?,?)`,
 		user.ID, string(oldJSON), string(newJSON)); err != nil {
 		fail(w, 500, "could not update fees")
@@ -924,7 +953,9 @@ func (s *Server) adminFeeSettings(w http.ResponseWriter, r *http.Request, user *
 		fail(w, 500, "could not update fees")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true, "fees": in})
+	s.recordAdminAudit(user.ID, "fees.update", "fee_settings", 1,
+		fmt.Sprintf("%s -> %s", oldJSON, newJSON), r)
+	writeJSON(w, 200, map[string]any{"ok": true, "fees": in.FeeSettings})
 }
 
 func (s *Server) adminCheckBooks(w http.ResponseWriter, r *http.Request, user *User) {

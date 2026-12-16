@@ -1681,6 +1681,8 @@ func (s *Server) adminVerifyFreelancer(w http.ResponseWriter, r *http.Request, u
 		fail(w, 404, "freelancer profile not found")
 		return
 	}
+	s.recordAdminAudit(user.ID, "freelancer.identity_verified", "user", pathID(r, "userId"),
+		strconv.FormatBool(in.Verified), r)
 	if in.Verified {
 		s.notify(pathID(r, "userId"), user.ID, "verified", "Your identity was verified by an admin. Badge added to your profile.", 0)
 	}

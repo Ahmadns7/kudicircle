@@ -79,8 +79,12 @@ func latestBackupFile(dir string) (string, os.FileInfo, error) {
 }
 
 func (s *Server) adminLatestBackup(w http.ResponseWriter, r *http.Request, user *User) {
-	if !user.IsAdmin {
-		fail(w, 403, "admins only")
+	// Master only: a full DB backup contains password hashes and all
+	// private data, so ordinary admins must not be able to export it.
+	if s.staffRole(user) != staffRoleMaster {
+		s.recordSecurityEventReq(r, user.ID, "staff_access_denied",
+			"GET /api/admin/backup/latest needs master")
+		fail(w, 403, "master only")
 		return
 	}
 	path, info, err := latestBackupFile(s.backupDir())

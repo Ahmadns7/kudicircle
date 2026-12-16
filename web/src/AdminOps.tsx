@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { EmptyState, ViewSkeleton, api, btn, btnDanger, btnGhost, card, chip, input, toast } from './ui'
 import { MaintenanceCard } from './Platform'
+import { isStepUpCancelled, useStepUp } from './StepUp'
 import { EscrowAdmin } from './EscrowAdmin'
 
 // Items 13–16 UI: public fee transparency page (15), admin cash-out
@@ -13,8 +14,13 @@ const naira = (kobo: number) =>
   '₦' + (kobo / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const num = (n: number) => (n ?? 0).toLocaleString()
 const idem = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`)
-const err = (e: unknown) => toast(e instanceof Error ? e.message : 'Something went wrong', 'error')
+const err = (e: unknown) => { if (!isStepUpCancelled(e)) toast(e instanceof Error ? e.message : 'Something went wrong', 'error') }
 const pretty = (s: string) => s.replaceAll('_', ' ').replace(/:/g, ': ')
+
+// Per-user assign/revoke badges bottom sheet (lazy: keeps the badge
+// catalog/gallery code out of this chunk until a Badges button is tapped).
+const AdminUserBadgesSheet = lazy(() =>
+  import('./Badges').then((m) => ({ default: m.AdminUserBadgesSheet })))
 
 // --- 15: public fee transparency page (live admin fee settings) ---
 
@@ -111,6 +117,7 @@ export function CashoutQueue() {
   const [flagged, setFlagged] = useState(false)
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
+  const { withStepUp, stepUpSheet } = useStepUp()
   const load = useCallback(async () => {
     const params = new URLSearchParams({ status, sort, limit: '200' })
     if (q.trim()) params.set('q', q.trim())
@@ -127,10 +134,12 @@ export function CashoutQueue() {
     if (!approve && !reason.trim()) { toast('A reason is required to reject a cash-out', 'error'); return }
     if (!window.confirm(`${approve ? 'Approve' : 'Reject'} ${naira(c.amountKobo)} cash-out for ${c.user}? (test mode)`)) return
     setBusy(true)
+    const key = idem() // same key on the step-up retry
     try {
-      await api(`/api/admin/cashouts/${c.id}/review`, {
-        method: 'POST', body: JSON.stringify({ approve, reason: reason.trim() }),
-      }, idem())
+      await withStepUp(`${approve ? 'approve' : 'reject'} this ${naira(c.amountKobo)} cash-out`, (creds) =>
+        api(`/api/admin/cashouts/${c.id}/review`, {
+          method: 'POST', body: JSON.stringify({ approve, reason: reason.trim(), ...creds }),
+        }, key))
       setReason(''); toast(`Cash-out ${approve ? 'approved' : 'rejected'}`, 'success'); await load()
     } catch (e) { err(e) } finally { setBusy(false) }
   }
@@ -212,6 +221,7 @@ export function CashoutQueue() {
           ))}
         </ul>
       )}
+      {stepUpSheet}
       {summary && summary.audit.length > 0 && (
         <details className="mt-4">
           <summary className="cursor-pointer text-sm font-bold text-amber-700 dark:text-amber-400">Cash-out audit log ({summary.audit.length})</summary>
@@ -263,6 +273,7 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
 function UsersTab() {
   const [users, setUsers] = useState<AdminUser[]>([])
   const [q, setQ] = useState('')
+  const [badgeUser, setBadgeUser] = useState<AdminUser | null>(null)
   const load = useCallback(async (query: string) => {
     const d = await api<{ users: AdminUser[] }>(`/api/admin/platform/users?limit=100${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ''}`)
     setUsers(d.users)
@@ -305,10 +316,25 @@ function UsersTab() {
                 onClick={() => void act(() => api(`/api/admin/platform/users/${u.id}/verify`, { method: 'POST', body: JSON.stringify({ emailVerified: !u.emailVerified }) }), 'Email verification updated')}>
                 {u.emailVerified ? 'Unverify email' : 'Verify email'}
               </button>
+              <button type="button" className={`${btnGhost} min-h-11 whitespace-nowrap`}
+                aria-label={`Assign or revoke badges for ${u.name}`}
+                onClick={() => setBadgeUser(u)}>
+                🏅 Badges
+              </button>
               </span>
             </li>
           ))}
         </ul>
+      )}
+      {badgeUser && (
+        <Suspense fallback={null}>
+          <AdminUserBadgesSheet
+            userId={badgeUser.id}
+            userName={badgeUser.name}
+            username={badgeUser.username}
+            onClose={() => setBadgeUser(null)}
+          />
+        </Suspense>
       )}
     </section>
   )
@@ -319,11 +345,13 @@ function DisputesTab() {
   const [outcome, setOutcome] = useState<Record<number, string>>({})
   const [percent, setPercent] = useState<Record<number, string>>({})
   const [reason, setReason] = useState<Record<number, string>>({})
+  const { withStepUp, stepUpSheet } = useStepUp()
   const load = useCallback(async () => setRows(await api<Dispute[]>('/api/admin/disputes')), [])
   useEffect(() => { load().catch(err) }, [load])
   return (
     <section className={card} aria-label="Admin disputes queue">
       <h2 className="font-extrabold text-slate-900 dark:text-white">Disputes queue ({rows.length})</h2>
+      {stepUpSheet}
       {rows.length === 0 ? <div className="mt-4"><EmptyState title="No open disputes. 🎉" /></div> : rows.map((d) => (
         <div key={d.id} className="mt-3 break-words rounded-2xl border border-slate-200 p-4 text-sm dark:border-slate-800">
           <p><b>{d.title}</b> · {naira(d.amountKobo)} in escrow · {d.client} → {d.freelancer}</p>
@@ -347,15 +375,18 @@ function DisputesTab() {
               onChange={(e) => setReason({ ...reason, [d.id]: e.target.value })}
               placeholder="Written reason (required)" className="min-h-11 min-w-0 w-full flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm sm:w-auto dark:border-slate-700 dark:bg-slate-800" />
             <button className={btn} disabled={!(reason[d.id] ?? '').trim()} onClick={async () => {
+              const key = idem() // same key on the step-up retry
               try {
-                await api(`/api/admin/contracts/${d.id}/resolve`, {
-                  method: 'POST',
-                  body: JSON.stringify({
-                    outcome: outcome[d.id] ?? 'split',
-                    freelancerBps: Math.round((parseFloat(percent[d.id] ?? '50') || 0) * 100),
-                    reason: reason[d.id],
-                  }),
-                }, idem())
+                await withStepUp('resolve this dispute', (creds) =>
+                  api(`/api/admin/contracts/${d.id}/resolve`, {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      outcome: outcome[d.id] ?? 'split',
+                      freelancerBps: Math.round((parseFloat(percent[d.id] ?? '50') || 0) * 100),
+                      reason: reason[d.id],
+                      ...creds,
+                    }),
+                  }, key))
                 toast('Dispute resolved', 'success'); await load()
               } catch (e) { err(e) }
             }}>Resolve</button>
@@ -422,6 +453,7 @@ function ModerationTab() {
 function FlagsTab() {
   const [flags, setFlags] = useState<AbuseFlag[]>([])
   const [referrals, setReferrals] = useState<FlaggedReferral[]>([])
+  const { withStepUp, stepUpSheet } = useStepUp()
   const load = useCallback(async () => {
     const [f, r] = await Promise.all([
       api<{ flags: AbuseFlag[] }>('/api/admin/abuse-flags?status=open'),
@@ -455,6 +487,7 @@ function FlagsTab() {
           </ul>
         )}
       </section>
+      {stepUpSheet}
       <section className={card} aria-label="Flagged referrals">
         <h2 className="font-extrabold text-slate-900 dark:text-white">Flagged referrals ({referrals.length})</h2>
         <p className="mt-1 text-sm text-slate-500">Held rewards stay pending. Clear the flag if it looks like a shared household, then release the ₦500-each test-mode bonus.</p>
@@ -468,8 +501,14 @@ function FlagsTab() {
                   <button className={btnGhost} onClick={() => void act(
                     () => api(`/api/admin/referrals/${r.id}/clear-flag`, { method: 'POST', body: '{}' }), 'Referral flag cleared')}>Clear flag</button>
                   {r.status === 'pending' && (
-                    <button className={btn} onClick={() => void act(
-                      () => api(`/api/admin/referrals/${r.id}/release-reward`, { method: 'POST', body: '{}' }, idem()), 'Referral bonus released (test mode)')}>Release bonus</button>
+                    <button className={btn} onClick={() => {
+                      const key = idem() // same key on the step-up retry
+                      void act(
+                        () => withStepUp('release this referral bonus', (creds) =>
+                          api(`/api/admin/referrals/${r.id}/release-reward`,
+                            { method: 'POST', body: JSON.stringify({ ...creds }) }, key)),
+                        'Referral bonus released (test mode)')
+                    }}>Release bonus</button>
                   )}
                 </div>
               </li>

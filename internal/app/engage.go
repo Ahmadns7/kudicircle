@@ -855,6 +855,8 @@ func (s *Server) adminRunDigests(w http.ResponseWriter, r *http.Request, user *U
 		Force bool `json:"force"`
 	}
 	_ = readJSON(r, &in) // empty body is fine (due-only run)
+	s.recordAdminAudit(user.ID, "email_digests.run", "email_digests", 0,
+		fmt.Sprintf("force=%v", in.Force), r)
 	writeJSON(w, 200, s.runEmailDigests(in.Force, 0, s.baseURL(r)))
 }
 

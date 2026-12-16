@@ -830,6 +830,7 @@ SELECT ?,?,?,(SELECT CASE WHEN COUNT(*)=0 THEN 1 ELSE 0 END FROM users),?,dateti
 	}
 	s.recordAccountSignals(id, r) // hashed IP/device, duplicate-account flags (adminops.go)
 	s.applyReferralCode(id, in.Name, referralCode)
+	s.autoFollowOnSignup(id, in.Name) // new members follow the admin (autofollow.go)
 	_, _ = s.ensureReferralCode(id)
 	if token, err := s.issueAuthToken(id, "verify", verifyTTL); err == nil {
 		sendAuthEmail(in.Email, "Verify your KudiCircle email",
@@ -1088,6 +1089,8 @@ func (s *Server) adminPasswordResets(w http.ResponseWriter, r *http.Request, use
 		fail(w, 403, "admins only")
 		return
 	}
+	// Sensitive read (emails with live reset requests; never tokens).
+	s.recordAdminAudit(user.ID, "admin.password_resets.view", "auth_tokens", 0, "", r)
 	rows, err := s.db.Query(`SELECT t.id,u.email,u.username,t.created_at,t.expires_at
 FROM auth_tokens t JOIN users u ON u.id=t.user_id
 WHERE t.kind='reset' AND t.used_at='' AND t.expires_at > datetime('now') ORDER BY t.id DESC LIMIT 50`)

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { EmptyState, api, btn, card, chip, input, toast } from './ui'
 import { EngageSettingsCard } from './Engage'
+import { isStepUpCancelled, useStepUp } from './StepUp'
 
 // Batch E (features 81–100): notifications center, admin platform
 // tools, help/rules/transparency, theme + accessibility settings,
@@ -24,6 +25,10 @@ import { EngageSettingsCard } from './Engage'
 //     html.kc-reduce-motion, html.kc-data-saver.
 
 const heading = 'text-lg font-extrabold text-slate-900 dark:text-white'
+
+// Per-user assign/revoke badges bottom sheet (lazy, as in AdminOps).
+const AdminUserBadgesSheet = lazy(() =>
+  import('./Badges').then((m) => ({ default: m.AdminUserBadgesSheet })))
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong')
 
@@ -275,6 +280,7 @@ export function MaintenanceCard() {
   const [state, setState] = useState<MaintenanceState | null>(null)
   const [form, setForm] = useState({ enabled: false, mode: 'maintenance' as 'maintenance' | 'test', message: '', startsAt: '', endsAt: '' })
   const [busy, setBusy] = useState(false)
+  const { withStepUp, stepUpSheet } = useStepUp()
   const toLocal = (iso: string) => {
     if (!iso) return ''
     const d = new Date(iso)
@@ -290,17 +296,20 @@ export function MaintenanceCard() {
   const save = async (enabled: boolean) => {
     setBusy(true)
     try {
-      const d = await api<MaintenanceState>('/api/admin/platform/maintenance', {
-        method: 'PUT',
-        body: JSON.stringify({
-          enabled, mode: form.mode, message: form.message,
-          startsAt: form.startsAt ? new Date(form.startsAt).toISOString() : '',
-          endsAt: form.endsAt ? new Date(form.endsAt).toISOString() : '',
-        }),
-      })
+      const d = await withStepUp(
+        enabled ? `turn ${form.mode} mode on` : 'turn this mode off',
+        (creds) => api<MaintenanceState>('/api/admin/platform/maintenance', {
+          method: 'PUT',
+          body: JSON.stringify({
+            enabled, mode: form.mode, message: form.message,
+            startsAt: form.startsAt ? new Date(form.startsAt).toISOString() : '',
+            endsAt: form.endsAt ? new Date(form.endsAt).toISOString() : '',
+            ...creds,
+          }),
+        }))
       setState(d); setForm({ ...form, enabled: d.configured })
       toast(enabled ? `${d.mode === 'test' ? '🧪 Test' : '🛠️ Maintenance'} mode ${d.enabled ? 'ON' : 'scheduled'}` : 'Mode turned off', 'success')
-    } catch (e) { toast(errText(e), 'error') } finally { setBusy(false) }
+    } catch (e) { if (!isStepUpCancelled(e)) toast(errText(e), 'error') } finally { setBusy(false) }
   }
   const status = !state ? 'Loading…'
     : state.enabled ? (state.mode === 'test' ? '🧪 TEST MODE ON — banner showing, site usable' : '🛠️ MAINTENANCE ON — non-admin writes blocked')
@@ -351,6 +360,7 @@ export function MaintenanceCard() {
           Turn off
         </button>
       </div>
+      {stepUpSheet}
     </section>
   )
 }
@@ -910,6 +920,7 @@ function AdminSection() {
   const [annText, setAnnText] = useState('')
   const [annLevel, setAnnLevel] = useState('info')
   const [flags, setFlags] = useState<Flag[]>([])
+  const [badgeUser, setBadgeUser] = useState<AdminUser | null>(null)
   const [flagKey, setFlagKey] = useState('')
   const [flagDesc, setFlagDesc] = useState('')
   const [feedback, setFeedback] = useState<AdminFeedback[]>([])
@@ -984,11 +995,26 @@ function AdminSection() {
                     onClick={() => void run(() => api(`/api/admin/platform/users/${u.id}/verify`, { method: 'POST', body: JSON.stringify({ identityVerified: !u.identityVerified }) }), 'Identity verification updated')}>
                     {u.identityVerified ? 'Remove badge' : 'Verify identity'}
                   </button>
+                  <button type="button" className={`${chip} min-h-11 whitespace-nowrap`}
+                    aria-label={`Assign or revoke badges for ${u.name}`}
+                    onClick={() => setBadgeUser(u)}>
+                    🏅 Badges
+                  </button>
                   </div>
                 </li>
               ))}
             </ul>
           )}
+        {badgeUser && (
+          <Suspense fallback={null}>
+            <AdminUserBadgesSheet
+              userId={badgeUser.id}
+              userName={badgeUser.name}
+              username={badgeUser.username}
+              onClose={() => setBadgeUser(null)}
+            />
+          </Suspense>
+        )}
       </section>
 
       <MaintenanceCard />

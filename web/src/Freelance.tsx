@@ -4,6 +4,7 @@ import { ErrorBoundary, InfiniteSentinel, Skeleton, UserPicker, ViewSkeleton, ap
 import { GuidedEmptyState, type FreelanceTarget } from './Onboarding'
 import { ShareButtons } from './Share'
 import { ReportBlockMenu, StepUpPrompt, stepUpReady } from './Trust'
+import { isStepUpCancelled, useStepUp } from './StepUp'
 import { useI18n } from './i18n'
 import { SaveSearchForm, SavedSearchesPanel } from './Engage'
 import { VideoPicker, VideoPlayer } from './Video'
@@ -108,7 +109,7 @@ type Contract = {
   reviews?: Review[]
 }
 
-const err = (e: unknown) => toast(e instanceof Error ? e.message : 'Something went wrong', 'error')
+const err = (e: unknown) => { if (!isStepUpCancelled(e)) toast(e instanceof Error ? e.message : 'Something went wrong', 'error') }
 
 // --- Wallet ---
 //
@@ -425,6 +426,7 @@ export function WalletView({ me }: { me: Me }) {
       <header className="list-in">
         <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white">{t('wallet.wallet')}</h1>
         <p className="mt-0.5 text-sm text-slate-500">Simulated funds for trying KudiCircle — escrow, fees and cash-outs included.</p>
+        <a href="/verify" className="mt-2 inline-flex min-h-11 items-center rounded-full border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-bold text-amber-800 transition hover:bg-amber-100 active:scale-[0.98] dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200 dark:hover:bg-amber-900">🔎 Verify a transaction</a>
       </header>
 
       {/* Balance hero */}
@@ -867,6 +869,7 @@ function AdminMoney() {
   const [disputes, setDisputes] = useState<Contract[]>([])
   const [books, setBooks] = useState<{ ok: boolean; problems: string[] } | null>(null)
   const [feeForm, setFeeForm] = useState<Fees | null>(null)
+  const { withStepUp, stepUpSheet } = useStepUp()
   const load = useCallback(async () => {
     const [p, d] = await Promise.all([
       api<typeof platform>('/api/admin/platform-wallet'),
@@ -919,8 +922,13 @@ function AdminMoney() {
             ))}
           </div>
           <button className={`${btn} mt-3`} onClick={async () => {
-            try { await api('/api/admin/fees', { method: 'PUT', body: JSON.stringify(feeForm) }); await load(); toast('Fees updated', 'success') } catch (e) { err(e) }
+            try {
+              await withStepUp('update platform fees', (creds) =>
+                api('/api/admin/fees', { method: 'PUT', body: JSON.stringify({ ...feeForm, ...creds }) }))
+              await load(); toast('Fees updated', 'success')
+            } catch (e) { err(e) }
           }}>Save fees</button>
+          {stepUpSheet}
         </div>
       )}
     </div>
@@ -928,6 +936,7 @@ function AdminMoney() {
 }
 
 function AdminDispute({ contract, reload }: { contract: Contract; reload: () => Promise<void> }) {
+  const { withStepUp, stepUpSheet } = useStepUp()
   const [outcome, setOutcome] = useState('split')
   const [percent, setPercent] = useState('50')
   const [reason, setReason] = useState('')
@@ -951,15 +960,23 @@ function AdminDispute({ contract, reload }: { contract: Contract; reload: () => 
         <input aria-label="Resolution reason" value={reason} onChange={(e) => setReason(e.target.value)}
           placeholder="Written reason (required)" className="min-h-11 min-w-0 w-full flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm sm:w-auto dark:border-slate-700 dark:bg-slate-800" />
         <button className={btn} disabled={!reason.trim()} onClick={async () => {
+          const key = idem() // same key on the step-up retry
           try {
-            await api(`/api/admin/contracts/${contract.id}/resolve`, {
-              method: 'POST',
-              body: JSON.stringify({ outcome, freelancerBps: Math.round((parseFloat(percent) || 0) * 100), reason }),
-            }, idem())
+            await withStepUp('resolve this dispute', (creds) =>
+              api(`/api/admin/contracts/${contract.id}/resolve`, {
+                method: 'POST',
+                body: JSON.stringify({
+                  outcome,
+                  freelancerBps: Math.round((parseFloat(percent) || 0) * 100),
+                  reason,
+                  ...creds,
+                }),
+              }, key))
             await reload()
           } catch (e) { err(e) }
         }}>Resolve</button>
       </div>
+      {stepUpSheet}
     </div>
   )
 }

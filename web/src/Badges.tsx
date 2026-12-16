@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { act, api, btn, btnGhost, card, chip, EmptyState, input, toast, ViewSkeleton } from './ui'
+import { act, ActionSheet, api, btn, btnGhost, card, chip, EmptyState, input, toast, ViewSkeleton } from './ui'
 
 // Badges (catalog / gallery / admin awarding) + profile README.
 //
@@ -23,6 +23,9 @@ export type Badge = {
   progress?: { current: number; target: number; label: string }
   holders?: number
   manual?: boolean
+  /** Top Fan / Social Star period badges: 'weekly' | 'monthly' | 'all-time'. */
+  period?: string
+  window?: string
 }
 
 type UserBadgesResponse = { userId: number; username: string; badges: Badge[] }
@@ -45,7 +48,29 @@ function isStandout(b: Badge): boolean {
   return b.category === 'admin' || /founder|admin/i.test(`${b.key} ${b.name}`)
 }
 
+/** Top Fan / Top Interaction (Social Star) period badges. */
+export function isTopFanBadge(b: Badge): boolean {
+  return /top.?fan|social.?star|top.?interaction/i.test(`${b.key} ${b.name}`)
+}
+
+export function badgePeriodLabel(b: Badge): string {
+  const raw = b.period || b.window || ''
+  const m = raw.match(/weekly|monthly|all.?time/i)
+    ?? `${b.key} ${b.name}`.match(/weekly|monthly|all.?time/i)
+  if (!m) return ''
+  return /weekly/i.test(m[0]) ? 'Weekly'
+    : /monthly/i.test(m[0]) ? 'Monthly' : 'All-time'
+}
+
+function tierLabel(b: Badge): string {
+  return TIER_LABEL[b.tier]
+    ?? (b.tier ? b.tier.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'Badge')
+}
+
 function tierClasses(b: Badge): string {
+  if (isTopFanBadge(b)) {
+    return 'border-pink-300/80 bg-gradient-to-r from-pink-100 via-rose-50 to-violet-100 text-pink-900 shadow-[0_1px_6px_rgb(236_72_153/0.35)] dark:border-pink-700/60 dark:from-pink-900/70 dark:via-rose-900/60 dark:to-violet-900/70 dark:text-pink-100'
+  }
   if (isStandout(b)) {
     return 'border-amber-400/70 bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-400 text-amber-950 shadow-[0_1px_6px_rgb(245_158_11/0.45)] dark:border-amber-500/60 dark:from-amber-500 dark:via-yellow-400 dark:to-amber-600 dark:text-amber-950'
   }
@@ -63,11 +88,26 @@ function tierClasses(b: Badge): string {
   }
 }
 
+/** Badge name plus its period (Weekly/Monthly/All-time) when not already in the name. */
+function badgeDisplayName(b: Badge): string {
+  const period = badgePeriodLabel(b)
+  return period && !new RegExp(period.replace('-', '.?'), 'i').test(b.name)
+    ? `${b.name} · ${period}`
+    : b.name
+}
+
 function badgeTitle(b: Badge): string {
-  const parts = [b.name, b.description || b.criteria]
+  const parts = [badgeDisplayName(b), `${tierLabel(b)} badge`, b.description || b.criteria]
   if (b.awardedAt) parts.push(`Awarded ${formatDate(b.awardedAt)}`)
   if (b.note) parts.push(b.note)
   return parts.filter(Boolean).join(' — ')
+}
+
+function badgeAriaLabel(b: Badge): string {
+  const parts = [`${badgeDisplayName(b)}, ${tierLabel(b)} badge`, b.description || b.criteria]
+  if (b.awardedAt) parts.push(`Awarded ${formatDate(b.awardedAt)}`)
+  if (b.note) parts.push(b.note)
+  return parts.filter(Boolean).join('. ')
 }
 
 function formatDate(value?: string): string {
@@ -78,9 +118,10 @@ function formatDate(value?: string): string {
 }
 
 function sortBadges(badges: Badge[]): Badge[] {
+  const tierRank = (b: Badge) =>
+    ({ special: 0, platinum: 1, gold: 2, silver: 3, bronze: 4 } as Record<string, number>)[b.tier] ?? 5
   const rank = (b: Badge) =>
-    (isStandout(b) ? 0 : 1) * 10 +
-    ({ special: 0, platinum: 1, gold: 2, silver: 3, bronze: 4 } as const)[b.tier]
+    (isStandout(b) ? 0 : isTopFanBadge(b) ? 1 : 2) * 10 + tierRank(b)
   return [...badges].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
 }
 
@@ -113,10 +154,23 @@ export function invalidateBadgeCache(userId?: number) {
   else badgeCache.delete(userId)
 }
 
-export function BadgeChips({ userId, max = 4, size = 'sm' }: {
+/**
+ * Inline badge chips next to a name / on a profile.
+ *
+ * `overflow: 'chip'` (default, posts/search/people) caps at `max` and
+ * folds the rest into a "+N" chip. `overflow: 'none'` (profile) never
+ * renders that "+N more" chip — it shows up to `max` badges (10 on
+ * profiles) and, if the user somehow holds more, names the remainder
+ * only in the container's title/aria-label (full list lives in the
+ * badge gallery). Either way chips shrink as the count grows and wrap
+ * within their container, so a badge-heavy profile compacts instead of
+ * pushing the surrounding UI around.
+ */
+export function BadgeChips({ userId, max = 4, size = 'sm', overflow = 'chip' }: {
   userId: number
   max?: number
   size?: 'sm' | 'md'
+  overflow?: 'chip' | 'none'
 }) {
   const [badges, setBadges] = useState<Badge[] | null>(() => badgeCache.get(userId) ?? null)
 
@@ -130,29 +184,60 @@ export function BadgeChips({ userId, max = 4, size = 'sm' }: {
   }, [userId])
 
   if (!badges || badges.length === 0) return null
-  const shown = sortBadges(badges).slice(0, Math.max(0, max))
-  const extra = badges.length - shown.length
+  const sorted = sortBadges(badges)
+  const shown = sorted.slice(0, Math.max(0, max))
+  if (shown.length === 0) return null
+  const hidden = sorted.slice(shown.length)
+  const extra = hidden.length
+
+  // Density steps down with count (and a notch further on narrow
+  // screens via the sm: bump back up), so 9–10 profile badges take
+  // roughly the footprint 4–5 full-size chips used to.
+  const count = shown.length
   const sizeCls = size === 'md'
-    ? 'min-h-8 gap-1.5 px-3 py-1 text-xs'
-    : 'min-h-6 gap-1 px-2 py-0.5 text-[11px]'
+    ? count <= 4
+      ? 'min-h-8 gap-1.5 px-3 py-1 text-xs'
+      : count <= 6
+        ? 'min-h-7 gap-1 px-2.5 py-0.5 text-[11px] sm:min-h-8 sm:px-3 sm:text-xs'
+        : count <= 8
+          ? 'min-h-6 gap-1 px-2 py-0.5 text-[10px] sm:min-h-7 sm:px-2.5 sm:text-[11px]'
+          : 'min-h-[22px] gap-0.5 px-1.5 py-0.5 text-[10px] sm:min-h-6 sm:gap-1 sm:px-2 sm:text-[11px]'
+    : count <= 6
+      ? 'min-h-6 gap-1 px-2 py-0.5 text-[11px]'
+      : 'min-h-[22px] gap-0.5 px-1.5 py-0.5 text-[10px] sm:min-h-6 sm:gap-1 sm:px-2 sm:text-[11px]'
+  const gapCls = count <= 4 ? 'gap-1.5' : count <= 8 ? 'gap-1 sm:gap-1.5' : 'gap-1'
+
+  const listLabel = extra > 0 && overflow === 'none'
+    ? `Badges: showing ${shown.length} of ${badges.length}. Also earned: ${hidden.map(badgeDisplayName).join(', ')}`
+    : `Badges (${badges.length})`
 
   return (
-    <span className="inline-flex flex-wrap items-center gap-1.5 align-middle">
+    <span
+      role="list"
+      aria-label={listLabel}
+      title={extra > 0 && overflow === 'none'
+        ? `Also earned: ${hidden.map(badgeDisplayName).join(', ')}`
+        : undefined}
+      className={`inline-flex max-w-full flex-wrap items-center align-middle ${gapCls}`}
+    >
       {shown.map((b) => (
         <span
           key={b.key}
+          role="listitem"
           title={badgeTitle(b)}
-          aria-label={`${b.name} badge${b.description ? `: ${b.description}` : ''}`}
-          className={`inline-flex items-center rounded-full border font-extrabold leading-none ${sizeCls} ${tierClasses(b)}`}
+          aria-label={badgeAriaLabel(b)}
+          className={`inline-flex max-w-full items-center rounded-full border font-extrabold leading-tight ${sizeCls} ${tierClasses(b)}`}
         >
-          <span aria-hidden="true">{b.icon || '🏅'}</span>
-          <span>{b.name}</span>
+          <span aria-hidden="true" className="shrink-0">{b.icon || (isTopFanBadge(b) ? '🔥' : '🏅')}</span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">{badgeDisplayName(b)}</span>
         </span>
       ))}
-      {extra > 0 && (
+      {extra > 0 && overflow === 'chip' && (
         <span
-          title={sortBadges(badges).slice(shown.length).map((b) => b.name).join(', ')}
-          className={`inline-flex items-center rounded-full border border-slate-300 bg-slate-100 font-extrabold leading-none text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 ${sizeCls}`}
+          role="listitem"
+          title={`More badges: ${hidden.map(badgeDisplayName).join(', ')}`}
+          aria-label={`and ${extra} more ${extra === 1 ? 'badge' : 'badges'}: ${hidden.map(badgeDisplayName).join(', ')}`}
+          className={`inline-flex max-w-full items-center rounded-full border border-slate-300 bg-slate-100 font-extrabold leading-tight text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 ${sizeCls}`}
         >
           +{extra}
         </span>
@@ -204,8 +289,13 @@ function GalleryCard({ badge }: { badge: Badge }) {
           <h3 className="flex flex-wrap items-center gap-2 font-extrabold text-slate-900 dark:text-white">
             <span className="min-w-0 break-words">{badge.name}</span>
             <span className={`rounded-full border px-2 py-0.5 text-[11px] font-extrabold leading-none ${tierClasses(badge)}`}>
-              {TIER_LABEL[badge.tier]}
+              {tierLabel(badge)}
             </span>
+            {badgePeriodLabel(badge) && (
+              <span className="rounded-full bg-pink-100 px-2 py-0.5 text-[11px] font-extrabold leading-none text-pink-700 dark:bg-pink-950 dark:text-pink-200">
+                {badgePeriodLabel(badge)}
+              </span>
+            )}
             {earned && (
               <span className="rounded-full bg-green-100 px-2 py-0.5 text-[11px] font-extrabold leading-none text-green-800 dark:bg-green-950 dark:text-green-200">
                 ✓ Earned
@@ -327,6 +417,25 @@ export function BadgeGalleryPage({ meId, isAdmin }: { meId: number; isAdmin?: bo
           </section>
         )
       })}
+
+      {(() => {
+        // Badges whose category is not one of the known four (new
+        // catalog entries such as Top Fan / Social Star) still show.
+        const known = new Set<string>(CATEGORIES.map((c) => c.key))
+        const rows = catalog.filter((b) => !known.has(b.category) && visible(b))
+        if (rows.length === 0) return null
+        return (
+          <section aria-label="More badges">
+            <h3 className="text-base font-extrabold text-slate-900 dark:text-white">More badges</h3>
+            <p className="mb-3 text-sm text-slate-500 dark:text-slate-400">
+              Special and seasonal honours, including Top Fan and Social Star.
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {rows.map((b) => <GalleryCard key={b.key} badge={b} />)}
+            </div>
+          </section>
+        )
+      })()}
     </div>
   )
 }
@@ -471,7 +580,7 @@ export function AdminBadgePanel({ userId, userName }: { userId: number; userName
                 <span aria-hidden="true" className="text-lg">{b.icon || '🏅'}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-bold text-slate-900 dark:text-white">
-                    {b.name} <span className="font-semibold text-slate-400">· {TIER_LABEL[b.tier]}</span>
+                    {b.name} <span className="font-semibold text-slate-400">· {tierLabel(b)}</span>
                   </span>
                   <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
                     {b.description || b.criteria}
@@ -491,6 +600,275 @@ export function AdminBadgePanel({ userId, userName }: { userId: number; userName
         </ul>
       )}
     </section>
+  )
+}
+
+// --- Admin per-user badges bottom sheet (Admin Users rows) ---
+//
+// Opened from the "Badges" button on each admin user row (MasterAdmin
+// Users & Roles, AdminOps Users, Platform classic Admin · Users).
+// Catalog + award/revoke prefer the master endpoints
+// (GET /api/master/badges, POST /api/master/badges/{key}/award|revoke
+// {userId}); if those routes are missing (404/405) it falls back to
+// the existing catalog (GET /api/badges) and admin endpoints
+// (POST /api/admin/users/{id}/badges {key},
+//  DELETE /api/admin/users/{id}/badges/{key}).
+// The user's current badges come from GET /api/users/{id}/badges.
+// Only manual badges can be assigned/revoked; automatic ones are
+// shown as held-only and the Founder badge is reserved (the server
+// refuses both). All tap targets are >= 44px (min-h-11).
+
+type BadgeListResponse = { badges?: Badge[]; catalog?: Badge[]; items?: Badge[] }
+
+function badgeList(data: unknown): Badge[] {
+  const rows = Array.isArray(data)
+    ? data
+    : ((data as BadgeListResponse | null)?.badges
+      ?? (data as BadgeListResponse | null)?.catalog
+      ?? (data as BadgeListResponse | null)?.items
+      ?? [])
+  return (rows as Badge[]).filter((b) => b && typeof b.key === 'string' && b.key)
+}
+
+const isMissingRoute = (e: unknown) => {
+  const status = (e as { status?: number } | null)?.status
+  return status === 404 || status === 405
+}
+
+export function AdminUserBadgesSheet({ userId, userName, username, onClose }: {
+  userId: number
+  userName: string
+  username?: string
+  onClose: () => void
+}) {
+  const [catalog, setCatalog] = useState<Badge[] | null>(null)
+  const [current, setCurrent] = useState<Badge[] | null>(null)
+  const [viaMaster, setViaMaster] = useState(true)
+  const [error, setError] = useState('')
+  const [note, setNote] = useState('')
+  const [query, setQuery] = useState('')
+  const [busyKey, setBusyKey] = useState('')
+
+  const load = useCallback(async () => {
+    setError('')
+    try {
+      const [cat, mine] = await Promise.all([
+        (async (): Promise<{ rows: Badge[]; master: boolean }> => {
+          try {
+            return { rows: badgeList(await api<unknown>('/api/master/badges')), master: true }
+          } catch (e) {
+            if (!isMissingRoute(e)) throw e
+            const legacy = await api<CatalogResponse>('/api/badges')
+            return { rows: badgeList(legacy), master: false }
+          }
+        })(),
+        api<UserBadgesResponse>(`/api/users/${userId}/badges`),
+      ])
+      setCatalog(cat.rows)
+      setViaMaster(cat.master)
+      setCurrent(Array.isArray(mine?.badges) ? mine.badges : [])
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load badges')
+    }
+  }, [userId])
+
+  useEffect(() => { void load() }, [load])
+
+  const refreshCurrent = useCallback(async (res: unknown) => {
+    const rows = badgeList(res)
+    // Award/revoke responses carry the refreshed badge list; only
+    // trust it when it is actually present, else refetch.
+    if (rows.length > 0 || (res as BadgeListResponse | null)?.badges) {
+      setCurrent(rows)
+      return
+    }
+    const mine = await api<UserBadgesResponse>(`/api/users/${userId}/badges`)
+    setCurrent(Array.isArray(mine?.badges) ? mine.badges : [])
+  }, [userId])
+
+  const change = async (badge: Badge, assign: boolean) => {
+    if (!assign && !window.confirm(`Revoke the ${badge.name} badge from ${userName}?`)) return
+    setBusyKey(badge.key)
+    try {
+      const masterCall = () => api<unknown>(
+        `/api/master/badges/${encodeURIComponent(badge.key)}/${assign ? 'award' : 'revoke'}`,
+        {
+          method: 'POST',
+          body: JSON.stringify(assign
+            ? { userId, note: note.trim() }
+            : { userId }),
+        })
+      const legacyCall = () => (assign
+        ? api<unknown>(`/api/admin/users/${userId}/badges`, {
+          method: 'POST',
+          body: JSON.stringify({ key: badge.key, note: note.trim() || undefined }),
+        })
+        : api<unknown>(
+          `/api/admin/users/${userId}/badges/${encodeURIComponent(badge.key)}`,
+          { method: 'DELETE' }))
+      let res: unknown
+      if (viaMaster) {
+        try {
+          res = await masterCall()
+        } catch (e) {
+          if (!isMissingRoute(e)) throw e
+          setViaMaster(false)
+          res = await legacyCall()
+        }
+      } else {
+        res = await legacyCall()
+      }
+      toast(
+        assign
+          ? `${badge.name} assigned to ${userName}`
+          : `${badge.name} revoked from ${userName}`,
+        'success')
+      if (assign) setNote('')
+      invalidateBadgeCache(userId)
+      await refreshCurrent(res)
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not update that badge', 'error')
+    } finally {
+      setBusyKey('')
+    }
+  }
+
+  const close = () => { if (!busyKey) onClose() }
+  const held = new Map((current ?? []).map((b) => [b.key, b]))
+  const flaggedManual = (catalog ?? []).filter((b) => b.manual)
+  // Same fallback as AdminBadgePanel: if manual badges are not
+  // flagged, offer the whole catalog; the server has the final say.
+  const manualKeys = new Set(
+    (flaggedManual.length > 0 ? flaggedManual : catalog ?? []).map((b) => b.key))
+  const q = query.trim().toLowerCase()
+  const assignable = sortBadges((catalog ?? []).filter((b) =>
+    manualKeys.has(b.key) && b.key !== 'founder' && !held.has(b.key)
+    && (!q || `${b.name} ${b.key} ${b.description ?? ''}`.toLowerCase().includes(q))))
+
+  const row = 'flex min-h-11 flex-wrap items-center gap-2 rounded-2xl px-3 py-2'
+
+  return (
+    <ActionSheet
+      label={`Badges for ${userName}`}
+      title={`🏅 Badges — ${userName}`}
+      onClose={close}
+    >
+      <p className="break-words text-sm text-slate-500 dark:text-slate-400">
+        {username ? <span className="break-all">@{username} · </span> : null}
+        Assign or revoke manual badges. Automatic badges are earned by
+        activity and cannot be changed here.
+      </p>
+
+      {!catalog || !current ? (
+        error ? (
+          <div className="mt-4">
+            <EmptyState title="Badges could not load" hint={error} />
+            <button type="button" className={`${btnGhost} mt-3 min-h-11 w-full`}
+              onClick={() => void load()}>
+              Try again
+            </button>
+          </div>
+        ) : <div className="mt-4"><ViewSkeleton label="Loading badges…" /></div>
+      ) : (
+        <>
+          <h3 className="mt-4 text-sm font-extrabold text-slate-700 dark:text-slate-200">
+            Current badges ({current.length})
+          </h3>
+          {current.length === 0 ? (
+            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+              {userName} has no badges yet.
+            </p>
+          ) : (
+            <ul className="mt-2 space-y-2">
+              {sortBadges(current).map((b) => {
+                const revocable = b.key !== 'founder' && (b.manual || manualKeys.has(b.key))
+                return (
+                  <li key={b.key} className={`${row} bg-slate-50 dark:bg-slate-800/60`}>
+                    <span aria-hidden="true" className="text-lg">{b.icon || '🏅'}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-bold text-slate-900 dark:text-white">
+                        {badgeDisplayName(b)}{' '}
+                        <span className="font-semibold text-slate-400">· {tierLabel(b)}</span>
+                      </span>
+                      <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
+                        {[b.source ? `Source: ${b.source}` : '',
+                          b.awardedAt ? formatDate(b.awardedAt) : '', b.note ?? '']
+                          .filter(Boolean).join(' · ') || b.description || b.criteria || '—'}
+                      </span>
+                    </span>
+                    {revocable ? (
+                      <button type="button" className={`${btnGhost} min-h-11 shrink-0`}
+                        disabled={!!busyKey}
+                        aria-label={`Revoke ${b.name} from ${userName}`}
+                        onClick={() => void change(b, false)}>
+                        {busyKey === b.key ? 'Revoking…' : 'Revoke'}
+                      </button>
+                    ) : (
+                      <span className="shrink-0 rounded-full bg-slate-200 px-2.5 py-1 text-[11px] font-extrabold text-slate-500 dark:bg-slate-700 dark:text-slate-300">
+                        {b.key === 'founder' ? 'Reserved' : 'Automatic'}
+                      </span>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+
+          <label className="mt-4 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+            Note (optional, shown with an assigned badge)
+            <input className={`${input} mt-1 min-h-11`} value={note} maxLength={200}
+              placeholder="e.g. Helped launch the community in December"
+              onChange={(e) => setNote(e.target.value)} />
+          </label>
+
+          <h3 className="mt-4 text-sm font-extrabold text-slate-700 dark:text-slate-200">
+            Assign a badge
+          </h3>
+          <input
+            aria-label="Search badges to assign"
+            className={`${input} mt-2 min-h-11`}
+            value={query}
+            placeholder="Search badges…"
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          {assignable.length === 0 ? (
+            <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+              {q
+                ? 'No assignable badges match that search.'
+                : 'No manual badges left to assign — they already hold them all, or the catalog is empty.'}
+            </p>
+          ) : (
+            <ul className="mt-2 space-y-2">
+              {assignable.map((b) => (
+                <li key={b.key} className={`${row} border border-slate-200/80 dark:border-slate-800`}>
+                  <span aria-hidden="true" className="text-lg">{b.icon || '🏅'}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-bold text-slate-900 dark:text-white">
+                      {badgeDisplayName(b)}{' '}
+                      <span className="font-semibold text-slate-400">· {tierLabel(b)}</span>
+                    </span>
+                    <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
+                      {b.description || b.criteria || '—'}
+                    </span>
+                  </span>
+                  <button type="button" className={`${btn} min-h-11 shrink-0`}
+                    disabled={!!busyKey}
+                    aria-label={`Assign ${b.name} to ${userName}`}
+                    onClick={() => void change(b, true)}>
+                    {busyKey === b.key ? 'Assigning…' : 'Assign'}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <button type="button" className={`${btnGhost} mt-4 min-h-11 w-full`}
+            disabled={!!busyKey} onClick={close}>
+            Done
+          </button>
+        </>
+      )}
+    </ActionSheet>
   )
 }
 

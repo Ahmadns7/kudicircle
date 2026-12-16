@@ -48,6 +48,8 @@ export type FreelancerSummary = {
   headline: string; ratingAvg: number; ratingCount: number; completedCount: number
 }
 
+export type TopFanInfo = { label: string; period: string; icon: string }
+
 export type ProfileData = {
   id: number; name: string; username: string
   bio: string; location: string; status: string
@@ -63,6 +65,10 @@ export type ProfileData = {
   completion: { percent: number; missing: string[] }
   privacy: ProfilePrivacy; hiddenSections: string[]
   restricted: boolean; isMe: boolean
+  /** Present only when the API flags this member as a Top Fan /
+   *  Social Star (weekly, monthly or all-time). */
+  topFan: TopFanInfo | null
+  socialStar: TopFanInfo | null
 }
 
 export type WallComment = {
@@ -207,6 +213,32 @@ function missingLabel(key: string): string {
 }
 
 function num(v: unknown): number { return typeof v === 'number' && Number.isFinite(v) ? v : 0 }
+
+/** Tolerate topFan/socialStar as boolean, period string, or object. */
+function normalizeTopFan(raw: unknown, fallbackLabel: string, fallbackIcon: string): TopFanInfo | null {
+  const periodOf = (v: string) => {
+    const m = v.match(/weekly|monthly|all.?time/i)
+    return m ? (/weekly/i.test(m[0]) ? 'Weekly' : /monthly/i.test(m[0]) ? 'Monthly' : 'All-time') : ''
+  }
+  if (raw === true) return { label: fallbackLabel, period: '', icon: fallbackIcon }
+  if (typeof raw === 'string' && raw.trim()) {
+    return { label: fallbackLabel, period: periodOf(raw), icon: fallbackIcon }
+  }
+  if (raw && typeof raw === 'object') {
+    const o = raw as Record<string, unknown>
+    if (o.isTopFan === false || o.earned === false || o.active === false) return null
+    const label = typeof o.label === 'string' && o.label.trim() ? o.label.trim()
+      : typeof o.name === 'string' && o.name.trim() ? o.name.trim() : fallbackLabel
+    const periodRaw = [o.period, o.window, o.label, o.name]
+      .find((v) => typeof v === 'string') as string | undefined
+    return {
+      label,
+      period: periodRaw ? periodOf(periodRaw) : '',
+      icon: typeof o.icon === 'string' && o.icon ? o.icon : fallbackIcon,
+    }
+  }
+  return null
+}
 function str(v: unknown): string { return typeof v === 'string' ? v : '' }
 function strArray(v: unknown): string[] {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
@@ -247,6 +279,12 @@ function normalizeProfile(raw: unknown, meId: number): ProfileData {
     hiddenSections: strArray(r.hiddenSections),
     restricted: r.restricted === true,
     isMe: r.isMe === true || (id > 0 && id === meId),
+    topFan: normalizeTopFan(
+      (r as Record<string, unknown>).topFan, 'Top Fan', '🔥'),
+    socialStar: normalizeTopFan(
+      (r as Record<string, unknown>).socialStar
+        ?? (r as Record<string, unknown>).topInteraction,
+      'Social Star', '🌟'),
   }
 }
 
@@ -1075,13 +1113,34 @@ export function ProfilePage({ me, userId, username, postsContent, manageContent,
               {profile.isFreelancer && (
                 <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 align-middle text-xs font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">💼 Freelancer</span>
               )}
+              {profile.topFan && (
+                <span title={`${profile.topFan.label}${profile.topFan.period ? ` (${profile.topFan.period.toLowerCase()})` : ''}`}
+                  className="ml-2 inline-flex items-center gap-1 rounded-full border border-pink-300 bg-gradient-to-r from-pink-100 to-violet-100 px-2.5 py-0.5 align-middle text-xs font-extrabold text-pink-900 dark:border-pink-700 dark:from-pink-900/70 dark:to-violet-900/70 dark:text-pink-100">
+                  <span aria-hidden="true">{profile.topFan.icon}</span>
+                  {profile.topFan.label}
+                  {profile.topFan.period &&
+                    !new RegExp(profile.topFan.period.replace('-', '.?'), 'i').test(profile.topFan.label)
+                    ? ` · ${profile.topFan.period}` : ''}
+                </span>
+              )}
+              {profile.socialStar && (
+                <span title={`${profile.socialStar.label}${profile.socialStar.period ? ` (${profile.socialStar.period.toLowerCase()})` : ''}`}
+                  className="ml-2 inline-flex items-center gap-1 rounded-full border border-violet-300 bg-gradient-to-r from-violet-100 to-pink-100 px-2.5 py-0.5 align-middle text-xs font-extrabold text-violet-900 dark:border-violet-700 dark:from-violet-900/70 dark:to-pink-900/70 dark:text-violet-100">
+                  <span aria-hidden="true">{profile.socialStar.icon}</span>
+                  {profile.socialStar.label}
+                  {profile.socialStar.period &&
+                    !new RegExp(profile.socialStar.period.replace('-', '.?'), 'i').test(profile.socialStar.label)
+                    ? ` · ${profile.socialStar.period}` : ''}
+                </span>
+              )}
             </h1>
             <p className="mt-0.5 break-words text-sm text-slate-500">
               @{profile.username}
               {profile.pronouns ? ` · ${profile.pronouns}` : ''}
               {profile.online ? ' · online now' : ''}
             </p>
-            <div className="mt-2"><BadgeChips userId={profile.id} max={6} size="md" /></div>
+            {/* Up to 10 badges, no "+N more" chip: chips shrink/wrap to fit. */}
+            <div className="mt-2 min-w-0 max-w-full"><BadgeChips userId={profile.id} max={10} size="md" overflow="none" /></div>
           </div>
 
           {profile.headline && (

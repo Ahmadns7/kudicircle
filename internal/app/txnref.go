@@ -76,6 +76,7 @@ func (s *Server) registerTxnRefRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/transactions/{reference}", s.requireAuth(s.adminTransactionByReference))
 	mux.HandleFunc("GET /verify/invoice/{number}/{token}", s.verifyInvoicePage)
 	mux.HandleFunc("GET /api/me/invoices/{id}/qr.svg", s.requireAuth(s.invoiceQRCodeSVG))
+	s.registerVerifySectionRoutes(mux)
 }
 
 // --- transaction references ---

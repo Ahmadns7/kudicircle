@@ -92,7 +92,7 @@ func TestCashoutGates(t *testing.T) {
 			cashoutID = int64(b["id"].(float64))
 		}
 		if status, body := admin.do("POST", fmt.Sprintf("/api/admin/cashouts/%d/review", cashoutID),
-			map[string]any{"approve": false, "reason": "velocity test"}, fmt.Sprintf("cash-gr-%d", i)); status != 200 {
+			map[string]any{"approve": false, "reason": "velocity test", "password": "mango-tractor-42"}, fmt.Sprintf("cash-gr-%d", i)); status != 200 {
 			t.Fatalf("reject %d: %d %v", i, status, body)
 		}
 	}
@@ -124,7 +124,7 @@ func TestPublicFeesTransparency(t *testing.T) {
 	// Live settings: an admin fee change shows up immediately.
 	if status, body := admin.do("PUT", "/api/admin/fees", map[string]any{
 		"commissionBps": 1000, "depositBps": 100, "cashoutFlatKobo": 20000,
-		"featuredFlatKobo": 100000, "featuredDays": 7,
+		"featuredFlatKobo": 100000, "featuredDays": 7, "password": "mango-tractor-42",
 	}, ""); status != 200 {
 		t.Fatalf("update fees: %d %v", status, body)
 	}
@@ -177,7 +177,7 @@ func TestAdminCashoutQueueAndDashboard(t *testing.T) {
 	}
 	// Approve with a reason: audit log entry is written.
 	if status, body := admin.do("POST", fmt.Sprintf("/api/admin/cashouts/%d/review", cashoutID),
-		map[string]any{"approve": true, "reason": "looks fine"}, "cash-qr"); status != 200 {
+		map[string]any{"approve": true, "reason": "looks fine", "password": "mango-tractor-42"}, "cash-qr"); status != 200 {
 		t.Fatalf("approve: %d %v", status, body)
 	}
 	_, sum = admin.do("GET", "/api/admin/cashouts/summary", nil, "")
@@ -271,7 +271,7 @@ func TestReferralFarmingClusterHeldAndReleased(t *testing.T) {
 	}
 	// Release before clearing the flag: still held.
 	if st, b := admin.do("POST", fmt.Sprintf("/api/admin/referrals/%d/release-reward", referralID),
-		map[string]any{}, "rel-early"); st != 409 {
+		map[string]any{"password": "mango-tractor-42"}, "rel-early"); st != 409 {
 		t.Fatalf("early release = %d %v, want 409", st, b)
 	}
 	// Flagged list shows it; clear, then release pays both sides once.
@@ -284,7 +284,7 @@ func TestReferralFarmingClusterHeldAndReleased(t *testing.T) {
 		t.Fatalf("clear flag: %d %v", st, b)
 	}
 	if st, b := admin.do("POST", fmt.Sprintf("/api/admin/referrals/%d/release-reward", referralID),
-		map[string]any{}, "rel-1"); st != 200 {
+		map[string]any{"password": "mango-tractor-42"}, "rel-1"); st != 200 {
 		t.Fatalf("release reward: %d %v", st, b)
 	}
 	if got := balanceOf(t, s, userAccount(referrer.userID)); got != referralBonusKobo {
@@ -294,7 +294,7 @@ func TestReferralFarmingClusterHeldAndReleased(t *testing.T) {
 		t.Fatalf("referee after release = %d, want %d", got, want)
 	}
 	if st, _ := admin.do("POST", fmt.Sprintf("/api/admin/referrals/%d/release-reward", referralID),
-		map[string]any{}, "rel-2"); st != 409 {
+		map[string]any{"password": "mango-tractor-42"}, "rel-2"); st != 409 {
 		t.Fatalf("double release = %d, want 409", st)
 	}
 }

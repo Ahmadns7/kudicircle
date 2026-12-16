@@ -142,6 +142,12 @@ type richProfile struct {
 	Media          []Post             `json:"media"`
 	IsMe           bool               `json:"isMe"`
 	Restricted     bool               `json:"restricted"`
+	// Badge gallery/chips + engagement (badges.go). Empty/nil on a
+	// restricted profile. TopFan is the viewer→owner relationship.
+	Badges     []badgeOut        `json:"badges"`
+	TopFan     *topFanStatus     `json:"topFan,omitempty"`
+	SocialStar *socialStarStatus `json:"socialStar,omitempty"`
+	TopFans    []topFanEntry     `json:"topFans,omitempty"`
 }
 
 // profileRecord is the raw owner row before viewer-based blanking.
@@ -359,6 +365,7 @@ func (s *Server) buildRichProfile(viewer *User, rec profileRecord) (richProfile,
 			Privacy:        hiddenPrivacy,
 			HiddenSections: append([]string{}, profileSections...),
 			Media:          []Post{},
+			Badges:         []badgeOut{},
 			IsMe:           isMe,
 			Restricted:     true,
 		}
@@ -388,6 +395,7 @@ func (s *Server) buildRichProfile(viewer *User, rec profileRecord) (richProfile,
 		Verified: rec.identityVerified, EmailVerified: rec.emailVerified,
 		Skills: []string{}, Languages: []string{}, SocialLinks: map[string]string{},
 		Services: []profileService{}, Jobs: []profileJob{}, Media: []Post{},
+		Badges:  []badgeOut{},
 		Privacy: privacy, HiddenSections: hidden, IsMe: isMe,
 	}
 	if rec.isBanned {
@@ -550,6 +558,20 @@ func (s *Server) writeRichProfile(w http.ResponseWriter, viewer *User, rec profi
 	if !found {
 		fail(w, 404, "user not found")
 		return
+	}
+	if !profile.Restricted {
+		// Populated here, not in buildRichProfile: badgesForUser reads
+		// profile completion via buildRichProfile, so filling badges
+		// inside it would recurse.
+		settings := s.loadBadgeSettings()
+		profile.Badges = s.badgesForUser(rec.id)
+		social := s.engagementSummaryFor(rec.id, settings).social
+		profile.SocialStar = &social
+		profile.TopFans = s.topFansOf(rec.id, 3, settings)
+		if viewer.ID != rec.id {
+			topFan := s.topFanStatusFor(viewer.ID, rec.id, settings)
+			profile.TopFan = &topFan
+		}
 	}
 	writeJSON(w, 200, profile)
 }

@@ -18,7 +18,7 @@ func TestMaintenanceTestModeScheduleAndAudit(t *testing.T) {
 	}
 	// Maintenance on: non-admin writes blocked, reads + admin writes fine.
 	if status, body := admin.do("PUT", "/api/admin/platform/maintenance",
-		map[string]any{"enabled": true, "mode": "maintenance", "message": "Upgrading servers"}, ""); status != 200 || body["enabled"] != true {
+		map[string]any{"enabled": true, "mode": "maintenance", "message": "Upgrading servers", "password": "mango-tractor-42"}, ""); status != 200 || body["enabled"] != true {
 		t.Fatalf("set maintenance: %d %v", status, body)
 	}
 	if status, _ := user.do("POST", "/api/posts", map[string]any{"body": "hi"}, ""); status != 503 {
@@ -32,7 +32,7 @@ func TestMaintenanceTestModeScheduleAndAudit(t *testing.T) {
 	}
 	// Test mode: banner on, writes allowed.
 	if status, body := admin.do("PUT", "/api/admin/platform/maintenance",
-		map[string]any{"enabled": true, "mode": "test", "message": "Testing new features"}, ""); status != 200 || body["mode"] != "test" {
+		map[string]any{"enabled": true, "mode": "test", "message": "Testing new features", "password": "mango-tractor-42"}, ""); status != 200 || body["mode"] != "test" {
 		t.Fatalf("set test mode: %d %v", status, body)
 	}
 	if status, _ := user.do("POST", "/api/posts", map[string]any{"body": "works"}, ""); status != 201 {
@@ -41,7 +41,7 @@ func TestMaintenanceTestModeScheduleAndAudit(t *testing.T) {
 	// Scheduled in future: configured but not effective.
 	future := time.Now().UTC().Add(2 * time.Hour).Format(time.RFC3339)
 	status, body := admin.do("PUT", "/api/admin/platform/maintenance",
-		map[string]any{"enabled": true, "mode": "maintenance", "startsAt": future}, "")
+		map[string]any{"enabled": true, "mode": "maintenance", "startsAt": future, "password": "mango-tractor-42"}, "")
 	if status != 200 || body["configured"] != true || body["enabled"] != false {
 		t.Fatalf("scheduled maintenance: %d %v", status, body)
 	}
@@ -64,7 +64,7 @@ func TestMaintenanceTestModeScheduleAndAudit(t *testing.T) {
 	}
 	// Off again.
 	if status, body := admin.do("PUT", "/api/admin/platform/maintenance",
-		map[string]any{"enabled": false}, ""); status != 200 || body["enabled"] != false {
+		map[string]any{"enabled": false, "password": "mango-tractor-42"}, ""); status != 200 || body["enabled"] != false {
 		t.Fatalf("turn off: %d %v", status, body)
 	}
 }

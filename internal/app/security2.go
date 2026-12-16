@@ -1524,6 +1524,8 @@ resolved_at=datetime('now'),updated_at=datetime('now') WHERE id=? AND status='op
 		fail(w, 409, "this report has already been resolved")
 		return
 	}
+	s.recordAdminAudit(user.ID, "report."+in.Action, "report", id,
+		fmt.Sprintf("%s %d -> %s: %s", targetType, targetID, newStatus, in.Note), r)
 	s.notify(reporterID, user.ID, "report_update",
 		"Your report was reviewed: "+newStatus+".", id)
 	s.recordSecurityEventReq(r, user.ID, "report_"+in.Action, fmt.Sprintf("report %d", id))

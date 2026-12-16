@@ -618,6 +618,7 @@ export default function Landing({ onSignup, onLogin }: { onSignup: () => void; o
               ))}
               <li><a href="#fees" onClick={() => setShowFees(true)} className="inline-flex min-h-11 items-center hover:text-amber-700 dark:hover:text-amber-400">Fees &amp; limits</a></li>
               <li><a href="#verified" onClick={() => setShowVerified(true)} className="inline-flex min-h-11 items-center hover:text-amber-700 dark:hover:text-amber-400">Verified badge criteria</a></li>
+              <li><a href="/verify" className="inline-flex min-h-11 items-center hover:text-amber-700 dark:hover:text-amber-400">🔎 Verify a transaction</a></li>
             </ul>
           </nav>
           <div>

@@ -31,13 +31,18 @@ func TestBadgeSystem(t *testing.T) {
 		t.Fatal(err)
 	}
 	keys := badgeKeys(t, plain, founder.userID)
-	for _, want := range []string{"founder", "admin", "veteran_admin", "early_adopter"} {
+	// Founder honours are system-seeded: admin tier + manual honours.
+	for _, want := range []string{"founder", "admin", "guardian", "veteran_admin",
+		"community_champion", "beta_tester", "mentor", "early_adopter"} {
 		if !keys[want] {
 			t.Fatalf("founder missing %s: %v", want, keys)
 		}
 	}
-	if keys["guardian"] {
-		t.Fatal("guardian without audited actions")
+	// Engagement/stats badges are never seeded.
+	for _, unwanted := range []string{"top_fan", "social_star", "verified", "top_rated"} {
+		if keys[unwanted] {
+			t.Fatalf("founder has unseeded stats badge %s: %v", unwanted, keys)
+		}
 	}
 	// 25 audited actions -> Guardian earned.
 	for i := 0; i < 25; i++ {

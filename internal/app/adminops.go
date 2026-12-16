@@ -703,8 +703,16 @@ func (s *Server) adminReleaseReferralReward(w http.ResponseWriter, r *http.Reque
 	id := pathID(r, "id")
 	var in struct {
 		IdempotencyKey string `json:"idempotencyKey"`
+		Password       string `json:"password"`
+		TotpCode       string `json:"totpCode"`
+		TwoFactorCode  string `json:"twoFactorCode"`
 	}
 	_ = readJSON(r, &in)
+	// Money release: step-up, skipped on idempotent replay.
+	if !s.idempotentReplay(user.ID, "referral_release", idempotencyKey(r, in.IdempotencyKey)) &&
+		!s.masterStepUp(w, r, user, "admin.referral.release", in.Password, in.TotpCode, in.TwoFactorCode) {
+		return
+	}
 	s.runMoney(w, r, user, "referral_release", idempotencyKey(r, in.IdempotencyKey),
 		func(tx *sql.Tx) (map[string]any, int, string) {
 			var referrerID, refereeID int64

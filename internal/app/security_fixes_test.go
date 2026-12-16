@@ -204,12 +204,12 @@ func TestAdminCannotBanAdminOrReviewOwnCashout(t *testing.T) {
 	}
 	cashoutID := int64(body["id"].(float64))
 	if status, body := admin.do("POST", fmt.Sprintf("/api/admin/cashouts/%d/review", cashoutID),
-		map[string]any{"approve": true}, "rev-own-1"); status != 403 {
+		map[string]any{"approve": true, "password": "mango-tractor-42"}, "rev-own-1"); status != 403 {
 		t.Fatalf("review own cashout: %d %v, want 403", status, body)
 	}
 	// The other admin can review it.
 	if status, body := other.do("POST", fmt.Sprintf("/api/admin/cashouts/%d/review", cashoutID),
-		map[string]any{"approve": true}, "rev-other-1"); status != 200 {
+		map[string]any{"approve": true, "password": "mango-tractor-42"}, "rev-other-1"); status != 200 {
 		t.Fatalf("review by other admin: %d %v", status, body)
 	}
 }

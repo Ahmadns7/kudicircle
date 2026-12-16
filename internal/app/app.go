@@ -68,6 +68,7 @@ type User struct {
 	AvatarURL     string `json:"avatarUrl"`
 	Online        bool   `json:"online"`
 	IsAdmin       bool   `json:"isAdmin"`
+	StaffRole     string `json:"staffRole,omitempty"` // ''|moderator|admin|master (master.go); set on /api/me
 	IsBanned      bool   `json:"isBanned,omitempty"`
 	Friend        string `json:"friendStatus,omitempty"` // none|pending_out|pending_in|accepted|self
 	Username      string `json:"username"`
@@ -435,7 +436,7 @@ CREATE TABLE IF NOT EXISTS shouts(
 	if err := s.migrateGrowth(); err != nil {
 		return err
 	}
-	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migrateGroups, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage, s.migrateProfile, s.migrateStories, s.migrateVideo, s.migratePerf, s.migrateAbuse, s.migrateTxnRefs, s.migrateEscrowAdmin, s.migrateBadges} {
+	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migrateGroups, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage, s.migrateProfile, s.migrateStories, s.migrateVideo, s.migratePerf, s.migrateAbuse, s.migrateTxnRefs, s.migrateEscrowAdmin, s.migrateBadges, s.migrateMaster, s.migrateAutoFollow} {
 		if err := m(); err != nil {
 			return err
 		}
@@ -567,6 +568,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerEscrowAdminRoutes(mux) // admin escrow dashboard (escrow_admin.go)
 	s.registerUserPickerRoutes(mux)  // search-as-you-type user picker (userpicker.go)
 	s.registerBadgeRoutes(mux)       // badges + profile README (badges.go)
+	s.registerMasterRoutes(mux)      // staff roles / master admin (master.go)
 	mux.HandleFunc("GET /uploads/", s.serveUpload)
 	mux.Handle("/", s.static())
 	return s.securityHeaders(s.apiGuard(mux))
@@ -654,6 +656,10 @@ func (s *Server) notify(userID, actorID int64, kind, text string, refID int64) {
 }
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request, user *User) {
+	user.StaffRole = s.staffRole(user)
+	if staffLevel(user.StaffRole) >= staffLevel(staffRoleAdmin) {
+		user.IsAdmin = true
+	}
 	s.enrichFollow(user, user)
 	writeJSON(w, 200, user)
 }
@@ -1658,6 +1664,11 @@ func (s *Server) adminBan(w http.ResponseWriter, r *http.Request, user *User) {
 	if banned == 1 {
 		_, _ = s.db.Exec(`DELETE FROM sessions WHERE user_id=?`, id)
 	}
+	action := "user.unban"
+	if banned == 1 {
+		action = "user.ban"
+	}
+	s.recordAdminAudit(user.ID, action, "user", id, "", r)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 

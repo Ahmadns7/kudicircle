@@ -45,12 +45,15 @@ func writeBackupFile(t *testing.T, dir, name, content string, mtime time.Time) {
 }
 
 func TestAdminLatestBackup(t *testing.T) {
-	_, ts := newTestServer(t)
+	s, ts := newTestServer(t)
 	backupDir := t.TempDir()
 	t.Setenv("BACKUP_DIR", backupDir)
 
-	// First account is the instance admin; second is a regular user.
+	// Backup download is master-only; second account is a regular user.
 	admin := signup(t, ts, "admin@example.com", "Admin")
+	if _, err := s.db.Exec(`UPDATE users SET staff_role='master',is_admin=1 WHERE id=?`, admin.userID); err != nil {
+		t.Fatal(err)
+	}
 	member := signup(t, ts, "member@example.com", "Member")
 	url := ts.URL + "/api/admin/backup/latest"
 

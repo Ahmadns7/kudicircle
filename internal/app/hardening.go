@@ -133,6 +133,19 @@ func (s *Server) allowAPIMutation(r *http.Request) bool {
 // cookie is the second layer. Safe methods and non-API paths pass through.
 func (s *Server) apiGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Admin/master surfaces get much tighter per-IP ceilings than
+		// the general API (scraping/enumeration defence in depth;
+		// master routes also have per-user limits in requireStaff).
+		if strings.HasPrefix(r.URL.Path, "/api/admin/") || strings.HasPrefix(r.URL.Path, "/api/master/") {
+			limit, class := 600, "admin-get"
+			if isMutatingMethod(r.Method) {
+				limit, class = 180, "admin-write"
+			}
+			if !s.rateLimitAuth(class+":"+s.clientIP(r), limit, time.Minute) {
+				failTooMany(w, 60, "too many requests, slow down")
+				return
+			}
+		}
 		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/") &&
 			!s.rateLimitAuth("api-get:"+s.clientIP(r), apiGetLimit, time.Minute) {
 			failTooMany(w, 60, "too many requests, slow down")

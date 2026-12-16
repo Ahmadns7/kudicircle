@@ -301,7 +301,7 @@ func TestPlatformAnnouncementMaintenanceFlags(t *testing.T) {
 		t.Fatalf("non-admin maintenance = %d, want 403", status)
 	}
 	if status, _ := admin.do("PUT", "/api/admin/platform/maintenance",
-		map[string]any{"enabled": true, "message": "Back in 30 minutes"}, ""); status != 200 {
+		map[string]any{"enabled": true, "message": "Back in 30 minutes", "password": "mango-tractor-42"}, ""); status != 200 {
 		t.Fatalf("set maintenance = %d, want 200", status)
 	}
 	_, body = anon.do("GET", "/api/public/maintenance", nil, "")
@@ -309,7 +309,7 @@ func TestPlatformAnnouncementMaintenanceFlags(t *testing.T) {
 		t.Fatalf("public maintenance wrong: %v", body)
 	}
 	if status, _ := admin.do("PUT", "/api/admin/platform/maintenance",
-		map[string]any{"enabled": false, "message": ""}, ""); status != 200 {
+		map[string]any{"enabled": false, "message": "", "password": "mango-tractor-42"}, ""); status != 200 {
 		t.Fatalf("clear maintenance = %d, want 200", status)
 	}
 	_, body = anon.do("GET", "/api/public/maintenance", nil, "")

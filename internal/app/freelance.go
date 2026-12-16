@@ -2234,6 +2234,9 @@ func (s *Server) adminResolveContract(w http.ResponseWriter, r *http.Request, us
 		FreelancerShare string `json:"freelancerShare"` // naira string, alternative to bps
 		Reason          string `json:"reason"`
 		IdempotencyKey  string `json:"idempotencyKey"`
+		Password        string `json:"password"`
+		TotpCode        string `json:"totpCode"`
+		TwoFactorCode   string `json:"twoFactorCode"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		fail(w, 400, "invalid request")
@@ -2246,6 +2249,11 @@ func (s *Server) adminResolveContract(w http.ResponseWriter, r *http.Request, us
 	}
 	if in.Outcome != "release" && in.Outcome != "refund" && in.Outcome != "split" {
 		fail(w, 400, "outcome must be release, refund, or split")
+		return
+	}
+	// Dangerous (escrow settlement): step-up, skipped on replay.
+	if !s.idempotentReplay(user.ID, "dispute_resolve", idempotencyKey(r, in.IdempotencyKey)) &&
+		!s.masterStepUp(w, r, user, "admin.contract.resolve", in.Password, in.TotpCode, in.TwoFactorCode) {
 		return
 	}
 	s.runMoney(w, r, user, "dispute_resolve", idempotencyKey(r, in.IdempotencyKey),
@@ -2297,6 +2305,8 @@ func (s *Server) adminResolveContract(w http.ResponseWriter, r *http.Request, us
 			}
 			_, _ = tx.Exec(`INSERT INTO contract_statements(contract_id,user_id,kind,body)
 				VALUES(?,?,'resolution',?)`, id, user.ID, in.Reason)
+			recordAdminAuditTx(tx, user.ID, "contract.resolve", "contract", id,
+				in.Outcome+": "+in.Reason)
 			text := "Dispute resolved (" + in.Outcome + ") on: " + c.Title + ". " + in.Reason
 			notifyTx(tx, c.ClientID, user.ID, "dispute_resolved", text, id)
 			notifyTx(tx, c.FreelancerID, user.ID, "dispute_resolved", text, id)

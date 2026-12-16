@@ -30,8 +30,10 @@ const loadPeople = () => import('./People')
 const loadProfile = () => import('./Profile')
 const loadStories = () => import('./Stories')
 const loadBadges = () => import('./Badges')
+const loadMasterAdmin = () => import('./MasterAdmin')
 const BadgeGalleryPage = lazy(() => loadBadges().then((m) => ({ default: m.BadgeGalleryPage })))
 const BadgeChips = lazy(() => loadBadges().then((m) => ({ default: m.BadgeChips })))
+const MasterAdminPanel = lazy(() => loadMasterAdmin().then((m) => ({ default: m.MasterAdminPanel })))
 const FreelanceView = lazy(() => loadFreelance().then((m) => ({ default: m.FreelanceView })))
 const WalletView = lazy(() => loadFreelance().then((m) => ({ default: m.WalletView })))
 const AuthScreen = lazy(() => loadAuth().then((m) => ({ default: m.AuthScreen })))
@@ -56,7 +58,7 @@ const PeoplePage = lazy(loadPeople)
 const ProfilePage = lazy(() => loadProfile().then((m) => ({ default: m.ProfilePage })))
 const StoryTray = lazy(() => loadStories().then((m) => ({ default: m.StoryTray })))
 
-type User = { id: number; email?: string; emailVerified?: boolean; name: string; username: string; bio: string; location: string; status: string; avatarUrl: string; online: boolean; isAdmin: boolean; friendStatus?: string; followers: number; following: number; isFollowing: boolean }
+type User = { id: number; email?: string; emailVerified?: boolean; name: string; username: string; bio: string; location: string; status: string; avatarUrl: string; online: boolean; isAdmin: boolean; staffRole?: string; friendStatus?: string; followers: number; following: number; isFollowing: boolean }
 type PollOption = { id: number; label: string; votes: number; percent: number }
 type Poll = { options: PollOption[]; totalVotes: number; myVote: number }
 type Post = { id: number; authorId: number; author: string; authorAvatar: string; authorStatus: string; authorUsername: string; title: string; body: string; type: string; imageUrl: string; videoUrl: string; videoPosterUrl: string; groupId: number; groupName: string; createdAt: string; likes: number; liked: boolean; saved: boolean; comments: number; audience: string; editedAt?: string; sharedPostId?: number; sharedPost?: Post; shares: number; reactions: Record<string, number>; myReaction?: string; poll?: Poll }
@@ -130,7 +132,7 @@ type View = { kind: 'home' } | { kind: 'messages' } | { kind: 'people' } | { kin
 function prefetchView(v: View) {
   const loaders: Partial<Record<View['kind'], () => Promise<unknown>>> = {
     home: loadStories, messages: loadMessages, people: loadPeople,
-    freelance: loadFreelance, wallet: loadFreelance, admin: loadGrowth,
+    freelance: loadFreelance, wallet: loadFreelance, admin: loadMasterAdmin,
     fees: loadAdminOps, profile: loadProfile,
   }
   if (v.kind === 'more') {
@@ -206,11 +208,27 @@ const NAV_KEYS: Record<string, I18nKey> = {
   'My profile': 'nav.myProfile', Admin: 'nav.admin',
 }
 
+// Staff role for nav/entry gating. Mirrors staffRoleOf in
+// MasterAdmin.tsx (kept tiny here so the panel stays a lazy chunk):
+// me.staffRole wins, the founder account is master, legacy isAdmin
+// accounts are admin.
+function staffRoleOfMe(me: User | null): 'moderator' | 'admin' | 'master' | null {
+  if (!me) return null
+  if (me.username.toLowerCase() === 'sadiqahmadnasir7') return 'master'
+  const v = (me.staffRole ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_')
+  if (['master', 'master_admin', 'superadmin', 'super_admin', 'owner', 'founder'].includes(v)) return 'master'
+  if (v === 'admin' || v === 'administrator') return 'admin'
+  if (v === 'moderator' || v === 'mod') return 'moderator'
+  return me.isAdmin ? 'admin' : null
+}
+
 function AppInner() {
   const { t } = useI18n()
   const [me, setMe] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
   const [view, setView] = useState<View>({ kind: 'home' })
+  const staffRole = staffRoleOfMe(me)
+  const isStaff = staffRole !== null
   const [posts, setPosts] = useState<Post[]>([])
   const [people, setPeople] = useState<User[]>([])
   const [groups, setGroups] = useState<Group[]>([])
@@ -634,10 +652,10 @@ function AppInner() {
           )}
         </>
   const manageContent = isOwnProfile && me ? (<>
-    {me.isAdmin && (
-      <button onClick={() => go({ kind: 'admin' })}
-        className="block w-full rounded-3xl border border-amber-200 bg-amber-50 px-5 py-4 text-left font-semibold text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
-        🛡️ Admin dashboard — analytics, queues and recent signups →
+    {isStaff && (
+      <button onClick={() => go({ kind: 'admin' })} {...prefetchProps({ kind: 'admin' })}
+        className="block min-h-11 w-full rounded-3xl border border-amber-200 bg-amber-50 px-5 py-4 text-left font-semibold text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
+        🛡️ {staffRole === 'master' ? 'Master panel' : 'Staff panel'} — users, badges, content, money and site controls →
       </button>
     )}
     <div className={card}>
@@ -711,7 +729,7 @@ function AppInner() {
               ['Events', { kind: 'events' }], ['Marketplace', { kind: 'marketplace' }],
               ['Freelance', { kind: 'freelance' }], ['Wallet', { kind: 'wallet' }], ['Fees', { kind: 'fees' }], ['Discover', { kind: 'more', tab: 'discover' }], ['Work', { kind: 'more', tab: 'work' }], ['Social', { kind: 'more', tab: 'social' }], ['Security', { kind: 'more', tab: 'security' }], ['Settings', { kind: 'more', tab: 'settings' }],
               ['My profile', { kind: 'profile', userId: me.id, username: me.username }],
-              ...(me.isAdmin ? [['Admin', { kind: 'admin' }] as [string, View]] : []),
+              ...(isStaff ? [['Admin', { kind: 'admin' }] as [string, View]] : []),
             ] as [string, View][]).map(([label, target]) => {
               const active = view.kind === target.kind && (target.kind !== 'profile' || view.kind !== 'profile' || view.userId === me.id || view.username === me.username.toLowerCase())
               return (
@@ -781,7 +799,7 @@ function AppInner() {
             )}
           </div>
           <div className="order-6 shrink-0 md:order-5"><LanguageToggle compact /></div>
-          <span className="order-7 hidden min-w-0 items-center gap-2 text-sm font-semibold md:order-6 md:flex"><Avatar user={me} size="h-8 w-8" /><span className="max-w-32 truncate">{me.name}</span>{me.isAdmin && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-950">admin</span>}</span>
+          <span className="order-7 hidden min-w-0 items-center gap-2 text-sm font-semibold md:order-6 md:flex"><Avatar user={me} size="h-8 w-8" /><span className="max-w-32 truncate">{me.name}</span>{staffRole && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-950">{staffRole === 'master' ? 'master admin' : staffRole}</span>}</span>
           <button onClick={async () => {
             await act(() => api('/api/auth/logout', { method: 'POST' }), 'Could not sign out on the server')
             meRef.current = null
@@ -822,7 +840,19 @@ function AppInner() {
           {view.kind === 'marketplace' && <MarketplaceView me={me} openChat={openChat} goProfile={goProfile} />}
           {view.kind === 'freelance' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading freelance…" />}><FreelanceView me={me} target={freelanceTarget} onTargetConsumed={clearFreelanceTarget} goProfile={goProfile} openChat={(u) => openChat(u as User)} /></Suspense></ErrorBoundary>}
           {view.kind === 'wallet' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading wallet…" />}><WalletView me={me} /></Suspense></ErrorBoundary>}
-          {view.kind === 'admin' && me.isAdmin && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading admin dashboard…" />}><AdminDashboard /><AdminOpsDashboard /></Suspense></ErrorBoundary>}
+          {view.kind === 'admin' && isStaff && (
+            <ErrorBoundary>
+              <Suspense fallback={<ViewSkeleton label="Loading master panel…" />}>
+                <MasterAdminPanel me={me} legacyAdmin={(
+                  <ErrorBoundary>
+                    <Suspense fallback={<ViewSkeleton label="Loading classic admin…" />}>
+                      <AdminDashboard /><AdminOpsDashboard />
+                    </Suspense>
+                  </ErrorBoundary>
+                )} />
+              </Suspense>
+            </ErrorBoundary>
+          )}
           {view.kind === 'fees' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading fees…" />}><FeesPage /></Suspense></ErrorBoundary>}
           {view.kind === 'more' && (<>
             <nav aria-label="More sections" className="mb-4 flex flex-wrap gap-1.5">
@@ -831,6 +861,13 @@ function AppInner() {
                   bottom nav. */}
               <button onClick={() => go({ kind: 'people' })} {...prefetchProps({ kind: 'people' })}
                 className="min-h-11 rounded-full border border-slate-200/80 bg-white px-4 py-2 text-sm font-bold text-slate-600 transition hover:bg-slate-100 active:scale-[0.98] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800">{t('nav.people')}</button>
+              {isStaff && (
+                <button onClick={() => go({ kind: 'admin' })} {...prefetchProps({ kind: 'admin' })}
+                  className="min-h-11 rounded-full border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-bold text-amber-800 transition hover:bg-amber-100 active:scale-[0.98] dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200 dark:hover:bg-amber-900">
+                  🛡️ {staffRole === 'master' ? 'Master panel' : 'Admin'}
+                </button>
+              )}
+              <a href="/verify" className="inline-flex min-h-11 items-center rounded-full border border-slate-200/80 bg-white px-4 py-2 text-sm font-bold text-slate-600 transition hover:bg-slate-100 active:scale-[0.98] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800">🔎 Verify transaction</a>
               {([['discover','Discover'],['work','Work'],['social','Social'],['security','Security'],['verified','Verified ✓'],['badges','🏅 Badges'],['about','About'],['settings','Settings']] as [string,string][]).map(([tab,label]) => (
                 <button key={tab} onClick={() => go({ kind: 'more', tab })} {...prefetchProps({ kind: 'more', tab })} aria-current={view.tab === tab ? 'page' : undefined}
                   className={`min-h-11 rounded-full px-4 py-2 text-sm font-bold transition active:scale-[0.98] ${view.tab === tab ? 'bg-amber-700 text-white' : 'border border-slate-200/80 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'}`}>{NAV_KEYS[label] ? t(NAV_KEYS[label]) : label}</button>
@@ -843,7 +880,7 @@ function AppInner() {
                 {view.tab === 'social' && <SocialHub user={me} onCreateGroup={() => { void go({ kind: 'groups' }) }} />}
                 {view.tab === 'security' && <SecurityCenter user={me} />}
                 {view.tab === 'verified' && <VerifiedBadgePage />}
-                {view.tab === 'badges' && <BadgeGalleryPage meId={me.id} isAdmin={me.isAdmin} />}
+                {view.tab === 'badges' && <BadgeGalleryPage meId={me.id} isAdmin={isStaff} />}
                 {view.tab === 'about' && <AboutKudiCircle />}
                 {view.tab === 'settings' && <PlatformHub user={me} />}
               </Suspense>
@@ -943,7 +980,7 @@ function AppInner() {
               className="font-bold text-amber-700 underline-offset-2 hover:underline dark:text-amber-400">
               KudiCircle by MercuReal Tech Solutions
             </a>
-            {' '}· © {new Date().getFullYear()} · Test mode — practice funds only.
+            {' '}· © {new Date().getFullYear()} · Test mode — practice funds only. · <a href="/verify" className="font-bold text-amber-700 underline-offset-2 hover:underline dark:text-amber-400">🔎 Verify a transaction</a>
           </p>
 
         </aside>
@@ -991,7 +1028,7 @@ function MobileNav({ view, meId, meUsername, go, msgUnread }: { view: View; meId
     { label: t('nav.jobs'), icon: '💼', target: { kind: 'freelance' }, active: view.kind === 'freelance' },
     { label: t('nav.wallet'), icon: '👛', target: { kind: 'wallet' }, active: view.kind === 'wallet' },
     { label: t('nav.market'), icon: '🛍️', target: { kind: 'marketplace' }, active: view.kind === 'marketplace' },
-    { label: t('nav.more'), icon: '✦', target: { kind: 'more', tab: 'discover' }, active: view.kind === 'more' || view.kind === 'people' },
+    { label: t('nav.more'), icon: '✦', target: { kind: 'more', tab: 'discover' }, active: view.kind === 'more' || view.kind === 'people' || view.kind === 'admin' },
     { label: t('nav.profile'), icon: '👤', target: { kind: 'profile', userId: meId, username: meUsername }, active: view.kind === 'profile' && (view.userId === meId || view.username === meUsername.toLowerCase()) },
   ]
   return (
