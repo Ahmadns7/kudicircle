@@ -290,3 +290,71 @@ func TestShareImageURLAllowlist(t *testing.T) {
 		t.Errorf("formatNairaOG = %q", got)
 	}
 }
+
+// Social sign-ups (has_password=0) get step 5 "set_password" on the
+// Getting Started card; it disappears once a password is set or skipped,
+// and password sign-ups never see it.
+func TestOnboardingSetPasswordStep(t *testing.T) {
+	s, ts := newTestServer(t)
+	user := signup(t, ts, "social@test.chat", "Social User")
+
+	// Password sign-up: only the original four steps.
+	_, body := user.do("GET", "/api/me/onboarding", nil, "")
+	if body["total"].(float64) != 4 {
+		t.Fatalf("password user total = %v, want 4", body["total"])
+	}
+
+	// Simulate a GitHub/Google sign-up: no password yet.
+	if _, err := s.db.Exec(`UPDATE users SET has_password=0,password_hash='',email_verified=1 WHERE id=?`, user.userID); err != nil {
+		t.Fatal(err)
+	}
+	_, body = user.do("GET", "/api/me/onboarding", nil, "")
+	steps := body["steps"].([]any)
+	if len(steps) != 5 || body["total"].(float64) != 5 {
+		t.Fatalf("social user steps = %d total %v, want 5", len(steps), body["total"])
+	}
+	last := steps[4].(map[string]any)
+	if last["key"] != "set_password" || last["target"] != "set_password" || last["done"].(bool) {
+		t.Fatalf("step 5 wrong: %v", last)
+	}
+	if body["allDone"].(bool) {
+		t.Fatalf("allDone with password step pending: %v", body)
+	}
+
+	// Setting a password via the secure endpoint removes the step.
+	if status, resp := user.do("POST", "/api/auth/set-password", map[string]any{
+		"password": "NewPass123", "confirmPassword": "NewPass123",
+	}, ""); status != 200 {
+		t.Fatalf("set-password: %d %v", status, resp)
+	}
+	_, body = user.do("GET", "/api/me/onboarding", nil, "")
+	if body["total"].(float64) != 4 {
+		t.Fatalf("after set-password total = %v, want 4 (step gone)", body["total"])
+	}
+	for _, raw := range body["steps"].([]any) {
+		if raw.(map[string]any)["key"] == "set_password" {
+			t.Fatalf("set_password step still shown after password set: %v", body)
+		}
+	}
+
+	// Skip path: another social user skips; step gone, still no password.
+	skipper := signup(t, ts, "skipper@test.chat", "Skipper")
+	if _, err := s.db.Exec(`UPDATE users SET has_password=0,password_hash='' WHERE id=?`, skipper.userID); err != nil {
+		t.Fatal(err)
+	}
+	anon := &testClient{t: t, server: ts}
+	if status, _ := anon.do("POST", "/api/me/onboarding/skip-password", nil, ""); status != 401 {
+		t.Fatalf("anon skip-password = %d, want 401", status)
+	}
+	if status, body := skipper.do("POST", "/api/me/onboarding/skip-password", nil, ""); status != 200 || body["total"].(float64) != 4 {
+		t.Fatalf("skip-password: %d %v", status, body)
+	}
+	var hasPassword int
+	if err := s.db.QueryRow(`SELECT has_password FROM users WHERE id=?`, skipper.userID).Scan(&hasPassword); err != nil || hasPassword != 0 {
+		t.Fatalf("skip must not create a password: has_password=%d err=%v", hasPassword, err)
+	}
+	_, body = skipper.do("GET", "/api/me/onboarding", nil, "")
+	if body["total"].(float64) != 4 {
+		t.Fatalf("skipped step reappeared: %v", body)
+	}
+}

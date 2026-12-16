@@ -1,11 +1,15 @@
 package app
 
-// Onboarding checklist (growth): four first steps driven by real account
+// Onboarding checklist (growth): first steps driven by real account
 // state — verify email, create a freelancer profile, list a service, apply
-// to a job. Progress is computed from the same tables the rest of the app
-// uses (users.email_verified, freelancer_profiles, services, proposals),
-// never from client-side claims. The only stored state is whether the
-// user dismissed the card (additive column, default shown).
+// to a job. Social sign-ups (GitHub/Google/…) who have no password yet get
+// a fifth step, "Set a password", shown from first login until they set
+// one (users.has_password) or skip it; it then disappears from the card
+// entirely (they can still set one later in Settings → Security).
+// Progress is computed from the same tables the rest of the app uses
+// (users.email_verified, freelancer_profiles, services, proposals), never
+// from client-side claims. Stored state: whether the user dismissed the
+// card or skipped the password step (additive columns, default shown).
 //
 // Wiring: call s.migrateOnboarding() from migrate() after
 // migrateFreelance() (freelancer_profiles/services/proposals must exist)
@@ -17,12 +21,14 @@ import (
 
 func (s *Server) migrateOnboarding() error {
 	s.addColumn("users", "onboarding_dismissed", "INTEGER NOT NULL DEFAULT 0")
+	s.addColumn("users", "onboarding_password_skipped", "INTEGER NOT NULL DEFAULT 0")
 	return nil
 }
 
 func (s *Server) registerOnboardingRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/me/onboarding", s.requireAuth(s.myOnboarding))
 	mux.HandleFunc("POST /api/me/onboarding/dismiss", s.requireAuth(s.dismissOnboarding))
+	mux.HandleFunc("POST /api/me/onboarding/skip-password", s.requireAuth(s.skipOnboardingPassword))
 	// Share-preview pages (sharemeta.go): server-rendered Open Graph /
 	// Twitter meta injected into the SPA shell so WhatsApp & co. render
 	// a rich card. Registered here so Handler() needs one call for both.
@@ -50,14 +56,15 @@ type onboardingState struct {
 // does not count as "listed" (it is not visible to buyers) and a withdrawn
 // proposal does not count as "applied"; everything else is existence.
 func (s *Server) onboardingFor(userID int64) onboardingState {
-	var verified, dismissed, hasProfile, hasService, hasProposal int
+	var verified, dismissed, hasProfile, hasService, hasProposal, hasPassword, passwordSkipped int
 	_ = s.db.QueryRow(`
 SELECT email_verified, onboarding_dismissed,
  EXISTS(SELECT 1 FROM freelancer_profiles WHERE user_id=users.id AND headline<>''),
  EXISTS(SELECT 1 FROM services WHERE freelancer_id=users.id AND status='active'),
- EXISTS(SELECT 1 FROM proposals WHERE freelancer_id=users.id AND status<>'withdrawn')
+ EXISTS(SELECT 1 FROM proposals WHERE freelancer_id=users.id AND status<>'withdrawn'),
+ has_password, onboarding_password_skipped
 FROM users WHERE id=?`, userID).
-		Scan(&verified, &dismissed, &hasProfile, &hasService, &hasProposal)
+		Scan(&verified, &dismissed, &hasProfile, &hasService, &hasProposal, &hasPassword, &passwordSkipped)
 
 	steps := []onboardingStep{
 		{Key: "verify_email", Label: "Verify your email",
@@ -72,6 +79,16 @@ FROM users WHERE id=?`, userID).
 		{Key: "apply_job", Label: "Apply to a job",
 			Hint:   "Send your first proposal to an open job.",
 			Target: "freelance:jobs", Done: hasProposal == 1},
+	}
+	// Step 5, social sign-ups only: prompt to set a first password.
+	// Present only while they have none and have not skipped it, so it
+	// disappears the moment a password is set (or skipped).
+	if hasPassword == 0 && passwordSkipped == 0 {
+		steps = append(steps, onboardingStep{
+			Key: "set_password", Label: "Set a password",
+			Hint:   "You signed up with GitHub/Google. Add a password so you can also sign in with your email or username. You can skip this and do it later in Settings → Security.",
+			Target: "set_password", Done: false,
+		})
 	}
 	completed := 0
 	for _, step := range steps {
@@ -111,6 +128,18 @@ func (s *Server) dismissOnboarding(w http.ResponseWriter, r *http.Request, user 
 	}
 	if _, err := s.db.Exec(`UPDATE users SET onboarding_dismissed=? WHERE id=?`,
 		boolInt(dismissed), user.ID); err != nil {
+		fail(w, 500, "could not save")
+		return
+	}
+	writeJSON(w, 200, s.onboardingFor(user.ID))
+}
+
+// skipOnboardingPassword hides the step-5 "Set a password" prompt for a
+// social sign-up who does not want it now. It only records the skip; the
+// account still has no password and can set one anytime via the secure
+// POST /api/auth/set-password flow from Settings → Security.
+func (s *Server) skipOnboardingPassword(w http.ResponseWriter, r *http.Request, user *User) {
+	if _, err := s.db.Exec(`UPDATE users SET onboarding_password_skipped=1 WHERE id=?`, user.ID); err != nil {
 		fail(w, 500, "could not save")
 		return
 	}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, btn, card, chip, toast } from './ui'
+import { api, btn, btnGhost, card, chip, input, toast } from './ui'
 import { useI18n, type I18nKey } from './i18n'
 
 // Onboarding checklist + guided empty states (growth).
@@ -7,7 +7,7 @@ import { useI18n, type I18nKey } from './i18n'
 // step from real rows (email verified, freelancer profile, active service,
 // non-withdrawn proposal) — nothing here is client-side guesswork.
 
-export type OnboardingTarget = 'verify' | 'freelance:mine' | 'freelance:jobs'
+export type OnboardingTarget = 'verify' | 'freelance:mine' | 'freelance:jobs' | 'set_password'
 
 /** Where a checklist step / shared link should land inside Freelance. */
 export type FreelanceTarget = { tab: 'jobs' | 'services' | 'mine'; jobId?: number; serviceId?: number }
@@ -23,6 +23,7 @@ const STEP_ICON: Record<string, string> = {
   freelancer_profile: '🧑🏾‍💻',
   list_service: '🛠️',
   apply_job: '💼',
+  set_password: '🔑',
 }
 
 export function OnboardingChecklist({ onNavigate }: {
@@ -32,6 +33,12 @@ export function OnboardingChecklist({ onNavigate }: {
   const { t, lang } = useI18n()
   const [state, setState] = useState<OnboardingState | null>(null)
   const [busy, setBusy] = useState('')
+  // Step 5 (social sign-ups): inline set-password form.
+  const [pwOpen, setPwOpen] = useState(false)
+  const [pw, setPw] = useState('')
+  const [pwConfirm, setPwConfirm] = useState('')
+  const [pwCode, setPwCode] = useState('')
+  const [totpEnabled, setTotpEnabled] = useState(false)
   const load = useCallback(async () => {
     try { setState(await api<OnboardingState>('/api/me/onboarding')) }
     catch { setState(null) } // never block the feed on the checklist
@@ -51,7 +58,44 @@ export function OnboardingChecklist({ onNavigate }: {
     } finally { setBusy('') }
   }
 
+  async function openPasswordForm() {
+    setPwOpen(true)
+    try {
+      const s = await api<{ totpEnabled: boolean }>('/api/security/status')
+      setTotpEnabled(!!s.totpEnabled)
+    } catch { setTotpEnabled(false) }
+  }
+
+  async function submitPassword() {
+    setBusy('set_password')
+    try {
+      const r = await api<{ message: string }>('/api/auth/set-password', {
+        method: 'POST',
+        body: JSON.stringify({
+          password: pw, confirmPassword: pwConfirm,
+          twoFactorCode: totpEnabled ? pwCode : undefined,
+        }),
+      })
+      setPw(''); setPwConfirm(''); setPwCode(''); setPwOpen(false)
+      toast(r.message, 'success')
+      await load() // step 5 disappears once the password is set
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not set password', 'error')
+    } finally { setBusy('') }
+  }
+
+  async function skipPassword() {
+    setBusy('skip_password')
+    try {
+      setState(await api<OnboardingState>('/api/me/onboarding/skip-password', { method: 'POST' }))
+      setPwOpen(false)
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not skip', 'error')
+    } finally { setBusy('') }
+  }
+
   async function act(step: Step) {
+    if (step.target === 'set_password') { void openPasswordForm(); return }
     if (step.target === 'verify') {
       setBusy(step.key)
       try {
@@ -134,12 +178,58 @@ export function OnboardingChecklist({ onNavigate }: {
               </span>
               {!step.done && <span className="block text-xs text-slate-500">{step.hint}</span>}
             </span>
-            {!step.done && (
+            {!step.done && step.key === 'set_password' && !pwOpen && (
+              <>
+                <button type="button" className={btn} onClick={() => act(step)}>
+                  {t('onb.setPassword')}
+                </button>
+                <button type="button" className={btnGhost} disabled={busy === 'skip_password'} onClick={skipPassword}>
+                  {t('onb.skip')}
+                </button>
+              </>
+            )}
+            {!step.done && step.key !== 'set_password' && (
               <button type="button" className={btn} disabled={busy === step.key} onClick={() => act(step)}>
                 {step.target === 'verify'
                   ? (busy === step.key ? t('onb.sending') : t('onb.resendEmail'))
                   : step.key === 'apply_job' ? t('onb.browseJobs') : t('onb.start')}
               </button>
+            )}
+            {!step.done && step.key === 'set_password' && pwOpen && (
+              <div className="w-full space-y-2 pt-1">
+                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300">
+                  {t('onb.newPassword')}
+                  <input type="password" className={`${input} mt-1`} value={pw} autoComplete="new-password"
+                    onChange={(e) => setPw(e.target.value)} />
+                </label>
+                <p className="text-xs text-slate-500">{t('auth.passwordHint')}</p>
+                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300">
+                  {t('onb.confirmPassword')}
+                  <input type="password" className={`${input} mt-1`} value={pwConfirm} autoComplete="new-password"
+                    onChange={(e) => setPwConfirm(e.target.value)} />
+                </label>
+                {pwConfirm && pwConfirm !== pw && (
+                  <p className="text-xs font-semibold text-red-600">Passwords do not match</p>
+                )}
+                {totpEnabled && (
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300">
+                    Authenticator code (2FA is on)
+                    <input className={`${input} mt-1`} inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+                      placeholder="Fresh 6-digit code" value={pwCode}
+                      onChange={(e) => setPwCode(e.target.value.replace(/\D/g, ''))} />
+                  </label>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className={btn}
+                    disabled={busy === 'set_password' || pw.length < 8 || pw !== pwConfirm || (totpEnabled && pwCode.length !== 6)}
+                    onClick={submitPassword}>
+                    {busy === 'set_password' ? t('onb.saving') : t('onb.setPassword')}
+                  </button>
+                  <button type="button" className={btnGhost} disabled={busy === 'skip_password'} onClick={skipPassword}>
+                    {t('onb.skipForNow')}
+                  </button>
+                </div>
+              </div>
             )}
           </li>
         ))}
