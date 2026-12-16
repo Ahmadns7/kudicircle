@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, btn, btnGhost, card, chip, input, toast } from './ui'
+import { PasswordField, api, btn, btnGhost, card, chip, input, toast } from './ui'
 import { useI18n, type I18nKey } from './i18n'
 
 // Onboarding checklist + guided empty states (growth).
@@ -179,14 +179,14 @@ export function OnboardingChecklist({ onNavigate }: {
               {!step.done && <span className="block text-xs text-slate-500">{step.hint}</span>}
             </span>
             {!step.done && step.key === 'set_password' && !pwOpen && (
-              <>
-                <button type="button" className={btn} onClick={() => act(step)}>
+              <span className="flex w-full gap-2 sm:w-auto">
+                <button type="button" className={`${btn} min-h-11 flex-1 sm:flex-none`} onClick={() => act(step)}>
                   {t('onb.setPassword')}
                 </button>
-                <button type="button" className={btnGhost} disabled={busy === 'skip_password'} onClick={skipPassword}>
+                <button type="button" className={`${btnGhost} min-h-11 flex-1 sm:flex-none`} disabled={busy === 'skip_password'} onClick={skipPassword}>
                   {t('onb.skip')}
                 </button>
-              </>
+              </span>
             )}
             {!step.done && step.key !== 'set_password' && (
               <button type="button" className={btn} disabled={busy === step.key} onClick={() => act(step)}>
@@ -196,36 +196,47 @@ export function OnboardingChecklist({ onNavigate }: {
               </button>
             )}
             {!step.done && step.key === 'set_password' && pwOpen && (
-              <div className="w-full space-y-2 pt-1">
-                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300">
-                  {t('onb.newPassword')}
-                  <input type="password" className={`${input} mt-1`} value={pw} autoComplete="new-password"
-                    onChange={(e) => setPw(e.target.value)} />
-                </label>
-                <p className="text-xs text-slate-500">{t('auth.passwordHint')}</p>
-                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300">
-                  {t('onb.confirmPassword')}
-                  <input type="password" className={`${input} mt-1`} value={pwConfirm} autoComplete="new-password"
-                    onChange={(e) => setPwConfirm(e.target.value)} />
-                </label>
+              <div className="w-full space-y-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
+                <PasswordField
+                  label={t('onb.newPassword')}
+                  value={pw}
+                  onChange={setPw}
+                  autoComplete="new-password"
+                  placeholder="Choose a password"
+                  hint={t('auth.passwordHint')}
+                  showStrength
+                />
+                <PasswordField
+                  label={t('onb.confirmPassword')}
+                  value={pwConfirm}
+                  onChange={setPwConfirm}
+                  autoComplete="new-password"
+                  placeholder="Type it again"
+                  onEnter={() => {
+                    if (busy !== 'set_password' && pw.length >= 8 && pw === pwConfirm && (!totpEnabled || pwCode.length === 6)) void submitPassword()
+                  }}
+                />
                 {pwConfirm && pwConfirm !== pw && (
-                  <p className="text-xs font-semibold text-red-600">Passwords do not match</p>
+                  <p role="alert" className="text-sm font-semibold text-red-600 dark:text-red-400">Passwords do not match</p>
+                )}
+                {pwConfirm && pwConfirm === pw && pw.length >= 8 && (
+                  <p role="status" className="text-sm font-semibold text-green-700 dark:text-green-400">✓ Passwords match</p>
                 )}
                 {totpEnabled && (
-                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300">
-                    Authenticator code (2FA is on)
-                    <input className={`${input} mt-1`} inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+                  <label className="block w-full space-y-1.5">
+                    <span className="block text-sm font-bold text-slate-700 dark:text-slate-200">Authenticator code (2FA is on)</span>
+                    <input className={`${input} min-h-12 text-base`} inputMode="numeric" autoComplete="one-time-code" maxLength={6}
                       placeholder="Fresh 6-digit code" value={pwCode}
                       onChange={(e) => setPwCode(e.target.value.replace(/\D/g, ''))} />
                   </label>
                 )}
-                <div className="flex flex-wrap gap-2">
-                  <button type="button" className={btn}
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <button type="button" className={`${btn} min-h-11 w-full sm:w-auto sm:flex-1`}
                     disabled={busy === 'set_password' || pw.length < 8 || pw !== pwConfirm || (totpEnabled && pwCode.length !== 6)}
                     onClick={submitPassword}>
                     {busy === 'set_password' ? t('onb.saving') : t('onb.setPassword')}
                   </button>
-                  <button type="button" className={btnGhost} disabled={busy === 'skip_password'} onClick={skipPassword}>
+                  <button type="button" className={`${btnGhost} min-h-11 w-full sm:w-auto`} disabled={busy === 'skip_password'} onClick={skipPassword}>
                     {t('onb.skipForNow')}
                   </button>
                 </div>

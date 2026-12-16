@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom'
-import { Component, useCallback, useEffect, useRef, useState, type ErrorInfo, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react'
+import { Component, useCallback, useEffect, useId, useRef, useState, type ErrorInfo, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react'
 
 // Shared UI primitives: api client, toasts, skeletons, empty states,
 // shared button/card/input classes and an error boundary.
@@ -25,6 +25,107 @@ export const chip =
   'inline-flex min-h-11 touch-manipulation items-center justify-center rounded-full bg-slate-100/80 px-4 py-1.5 text-sm font-semibold text-slate-700 transition [-webkit-tap-highlight-color:transparent] [touch-action:manipulation] enabled:hover:bg-slate-200/80 active:scale-[0.98] active:bg-slate-200 disabled:opacity-40 dark:bg-slate-800 dark:text-slate-200 dark:enabled:hover:bg-slate-700 dark:active:bg-slate-600'
 export const smallBtn =
   'inline-flex min-h-9 touch-manipulation items-center justify-center rounded-full bg-slate-100/80 px-3 py-1 text-xs font-semibold text-slate-700 transition [-webkit-tap-highlight-color:transparent] [touch-action:manipulation] enabled:hover:bg-slate-200/80 active:scale-[0.98] active:bg-slate-200 disabled:opacity-40 dark:bg-slate-800 dark:text-slate-200 dark:enabled:hover:bg-slate-700 dark:active:bg-slate-600'
+
+// --- Password field (mobile-first, shared by onboarding + Settings) ---
+// Full-width stacked input, 16px text (no iOS zoom), 48px tall, with a
+// 44px show/hide toggle inside the field and an optional strength meter.
+
+export function passwordStrength(pw: string): {
+  score: number; label: string
+  checks: { label: string; ok: boolean }[]
+} {
+  const checks = [
+    { label: '8+ characters', ok: pw.length >= 8 },
+    { label: 'A letter and a number', ok: /[A-Za-z]/.test(pw) && /\d/.test(pw) },
+    { label: '12+ characters', ok: pw.length >= 12 },
+    { label: 'A symbol or capital letter', ok: /[^A-Za-z0-9]/.test(pw) || /[A-Z]/.test(pw) },
+  ]
+  const score = checks.filter((c) => c.ok).length
+  const label = !pw ? '' : score <= 1 ? 'Weak' : score === 2 ? 'Fair' : score === 3 ? 'Good' : 'Strong'
+  return { score, label, checks }
+}
+
+const STRENGTH_BAR = ['bg-red-500', 'bg-amber-500', 'bg-yellow-500', 'bg-green-500']
+const STRENGTH_TEXT = ['text-red-600 dark:text-red-400', 'text-amber-700 dark:text-amber-400', 'text-yellow-700 dark:text-yellow-400', 'text-green-700 dark:text-green-400']
+
+export function PasswordStrength({ value }: { value: string }) {
+  if (!value) return null
+  const { score, label, checks } = passwordStrength(value)
+  return (
+    <div className="space-y-1.5" aria-live="polite">
+      <div className="flex items-center gap-2">
+        <div className="flex flex-1 gap-1" role="meter" aria-label={`Password strength: ${label}`}
+          aria-valuenow={score} aria-valuemin={0} aria-valuemax={4}>
+          {[0, 1, 2, 3].map((i) => (
+            <span key={i} aria-hidden="true"
+              className={`h-1.5 flex-1 rounded-full transition-colors ${i < score ? STRENGTH_BAR[score - 1] : 'bg-slate-200 dark:bg-slate-700'}`} />
+          ))}
+        </div>
+        <span className={`shrink-0 text-xs font-extrabold ${STRENGTH_TEXT[Math.max(0, score - 1)]}`}>{label}</span>
+      </div>
+      <ul className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
+        {checks.map((c) => (
+          <li key={c.label} className={c.ok ? 'font-semibold text-green-700 dark:text-green-400' : 'text-slate-500'}>
+            <span aria-hidden="true">{c.ok ? '✓ ' : '○ '}</span>{c.label}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+export function PasswordField({ label, value, onChange, autoComplete, placeholder, hint, showStrength, onEnter }: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  autoComplete: 'new-password' | 'current-password'
+  placeholder?: string
+  hint?: string
+  showStrength?: boolean
+  onEnter?: () => void
+}) {
+  const [visible, setVisible] = useState(false)
+  const id = useId()
+  const hintId = `${id}-hint`
+  return (
+    <div className="w-full space-y-1.5">
+      <label htmlFor={id} className="block text-sm font-bold text-slate-700 dark:text-slate-200">{label}</label>
+      <div className="relative w-full">
+        <input
+          id={id}
+          type={visible ? 'text' : 'password'}
+          className="min-h-12 w-full rounded-2xl border border-slate-300/80 bg-white py-3 pl-4 pr-14 text-base text-slate-900 outline-none transition placeholder:text-slate-500 focus:border-amber-500 focus:ring-4 focus:ring-amber-500/10 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+          value={value}
+          autoComplete={autoComplete}
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint={onEnter ? 'done' : 'next'}
+          placeholder={placeholder}
+          aria-describedby={hint ? hintId : undefined}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && onEnter) { e.preventDefault(); onEnter() } }}
+        />
+        <button
+          type="button"
+          aria-label={visible ? 'Hide password' : 'Show password'}
+          aria-pressed={visible}
+          title={visible ? 'Hide password' : 'Show password'}
+          onClick={() => setVisible((v) => !v)}
+          className="absolute right-1 top-1/2 grid h-11 w-11 -translate-y-1/2 touch-manipulation place-items-center rounded-full text-slate-500 transition [-webkit-tap-highlight-color:transparent] hover:bg-slate-100 hover:text-slate-700 active:bg-slate-200 dark:hover:bg-slate-700 dark:hover:text-slate-200 dark:active:bg-slate-600"
+        >
+          {visible ? (
+            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" /><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" /><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" /><line x1="2" x2="22" y1="2" y2="22" /></svg>
+          ) : (
+            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" /><circle cx="12" cy="12" r="3" /></svg>
+          )}
+        </button>
+      </div>
+      {hint && <p id={hintId} className="text-xs text-slate-500">{hint}</p>}
+      {showStrength && <PasswordStrength value={value} />}
+    </div>
+  )
+}
 
 // --- Shared API client ---
 
