@@ -16,11 +16,41 @@ initOfflineQueue()
 // install banner when one is available (see install.ts).
 initInstallPromptCapture()
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-)
+// Telegram Mini App groundwork: when opened from the bot's WebApp
+// button, Telegram passes signed initData in the URL hash
+// (tgWebAppData). Exchange it server-side for a normal session
+// (linked accounts only; server validates the HMAC), then strip it
+// from the URL so it never lingers in history/screenshots.
+async function telegramMiniAppSignIn(): Promise<void> {
+  try {
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''))
+    const initData = hash.get('tgWebAppData')
+    if (!initData) return
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), 6000)
+    await fetch('/api/telegram/miniapp/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ initData }),
+      credentials: 'same-origin',
+      signal: ctrl.signal,
+    }).catch(() => null)
+    clearTimeout(timer)
+    hash.delete('tgWebAppData')
+    const rest = hash.toString()
+    window.history.replaceState(null, '', window.location.pathname + window.location.search + (rest ? '#' + rest : ''))
+  } catch {
+    // Not in Telegram / offline: normal web sign-in still works.
+  }
+}
+
+void telegramMiniAppSignIn().finally(() => {
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  )
+})
 
 // Service worker: production only, so dev never serves stale assets.
 // Same-origin /sw.js (copied from web/public); see that file for the

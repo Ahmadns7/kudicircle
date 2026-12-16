@@ -451,7 +451,7 @@ CREATE TABLE IF NOT EXISTS shouts(
 	if err := s.migrateGrowth(); err != nil {
 		return err
 	}
-	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migrateGroups, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage, s.migrateProfile, s.migrateStories, s.migrateVideo, s.migratePerf, s.migrateAbuse, s.migrateTxnRefs, s.migrateEscrowAdmin, s.migrateBadges, s.migrateMaster, s.migrateAutoFollow, s.migrateFun, s.migrateOAuth, s.migrateAuditFixes, s.migrateTelegram, s.migratePasskeys} {
+	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migrateGroups, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage, s.migrateProfile, s.migrateStories, s.migrateVideo, s.migratePerf, s.migrateAbuse, s.migrateTxnRefs, s.migrateEscrowAdmin, s.migrateBadges, s.migrateMaster, s.migrateAutoFollow, s.migrateFun, s.migrateOAuth, s.migrateAuditFixes, s.migrateTelegram, s.migrateTelegram2, s.migratePasskeys} {
 		if err := m(); err != nil {
 			return err
 		}

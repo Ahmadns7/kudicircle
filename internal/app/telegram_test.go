@@ -17,6 +17,8 @@ import (
 type fakeTelegram struct {
 	mu       sync.Mutex
 	messages []map[string]any
+	calls    []string
+	payloads []map[string]any
 	failWith int // HTTP status to return, 0 = ok
 }
 
@@ -26,6 +28,9 @@ func (f *fakeTelegram) handler() http.Handler {
 		var payload map[string]any
 		_ = json.Unmarshal(raw, &payload)
 		f.mu.Lock()
+		parts := strings.Split(r.URL.Path, "/")
+		f.calls = append(f.calls, parts[len(parts)-1])
+		f.payloads = append(f.payloads, payload)
 		if strings.HasSuffix(r.URL.Path, "/sendMessage") {
 			f.messages = append(f.messages, payload)
 		}

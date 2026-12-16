@@ -1111,6 +1111,7 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request, user *User) {
 	}
 	id, _ := res.LastInsertId()
 	s.notifyJobAlerts(user, id, in.Title, in.Description, skills, budget)
+	go s.telegramPostJobToChannel(id)
 	writeJSON(w, 201, map[string]int64{"id": id})
 }
 
