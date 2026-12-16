@@ -15,11 +15,12 @@ import (
 
 // fakeTelegram captures Bot API calls instead of hitting Telegram.
 type fakeTelegram struct {
-	mu       sync.Mutex
-	messages []map[string]any
-	calls    []string
-	payloads []map[string]any
-	failWith int // HTTP status to return, 0 = ok
+	mu           sync.Mutex
+	messages     []map[string]any
+	calls        []string
+	payloads     []map[string]any
+	failWith     int    // HTTP status to return, 0 = ok
+	memberStatus string // getChatMember status, default "left"
 }
 
 func (f *fakeTelegram) handler() http.Handler {
@@ -35,11 +36,21 @@ func (f *fakeTelegram) handler() http.Handler {
 			f.messages = append(f.messages, payload)
 		}
 		fail := f.failWith
+		memberStatus := f.memberStatus
 		f.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		if fail != 0 {
 			w.WriteHeader(fail)
 			_, _ = w.Write([]byte(`{"ok":false,"description":"blocked"}`))
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/getChatMember") {
+			status := memberStatus
+			if status == "" {
+				status = "left"
+			}
+			_, _ = w.Write([]byte(`{"ok":true,"result":{"status":"` + status + `","is_member":` +
+				map[bool]string{true: "true", false: "false"}[status == "member" || status == "administrator" || status == "creator"] + `}}`))
 			return
 		}
 		_, _ = w.Write([]byte(`{"ok":true,"result":{}}`))
@@ -133,8 +144,8 @@ func TestTelegramWebhookSecretDedupeAndCommands(t *testing.T) {
 	if code := tgSendUpdateID(t, ts, "test-secret", 424242, 555, "private", "/start"); code != 200 {
 		t.Fatalf("start: %d", code)
 	}
-	if !strings.Contains(fake.lastText(), "Welcome to") {
-		t.Fatalf("start reply: %q", fake.lastText())
+	if !strings.Contains(strings.Join(fake.texts(), "\n"), "welcome to KudiCircle") {
+		t.Fatalf("start reply: %q", fake.texts())
 	}
 	before := len(fake.texts())
 	if code := tgSendUpdateID(t, ts, "test-secret", 424242, 555, "private", "/start"); code != 200 {

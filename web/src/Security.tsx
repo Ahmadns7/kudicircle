@@ -166,6 +166,10 @@ function ConnectedAccounts() {
 type TelegramStatus = {
   enabled: boolean; botUsername: string; linked: boolean
   tgUsername?: string; notificationsEnabled?: boolean; linkedAt?: string; publicLink?: boolean
+  channel?: {
+    configured: boolean; channelUrl: string; channelName: string; rewardPoints: number
+    linked: boolean; following: boolean; claimed: boolean; skipped: boolean
+  }
 }
 
 function TelegramConnect() {
@@ -184,6 +188,32 @@ function TelegramConnect() {
           <p role="status" className="rounded-2xl bg-green-50 px-4 py-3 text-sm font-semibold text-green-700 dark:bg-green-950 dark:text-green-300">
             ✓ Linked{status.tgUsername ? ` as @${status.tgUsername}` : ''} · notifications {status.notificationsEnabled ? 'on' : 'off'}
           </p>
+          {status.channel?.configured && (
+            <div className="rounded-2xl bg-amber-50 px-4 py-3 text-sm dark:bg-amber-950/40">
+              <p className="font-bold">📣 {status.channel.channelName} — job alerts channel</p>
+              <p className="mt-1 text-slate-600 dark:text-slate-300">
+                {status.channel.claimed
+                  ? `✓ Following verified — your +${status.channel.rewardPoints} Kudi Points were paid. New jobs alert you on Telegram.`
+                  : `Optional, never required: follow the channel for new-job alerts and earn +${status.channel.rewardPoints} Kudi Points once (score only, never money). We verify with your linked Telegram.`}
+              </p>
+              {!status.channel.claimed && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <a href={status.channel.channelUrl} target="_blank" rel="noreferrer" className={`${btn} min-h-11`}>Follow channel</a>
+                  <button type="button" className={`${btnGhost} min-h-11`} disabled={busy}
+                    onClick={() => void act(async () => {
+                      setBusy(true)
+                      try {
+                        const r = await api<{ message: string; awarded?: boolean }>('/api/telegram/channel/claim', { method: 'POST', body: '{}' })
+                        toast(r.message, r.awarded ? 'success' : 'info')
+                        await load()
+                      } finally { setBusy(false) }
+                    }, 'Could not verify channel follow')}>
+                    I&apos;ve followed · claim +{status.channel.rewardPoints} pts
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
           <label className="flex cursor-pointer items-start gap-3 rounded-2xl bg-slate-50 px-4 py-3 text-sm dark:bg-slate-900">
             <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-orange-500" disabled={busy}
               checked={Boolean(status.publicLink)}

@@ -7,7 +7,7 @@ import { useI18n, type I18nKey } from './i18n'
 // step from real rows (email verified, freelancer profile, active service,
 // non-withdrawn proposal) — nothing here is client-side guesswork.
 
-export type OnboardingTarget = 'verify' | 'freelance:mine' | 'freelance:jobs' | 'set_password'
+export type OnboardingTarget = 'verify' | 'freelance:mine' | 'freelance:jobs' | 'set_password' | 'telegram_channel' | 'security'
 
 /** Where a checklist step / shared link should land inside Freelance. */
 export type FreelanceTarget = { tab: 'jobs' | 'services' | 'mine'; jobId?: number; serviceId?: number }
@@ -24,6 +24,7 @@ const STEP_ICON: Record<string, string> = {
   list_service: '🛠️',
   apply_job: '💼',
   set_password: '🔑',
+  follow_channel: '📣',
 }
 
 export function OnboardingChecklist({ onNavigate }: {
@@ -89,6 +90,33 @@ export function OnboardingChecklist({ onNavigate }: {
     try {
       setState(await api<OnboardingState>('/api/me/onboarding/skip-password', { method: 'POST' }))
       setPwOpen(false)
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not skip', 'error')
+    } finally { setBusy('') }
+  }
+
+  const [channelUrl, setChannelUrl] = useState('https://t.me/KudiCircleJobs')
+  useEffect(() => {
+    api<{ channel?: { channelUrl?: string } }>('/api/telegram/status')
+      .then((st) => { if (st.channel?.channelUrl) setChannelUrl(st.channel.channelUrl) })
+      .catch(() => {})
+  }, [])
+  async function claimChannel() {
+    setBusy('follow_channel')
+    try {
+      const r = await api<{ message: string; awarded?: boolean; reason?: string }>('/api/telegram/channel/claim', { method: 'POST', body: '{}' })
+      toast(r.message, r.awarded ? 'success' : 'info')
+      if (r.reason === 'not_linked') onNavigate('security')
+      await load()
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not verify channel follow', 'error')
+    } finally { setBusy('') }
+  }
+  async function skipChannel() {
+    setBusy('skip_channel')
+    try {
+      setState(await api<OnboardingState>('/api/me/onboarding/skip-channel', { method: 'POST' }))
+      toast('Skipped — no wahala, the offer stays in Security → Telegram')
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Could not skip', 'error')
     } finally { setBusy('') }
@@ -188,7 +216,16 @@ export function OnboardingChecklist({ onNavigate }: {
                 </button>
               </span>
             )}
-            {!step.done && step.key !== 'set_password' && (
+            {!step.done && step.key === 'follow_channel' && (
+              <span className="flex w-full flex-wrap gap-2 sm:w-auto">
+                <a href={channelUrl} target="_blank" rel="noreferrer" className={`${btn} min-h-11 flex-1 text-center sm:flex-none`}>📣 Follow channel</a>
+                <button type="button" className={`${btnGhost} min-h-11 flex-1 sm:flex-none`} disabled={busy === 'follow_channel'} onClick={claimChannel}>
+                  {busy === 'follow_channel' ? 'Checking…' : "I've followed · +25 pts"}
+                </button>
+                <button type="button" className={`${btnGhost} min-h-11 flex-1 sm:flex-none`} disabled={busy === 'skip_channel'} onClick={skipChannel}>{t('onb.skip')}</button>
+              </span>
+            )}
+            {!step.done && step.key !== 'set_password' && step.key !== 'follow_channel' && (
               <button type="button" className={btn} disabled={busy === step.key} onClick={() => act(step)}>
                 {step.target === 'verify'
                   ? (busy === step.key ? t('onb.sending') : t('onb.resendEmail'))

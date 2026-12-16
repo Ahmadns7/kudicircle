@@ -464,8 +464,19 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
+type Affiliate = {
+  code: string
+  links: { site: string; bot: string; miniApp: string; channel: string }
+  byStatus: Record<string, { events: number; commissionKobo: number; commissionStars: number }>
+  terms: { testMode: boolean; starsEnabled: boolean; note: string }
+}
+
 export function ReferralCard() {
   const [data, setData] = useState<Referrals | null>(null)
+  const [affiliate, setAffiliate] = useState<Affiliate | null>(null)
+  useEffect(() => {
+    api<Affiliate>('/api/affiliate').then(setAffiliate).catch(() => {})
+  }, [])
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [copied, setCopied] = useState(false)
@@ -536,6 +547,33 @@ export function ReferralCard() {
       <p className="mt-2 text-xs text-slate-500">
         Your code: <b className="text-slate-900 dark:text-white">{data.code}</b>
       </p>
+
+      {affiliate && (
+        <div className="mt-4 rounded-2xl bg-amber-50 px-4 py-3 text-sm dark:bg-amber-950/40">
+          <p className="font-bold text-slate-900 dark:text-white">🤝 Affiliate links (Telegram-ready)</p>
+          <p className="mt-1 text-slate-600 dark:text-slate-300">
+            Same code, every surface — attribution is automatic. Commission share on platform
+            revenue is tracked as pending for review (test mode, no real-money payouts yet).
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {([
+              ['✈️ Bot link', affiliate.links.bot],
+              ['📱 Mini App link', affiliate.links.miniApp],
+              ['📣 Jobs channel', affiliate.links.channel],
+            ] as const).map(([label, url]) => (
+              <button key={label} type="button" className={`${chip} min-h-11`}
+                onClick={async () => {
+                  if (await copyText(url)) toast(`${label} copied`, 'success')
+                  else toast('Copy failed — long-press to copy manually', 'error')
+                }}>{label}</button>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-slate-500">
+            Pending commission: <b>{naira(affiliate.byStatus.pending?.commissionKobo ?? 0)}</b>
+            {' · '}Stars purchases: {affiliate.terms.starsEnabled ? 'enabled' : 'not open yet (test mode)'}
+          </p>
+        </div>
+      )}
 
       <div className="mt-4 grid grid-cols-3 gap-3 text-center">
         <div className="rounded-2xl bg-slate-50 px-3 py-3 dark:bg-slate-800/60">

@@ -29,6 +29,7 @@ func (s *Server) registerOnboardingRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/me/onboarding", s.requireAuth(s.myOnboarding))
 	mux.HandleFunc("POST /api/me/onboarding/dismiss", s.requireAuth(s.dismissOnboarding))
 	mux.HandleFunc("POST /api/me/onboarding/skip-password", s.requireAuth(s.skipOnboardingPassword))
+	mux.HandleFunc("POST /api/me/onboarding/skip-channel", s.requireAuth(s.skipOnboardingChannel))
 	// Share-preview pages (sharemeta.go): server-rendered Open Graph /
 	// Twitter meta injected into the SPA shell so WhatsApp & co. render
 	// a rich card. Registered here so Handler() needs one call for both.
@@ -90,6 +91,22 @@ FROM users WHERE id=?`, userID).
 			Target: "set_password", Done: false,
 		})
 	}
+	// Optional verification step: follow the Telegram jobs channel.
+	// Shown only when the channel is configured, never blocks anything,
+	// disappears once verified/claimed or skipped (points offer stays
+	// available later in Security → Telegram and via the bot /channel).
+	if telegramJobsChannel() != "" {
+		var channelSkipped int
+		_ = s.db.QueryRow(`SELECT onboarding_channel_skipped FROM users WHERE id=?`, userID).Scan(&channelSkipped)
+		claimed := s.channelFollowClaimed(userID)
+		if claimed || channelSkipped == 0 {
+			steps = append(steps, onboardingStep{
+				Key: "follow_channel", Label: "Follow @" + telegramJobsChannelUsername() + " on Telegram (optional)",
+				Hint:   "New jobs alert you on Telegram first. Connect Telegram, follow the channel, claim +25 Kudi Points once. Skip anytime — nothing is blocked.",
+				Target: "telegram_channel", Done: claimed,
+			})
+		}
+	}
 	completed := 0
 	for _, step := range steps {
 		if step.Done {
@@ -140,6 +157,17 @@ func (s *Server) dismissOnboarding(w http.ResponseWriter, r *http.Request, user 
 // POST /api/auth/set-password flow from Settings → Security.
 func (s *Server) skipOnboardingPassword(w http.ResponseWriter, r *http.Request, user *User) {
 	if _, err := s.db.Exec(`UPDATE users SET onboarding_password_skipped=1 WHERE id=?`, user.ID); err != nil {
+		fail(w, 500, "could not save")
+		return
+	}
+	writeJSON(w, 200, s.onboardingFor(user.ID))
+}
+
+// skipOnboardingChannel hides the optional Telegram channel step.
+// Skipping costs nothing and blocks nothing; the follow + points
+// offer remains available in Security → Telegram and via /channel.
+func (s *Server) skipOnboardingChannel(w http.ResponseWriter, r *http.Request, user *User) {
+	if _, err := s.db.Exec(`UPDATE users SET onboarding_channel_skipped=1 WHERE id=?`, user.ID); err != nil {
 		fail(w, 500, "could not save")
 		return
 	}

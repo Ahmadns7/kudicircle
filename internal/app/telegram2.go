@@ -585,16 +585,23 @@ func (s *Server) handleTelegramInline(ctx context.Context, iq *tgInlineQuery) {
 // hash = HMAC_SHA256(secret, data-check-string). Constant-time
 // compare, auth_date freshness ≤1h. Returns the Telegram user id.
 func validateTelegramInitData(initData, botToken string, now time.Time) (int64, bool) {
+	id, _, ok := validateTelegramInitDataFull(initData, botToken, now)
+	return id, ok
+}
+
+// validateTelegramInitDataFull also returns the signed start_param
+// (affiliate attribution: ref_CODE from a Mini App affiliate link).
+func validateTelegramInitDataFull(initData, botToken string, now time.Time) (int64, string, bool) {
 	if initData == "" || len(initData) > 8192 || botToken == "" {
-		return 0, false
+		return 0, "", false
 	}
 	vals, err := url.ParseQuery(initData)
 	if err != nil {
-		return 0, false
+		return 0, "", false
 	}
 	hash := vals.Get("hash")
 	if hash == "" {
-		return 0, false
+		return 0, "", false
 	}
 	keys := make([]string, 0, len(vals))
 	for k := range vals {
@@ -613,23 +620,23 @@ func validateTelegramInitData(initData, botToken string, now time.Time) (int64, 
 	mac.Write([]byte(strings.Join(parts, "\n")))
 	expected := hex.EncodeToString(mac.Sum(nil))
 	if subtle.ConstantTimeCompare([]byte(strings.ToLower(hash)), []byte(expected)) != 1 {
-		return 0, false
+		return 0, "", false
 	}
 	authDate, err := strconv.ParseInt(vals.Get("auth_date"), 10, 64)
 	if err != nil {
-		return 0, false
+		return 0, "", false
 	}
 	age := now.Unix() - authDate
 	if age < -300 || age > 3600 {
-		return 0, false
+		return 0, "", false
 	}
 	var tgUserObj struct {
 		ID int64 `json:"id"`
 	}
 	if json.Unmarshal([]byte(vals.Get("user")), &tgUserObj) != nil || tgUserObj.ID <= 0 {
-		return 0, false
+		return 0, "", false
 	}
-	return tgUserObj.ID, true
+	return tgUserObj.ID, vals.Get("start_param"), true
 }
 
 // telegramMiniAppAuth issues a normal KudiCircle session ONLY for an
@@ -656,7 +663,7 @@ func (s *Server) telegramMiniAppAuth(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "invalid request")
 		return
 	}
-	tgID, ok := validateTelegramInitData(in.InitData, s.telegramToken, time.Now())
+	tgID, startParam, ok := validateTelegramInitDataFull(in.InitData, s.telegramToken, time.Now())
 	if !ok {
 		fail(w, 401, "invalid or expired Telegram sign-in")
 		return
@@ -684,6 +691,9 @@ func (s *Server) telegramMiniAppAuth(w http.ResponseWriter, r *http.Request) {
 	if err := s.startSession(w, r, link.UserID, false); err != nil {
 		fail(w, 500, "could not sign in")
 		return
+	}
+	if startParam != "" {
+		s.attributeAffiliateCode(link.UserID, link.Name, startParam, "telegram_miniapp")
 	}
 	s.recordAdminAudit(link.UserID, "telegram.miniapp_login", "user", link.UserID, "via Mini App initData", r)
 	writeJSON(w, 200, map[string]any{

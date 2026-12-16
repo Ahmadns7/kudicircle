@@ -104,6 +104,7 @@ func (s *Server) registerTelegramRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/telegram/notifications", s.requireAuth(s.telegramNotificationsToggle))
 	mux.HandleFunc("POST /api/telegram/miniapp/auth", s.telegramMiniAppAuth)
 	mux.HandleFunc("POST /api/telegram/public-link", s.requireAuth(s.telegramPublicLinkToggle))
+	mux.HandleFunc("POST /api/telegram/channel/claim", s.requireAuth(s.telegramChannelClaim))
 }
 
 // --- site-side linking API ---
@@ -114,6 +115,7 @@ func (s *Server) telegramStatus(w http.ResponseWriter, r *http.Request, user *Us
 		"botUsername":           s.telegramBotUsername(),
 		"linked":                false,
 		"jobsChannelConfigured": telegramJobsChannel() != "",
+		"channel":               s.channelFollowState(user.ID),
 	}
 	var tgUsername, linkedAt string
 	var notif, publicLink int
@@ -337,10 +339,12 @@ type tgChat struct {
 }
 
 type tgMessage struct {
-	MessageID int64   `json:"message_id"`
-	From      *tgUser `json:"from"`
-	Chat      tgChat  `json:"chat"`
-	Text      string  `json:"text"`
+	MessageID         int64                `json:"message_id"`
+	From              *tgUser              `json:"from"`
+	Chat              tgChat               `json:"chat"`
+	Text              string               `json:"text"`
+	NewChatMembers    []*tgUser            `json:"new_chat_members"`
+	SuccessfulPayment *tgSuccessfulPayment `json:"successful_payment"`
 }
 
 type tgCallback struct {
@@ -351,10 +355,13 @@ type tgCallback struct {
 }
 
 type tgUpdate struct {
-	UpdateID      int64          `json:"update_id"`
-	Message       *tgMessage     `json:"message"`
-	CallbackQuery *tgCallback    `json:"callback_query"`
-	InlineQuery   *tgInlineQuery `json:"inline_query"`
+	UpdateID      int64               `json:"update_id"`
+	Message       *tgMessage          `json:"message"`
+	CallbackQuery *tgCallback         `json:"callback_query"`
+	InlineQuery   *tgInlineQuery      `json:"inline_query"`
+	ChatMember    *tgChatMemberUpdate `json:"chat_member"`
+	MyChatMember  *tgChatMemberUpdate `json:"my_chat_member"`
+	PreCheckout   *tgPreCheckout      `json:"pre_checkout_query"`
 }
 
 func (s *Server) telegramWebhook(w http.ResponseWriter, r *http.Request) {
@@ -438,6 +445,18 @@ func (s *Server) processTelegramUpdate(upd tgUpdate) {
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
+	if upd.PreCheckout != nil {
+		s.handleTelegramPreCheckout(ctx, upd.PreCheckout)
+		return
+	}
+	if upd.ChatMember != nil {
+		s.handleTelegramChatMember(ctx, upd.ChatMember, false)
+		return
+	}
+	if upd.MyChatMember != nil {
+		s.handleTelegramChatMember(ctx, upd.MyChatMember, true)
+		return
+	}
 	if upd.InlineQuery != nil {
 		s.handleTelegramInline(ctx, upd.InlineQuery)
 		return
@@ -447,7 +466,18 @@ func (s *Server) processTelegramUpdate(upd tgUpdate) {
 		return
 	}
 	msg := upd.Message
-	if msg == nil || msg.From == nil || msg.From.IsBot {
+	if msg == nil {
+		return
+	}
+	if len(msg.NewChatMembers) > 0 {
+		s.handleTelegramNewMembers(ctx, msg)
+		return
+	}
+	if msg.From == nil || msg.From.IsBot {
+		return
+	}
+	if msg.SuccessfulPayment != nil {
+		s.handleTelegramSuccessfulPayment(ctx, msg)
 		return
 	}
 	text := strings.TrimSpace(msg.Text)
@@ -506,6 +536,7 @@ func (s *Server) keyboardFor(linked, private bool) *tgKeyboard {
 		{tgDataBtn("🔎 Verify transaction", "verify_help"), tgDataBtn("💼 Jobs", "jobs")},
 		{tgDataBtn("🛍️ Services", "services"), tgDataBtn("🧺 Market", "market")},
 		{tgDataBtn("🏆 Leaderboard", "leaderboard"), tgDataBtn("💸 Fees", "fees")},
+		{tgDataBtn(fmt.Sprintf("📣 Jobs channel +%d pts", channelFollowPoints), "channel")},
 	}
 	if linked {
 		rows = append(rows, []tgButton{tgDataBtn("👛 Balance", "balance"), tgDataBtn("🔐 Escrow", "escrow")},
@@ -538,6 +569,21 @@ func (s *Server) dispatchTelegramCommand(ctx context.Context, msg *tgMessage, cm
 	switch cmd {
 	case "start":
 		s.telegramStart(ctx, msg, arg, link, private)
+	case "welcome":
+		if !private {
+			return
+		}
+		s.telegramWelcomeChannelPost(ctx, msg, link)
+	case "affiliate":
+		if !private {
+			_ = s.telegramSend(ctx, msg.Chat.ID, "🤝 Affiliate links are personal — message me directly: @"+s.telegramBotUsername(), nil)
+			return
+		}
+		if link == nil {
+			s.telegramLinkPrompt(ctx, msg)
+			return
+		}
+		s.telegramAffiliateReply(ctx, msg, link)
 	case "help":
 		_ = s.telegramSend(ctx, msg.Chat.ID, s.telegramHelpText(), s.keyboardFor(link != nil, private))
 	case "verify":
@@ -559,10 +605,12 @@ func (s *Server) dispatchTelegramCommand(ctx context.Context, msg *tgMessage, cm
 		s.telegramShareReply(ctx, msg, arg, link)
 	case "channel":
 		if !private {
-			_ = s.telegramSend(ctx, msg.Chat.ID, "📣 Job alerts: /jobs here, or message me directly: @"+s.telegramBotUsername(), nil)
+			_ = s.telegramSend(ctx, msg.Chat.ID,
+				fmt.Sprintf("📣 Job alerts: follow @%s for new jobs, or /jobs here. Optional, always.", telegramJobsChannelUsername()),
+				tgButtons([]tgButton{tgURLBtn("📣 Follow channel", telegramJobsChannelURL())}))
 			return
 		}
-		s.telegramChannelReply(ctx, msg, link)
+		s.telegramChannelPromoReply(ctx, msg, link)
 	case "daily":
 		if !private {
 			_ = s.telegramSend(ctx, msg.Chat.ID, "🎡 Daily check-in is personal — message me directly: @"+s.telegramBotUsername(), nil)
@@ -672,6 +720,7 @@ func (s *Server) telegramHelpText() string {
 🧺 /market — marketplace listings
 🏆 /leaderboard — this week's Kudi Points
 🎡 /daily — check-in + quiz (linked)
+📣 /channel — follow @%s for job alerts (+%d pts once, optional)
 📤 /share — profile/job/verify share cards
 💸 /fees — current fees (test mode)
 📱 Mini App button below opens KudiCircle in Telegram
@@ -681,7 +730,7 @@ func (s *Server) telegramHelpText() string {
 👛 /balance · 🔐 /escrow · 🔗 /refer — linked accounts
 🔕 /stop — pause notifications
 
-Money on KudiCircle is currently <b>test mode</b> (test credits only).`+telegramSafetyLine, s.telegramBotUsername(), s.telegramBotUsername())
+Money on KudiCircle is currently <b>test mode</b> (test credits only).`+telegramSafetyLine, telegramJobsChannelUsername(), channelFollowPoints, s.telegramBotUsername(), s.telegramBotUsername())
 }
 
 func (s *Server) telegramStart(ctx context.Context, msg *tgMessage, arg string, link *telegramLink, private bool) {
@@ -699,12 +748,19 @@ func (s *Server) telegramStart(ctx context.Context, msg *tgMessage, arg string, 
 			return
 		}
 	}
+	if private && arg == "" && s.markTelegramWelcomed(msg.From.ID, "bot") {
+		_ = s.telegramSend(ctx, msg.Chat.ID, s.telegramWelcomeText(msg.From.FirstName), s.keyboardFor(link != nil, private))
+		if telegramJobsChannel() != "" && (link == nil || !s.channelFollowClaimed(link.UserID)) {
+			_ = s.telegramSend(ctx, msg.Chat.ID, s.channelPromoText(link != nil), s.channelPromoKeyboard())
+		}
+		return
+	}
 	name := tgEsc(msg.From.FirstName)
 	if name == "" {
 		name = "there"
 	}
-	text := fmt.Sprintf("👋 Sannu %s! Welcome to <b>KudiCircle</b>.\n\nVerify transactions, browse jobs & services, ask Kudi (EN/Hausa) — and link your account for instant escrow & proposal alerts.",
-		name)
+	text := fmt.Sprintf("👋 Sannu %s! Welcome to <b>KudiCircle</b>.\n\nVerify transactions, browse jobs & services, ask Kudi (EN/Hausa) — and link your account for instant escrow & proposal alerts.\n\n📣 Optional: follow @%s for job alerts (+%d Kudi Points once for linked accounts) — /channel. No squeezing, everything works without it.",
+		name, telegramJobsChannelUsername(), channelFollowPoints)
 	if link != nil {
 		text += fmt.Sprintf("\n\n✅ Linked to <b>%s</b> (@%s). Notifications %s.", tgEsc(link.Name), tgEsc(link.Username), onOff(link.Notifications))
 	}
@@ -791,6 +847,14 @@ func (s *Server) telegramCompleteLink(ctx context.Context, msg *tgMessage, code 
 		fmt.Sprintf("✅ <b>Linked!</b> This Telegram now receives alerts for <b>%s</b> (@%s): proposals, escrow, disputes, badges and more.\n\nTry /balance, /escrow or /refer. /stop pauses alerts.", tgEsc(name), tgEsc(username)),
 		s.mainKeyboard(true))
 	s.notifySelf(userID, "security", "Telegram connected — you'll now get KudiCircle alerts on Telegram. If this wasn't you, unlink in Security settings.", 0)
+	// Smart, optional next step: jobs channel (+points), skippable.
+	if telegramJobsChannel() != "" && !s.channelFollowClaimed(userID) {
+		var skipped int
+		_ = s.db.QueryRow(`SELECT onboarding_channel_skipped FROM users WHERE id=?`, userID).Scan(&skipped)
+		if skipped == 0 {
+			_ = s.telegramSend(ctx, msg.Chat.ID, s.channelPromoText(true), s.channelPromoKeyboard())
+		}
+	}
 }
 
 func (s *Server) handleTelegramCallback(ctx context.Context, cb *tgCallback) {
@@ -820,8 +884,27 @@ func (s *Server) handleTelegramCallback(ctx context.Context, cb *tgCallback) {
 		return
 	}
 	switch cb.Data {
-	case "jobs", "services", "fees", "balance", "escrow", "refer", "market", "leaderboard", "daily":
+	case "jobs", "services", "fees", "balance", "escrow", "refer", "market", "leaderboard", "daily", "channel":
 		s.dispatchTelegramCommand(ctx, msg, cb.Data, "", private)
+	case "channel_claim":
+		if !private {
+			return
+		}
+		link := s.telegramLinkFor(cb.From.ID)
+		if link != nil && (link.Banned || link.Deactivated) {
+			return
+		}
+		s.telegramChannelClaimReply(ctx, msg, link)
+	case "channel_skip":
+		if !private {
+			return
+		}
+		if link := s.telegramLinkFor(cb.From.ID); link != nil {
+			_, _ = s.db.Exec(`UPDATE users SET onboarding_channel_skipped=1 WHERE id=?`, link.UserID)
+		}
+		_ = s.telegramSend(ctx, msg.Chat.ID,
+			"No wahala 🤝 — following is optional and KudiCircle works fully without it. /channel anytime if you change your mind (the points offer stays).",
+			s.mainKeyboard(s.telegramLinkFor(cb.From.ID) != nil))
 	case "verify_help":
 		_ = s.telegramSend(ctx, msg.Chat.ID,
 			"🔎 Send a transaction ID like <code>/verify KC-TXN-XXXX</code> — or just paste the ID here.\n\nDon't trust screenshots. Verify the ID yourself.", nil)
@@ -924,7 +1007,8 @@ func (s *Server) telegramJobsReply(ctx context.Context, msg *tgMessage) {
 		b.WriteString("\nNo open jobs yet — be the first to post one!")
 	}
 	b.WriteString("\nApply safely with escrow on KudiCircle. ⚠️ Test mode.")
-	buttons = append(buttons, []tgButton{tgURLBtn("🌐 Browse all jobs", telegramSiteBase())})
+	buttons = append(buttons, []tgButton{tgURLBtn("🌐 Browse all jobs", telegramSiteBase()),
+		tgURLBtn("📣 Job alerts channel", telegramJobsChannelURL())})
 	_ = s.telegramSend(ctx, msg.Chat.ID, b.String(), tgButtons(buttons...))
 }
 

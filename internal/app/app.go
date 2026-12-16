@@ -451,7 +451,7 @@ CREATE TABLE IF NOT EXISTS shouts(
 	if err := s.migrateGrowth(); err != nil {
 		return err
 	}
-	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migrateGroups, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage, s.migrateProfile, s.migrateStories, s.migrateVideo, s.migratePerf, s.migrateAbuse, s.migrateTxnRefs, s.migrateEscrowAdmin, s.migrateBadges, s.migrateMaster, s.migrateAutoFollow, s.migrateFun, s.migrateOAuth, s.migrateAuditFixes, s.migrateTelegram, s.migrateTelegram2, s.migratePasskeys, s.migrateExtras, s.migrateChatMedia} {
+	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migrateGroups, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage, s.migrateProfile, s.migrateStories, s.migrateVideo, s.migratePerf, s.migrateAbuse, s.migrateTxnRefs, s.migrateEscrowAdmin, s.migrateBadges, s.migrateMaster, s.migrateAutoFollow, s.migrateFun, s.migrateOAuth, s.migrateAuditFixes, s.migrateTelegram, s.migrateTelegram2, s.migrateTelegramChannel, s.migrateTelegramWelcome, s.migrateAffiliate, s.migratePasskeys, s.migrateExtras, s.migrateChatMedia} {
 		if err := m(); err != nil {
 			return err
 		}
@@ -588,6 +588,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerFunRoutes(mux)         // fun hub: streak/quiz/wheel/points (fun.go)
 	s.registerOAuthRoutes(mux)       // social sign-in: Google/GitHub/Facebook/X (oauth.go)
 	s.registerTelegramRoutes(mux)    // Telegram bot webhook + linking (telegram.go)
+	s.registerAffiliateRoutes(mux)   // affiliate links + commission tracking (affiliate.go)
 	s.registerPasskeyRoutes(mux)     // passkeys/WebAuthn (passkey.go)
 	s.registerExtrasRoutes(mux)      // toolbox notes/tasks/links (extras.go)
 	s.registerChatMediaRoutes(mux)   // DM media: photos/video/voice/files (chatmedia.go)

@@ -354,6 +354,12 @@ func maybeRewardReferralTx(tx *sql.Tx, contractID, clientID, freelancerID int64)
 			}); err != nil {
 			return err
 		}
+		// Affiliate groundwork: pending commission share of platform
+		// revenue (25% of the ~5% contract commission), test mode.
+		if err := recordAffiliateCommissionTx(tx, refereeID, "contract", "referral_first_contract",
+			released*500/10000, fmt.Sprintf("contract:%d:referee:%d", contractID, refereeID)); err != nil {
+			return err
+		}
 		notifyTx(tx, referrerID, refereeID, "referral_bonus",
 			"You earned a ₦500 referral bonus — your referral completed their first contract.", referralID)
 		notifyTx(tx, refereeID, referrerID, "referral_bonus",

@@ -913,7 +913,8 @@ function AppInner() {
           {view.kind === 'home' && <PullIndicator pull={pullRefresh.pull} refreshing={pullRefresh.refreshing} threshold={pullRefresh.threshold} />}
           {view.kind === 'home' && (
             <OnboardingChecklist onNavigate={(target: OnboardingTarget) =>
-              goFreelance({ tab: target === 'freelance:jobs' ? 'jobs' : 'mine' })} />
+              target === 'security' ? void go({ kind: 'more', tab: 'security' })
+                : goFreelance({ tab: target === 'freelance:jobs' ? 'jobs' : 'mine' })} />
           )}
           {view.kind === 'home' && <ErrorBoundary fallback={null}><Suspense fallback={<ViewSkeleton label="Loading stories…" />}><StoryTray me={me} goProfile={goProfile} /></Suspense></ErrorBoundary>}
           {view.kind === 'home' && <MemoriesCard me={me} reload={async () => { await loadPosts(view); await refreshSide() }} goProfile={goProfile} />}
