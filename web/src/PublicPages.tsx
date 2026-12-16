@@ -1,5 +1,9 @@
-import { useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useState } from 'react'
 import { api, card } from './ui'
+
+// The 3D 404 scene (and its CSS) is its own lazy chunk: it loads only
+// when someone actually lands on an unknown route.
+const NotFound3D = lazy(() => import('./NotFound3D').then((m) => ({ default: m.NotFound3D })))
 
 // Public pages reachable without an account: /jobs (open jobs board)
 // and the real 404 view for unknown routes. Both set their own
@@ -92,21 +96,13 @@ export function PublicJobs({ onSignup, onLogin, onHome }: {
 }
 
 export function NotFound({ onHome, onJobs }: { onHome: () => void; onJobs: () => void }) {
-  useEffect(() => { document.title = 'Page not found · KudiCircle' }, [])
   return (
-    <main className="grid min-h-dvh place-items-center bg-slate-50 px-4 py-8 text-center text-slate-700 dark:bg-slate-950 dark:text-slate-300">
-      <div className="w-full max-w-md">
-        <p aria-hidden="true" className="text-5xl">◉</p>
-        <h1 className="mt-4 text-3xl font-extrabold text-slate-900 dark:text-white">404 — page not found</h1>
-        <p className="mt-2 text-sm leading-relaxed text-slate-500 dark:text-slate-400">
-          This page does not exist on KudiCircle. The link may be old or mistyped.
-        </p>
-        <div className="mt-6 flex flex-wrap justify-center gap-2">
-          <button onClick={onHome} className="min-h-11 rounded-full bg-amber-700 px-5 py-2.5 font-bold text-white transition hover:bg-amber-600 active:scale-[0.98]">KudiCircle home</button>
-          <button onClick={onJobs} className="min-h-11 rounded-full border border-slate-300 px-5 py-2.5 font-bold text-slate-800 transition hover:bg-slate-100 active:scale-[0.98] dark:border-slate-700 dark:text-white dark:hover:bg-slate-800">Browse open jobs</button>
-          <a href="/verify" className="inline-flex min-h-11 items-center rounded-full border border-slate-300 px-5 py-2.5 font-bold text-slate-800 transition hover:bg-slate-100 active:scale-[0.98] dark:border-slate-700 dark:text-white dark:hover:bg-slate-800">Verify a transaction</a>
-        </div>
-      </div>
-    </main>
+    <Suspense fallback={
+      <main className="grid min-h-dvh place-items-center bg-slate-50 px-4 text-center dark:bg-slate-950">
+        <p role="status" className="text-sm font-semibold text-slate-500">404 — page not found…</p>
+      </main>
+    }>
+      <NotFound3D onHome={onHome} onJobs={onJobs} />
+    </Suspense>
   )
 }

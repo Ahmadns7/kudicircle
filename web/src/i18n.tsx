@@ -120,6 +120,19 @@ const en = {
   'set.loginAlertsOn': 'Login alerts on',
   'set.loginAlertsNewOnly': 'Only for a new device or location',
   'set.saved': 'Saved',
+  // 404 page
+  'nf.title': 'Page not found',
+  'nf.heading': 'This page got lost in the circle!',
+  'nf.body': 'The link may be old or mistyped — this page does not exist on KudiCircle. Your money, jobs and messages are safe; head back below.',
+  'nf.hint': 'Drag to tilt the scene · tap the ₦ coins to collect them · tap the 0 to flip it',
+  'nf.coins': 'Coins collected:',
+  'nf.allCoins': '🎉 You found them all! Now head home and put them to work.',
+  'nf.coinTap': 'Collect this coin',
+  'nf.coinGot': 'Coin collected',
+  'nf.flip': 'Flip the zero coin',
+  'nf.home': 'KudiCircle home',
+  'nf.jobs': 'Browse open jobs',
+  'nf.verify': 'Verify a transaction',
 } as const
 
 export type I18nKey = keyof typeof en
@@ -225,6 +238,18 @@ const ha: Partial<Record<I18nKey, string>> = {
   'set.loginAlertsOn': 'Sanarwar shiga a kunne',
   'set.loginAlertsNewOnly': 'Sai idan sabuwar na’ura ce ko sabon wuri',
   'set.saved': 'An ajiye',
+  'nf.title': 'Ba a sami shafin ba',
+  'nf.heading': 'Wannan shafin ya ɓace a cikin da’ira!',
+  'nf.body': 'Wataƙila hanyar ta tsufa ko an yi kuskuren rubutu — wannan shafin babu shi a KudiCircle. Kuɗinka, ayyukanka da saƙonninka suna cikin aminci; koma ƙasa.',
+  'nf.hint': 'Ja don karkatar da wurin · taɓa tsabar ₦ don tattara su · taɓa 0 don juya ta',
+  'nf.coins': 'Tsabar da aka tattara:',
+  'nf.allCoins': '🎉 Ka same su duka! Yanzu koma gida ka sa su aiki.',
+  'nf.coinTap': 'Tattara wannan tsabar',
+  'nf.coinGot': 'An tattara tsabar',
+  'nf.flip': 'Juya tsabar sifili',
+  'nf.home': 'Gidan KudiCircle',
+  'nf.jobs': 'Duba ayyukan da ke buɗe',
+  'nf.verify': 'Tabbatar da mu’amala',
 }
 
 type I18n = {
