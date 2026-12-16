@@ -1028,15 +1028,17 @@ function FreelancerCard({ f, goProfile, me }: { f: Freelancer; goProfile: (id: n
   return (
     <article className={card}>
       <div className="flex items-center gap-3">
-        {f.avatarUrl
-          ? <img loading="lazy" decoding="async" src={f.avatarUrl} {...responsiveImg(f.avatarUrl, '48px', [96, 192])} alt="" width={48} height={48} className="h-12 w-12 rounded-full object-cover" />
-          : <span className="grid h-12 w-12 place-items-center rounded-full bg-amber-100 font-extrabold text-amber-700 dark:bg-amber-950">{f.name.charAt(0).toUpperCase()}</span>}
+        <button type="button" aria-label={`View ${f.name}'s profile`} onClick={() => goProfile(f.userId)} className="shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">
+          {f.avatarUrl
+            ? <img loading="lazy" decoding="async" src={f.avatarUrl} {...responsiveImg(f.avatarUrl, '48px', [96, 192])} alt="" width={48} height={48} className="h-12 w-12 rounded-full object-cover" />
+            : <span className="grid h-12 w-12 place-items-center rounded-full bg-amber-100 font-extrabold text-amber-700 dark:bg-amber-950">{f.name.charAt(0).toUpperCase()}</span>}
+        </button>
         <div className="min-w-0 flex-1">
           <button onClick={() => goProfile(f.userId)} className="block truncate font-extrabold text-slate-900 dark:text-white">
             {f.name}{f.featured && <span className="ml-2 rounded-full bg-amber-700 px-2 py-0.5 text-[11px] font-bold text-white">Featured</span>}
           </button>
           <p className="truncate text-sm text-slate-500">{f.headline}</p>
-          <p className="text-xs text-slate-500">@{f.username} · {f.availability}{f.online ? ' · online' : ''} · {f.completedCount} completed</p>
+          <p className="text-xs text-slate-500"><button type="button" onClick={() => goProfile(f.userId)} className="font-semibold hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 rounded">@{f.username}</button> · {f.availability}{f.online ? ' · online' : ''} · {f.completedCount} completed</p>
           <Stars avg={f.ratingAvg} count={f.ratingCount} />
           <ErrorBoundary fallback={null}><Suspense fallback={null}><BadgesLine userId={f.userId} /></Suspense></ErrorBoundary>
         </div>

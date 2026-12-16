@@ -441,13 +441,15 @@ export default function Landing({ onSignup, onLogin }: { onSignup: () => void; o
             <div className="relative mx-auto max-w-6xl px-5 pb-4">
               <dl aria-label="KudiCircle in numbers" className={`${card} grid grid-cols-2 gap-4 text-center sm:grid-cols-4`}>
                 {([
-                  ['Members', stats.users], ['Freelancers', stats.freelancers],
-                  ['Services listed', stats.services], ['Open jobs', stats.openJobs],
-                ] as [string, number][]).map(([label, value]) => (
-                  <div key={label}>
+                  ['Members', stats.users, '#freelancers'], ['Freelancers', stats.freelancers, '#freelancers'],
+                  ['Services listed', stats.services, '#services'], ['Open jobs', stats.openJobs, '#services'],
+                ] as [string, number, string][]).map(([label, value, href]) => (
+                  <a key={label} href={href} aria-label={`${label}: ${value.toLocaleString()}. Jump to section`}
+                    className="block min-h-11 touch-manipulation rounded-2xl py-1 transition hover:bg-amber-50 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:hover:bg-amber-950/40">
                     <dd className="text-2xl font-extrabold text-slate-900 sm:text-3xl dark:text-white">{value.toLocaleString()}</dd>
                     <dt className="mt-1 text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">{label}</dt>
-                  </div>
+                    <span aria-hidden="true" className="text-xs font-bold text-amber-700 dark:text-amber-400">View ›</span>
+                  </a>
                 ))}
               </dl>
             </div>

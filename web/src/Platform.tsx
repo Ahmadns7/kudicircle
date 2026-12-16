@@ -27,6 +27,8 @@ import { isStepUpCancelled, useStepUp } from './StepUp'
 const heading = 'text-lg font-extrabold text-slate-900 dark:text-white'
 
 // Per-user assign/revoke badges bottom sheet (lazy, as in AdminOps).
+const AuditDetailSheet = lazy(() =>
+  import('./AdminOps').then((m) => ({ default: m.AuditDetailSheet })))
 const AdminUserBadgesSheet = lazy(() =>
   import('./Badges').then((m) => ({ default: m.AdminUserBadgesSheet })))
 
@@ -924,6 +926,7 @@ function AdminSection() {
   const [flagKey, setFlagKey] = useState('')
   const [flagDesc, setFlagDesc] = useState('')
   const [feedback, setFeedback] = useState<AdminFeedback[]>([])
+  const [auditSel, setAuditSel] = useState<AuditEntry | null>(null)
 
   const loadUsers = useCallback(async (query: string) => {
     const d = await api<{ users: AdminUser[] }>(`/api/admin/platform/users${query.trim() ? `?q=${encodeURIComponent(query.trim())}` : ''}`)
@@ -1111,16 +1114,28 @@ function AdminSection() {
           : (
             <ul className="mt-3 divide-y divide-slate-100 text-sm dark:divide-slate-800">
               {audit.map((e) => (
-                <li key={e.id} className="break-words py-2.5">
-                  <span className="font-mono font-semibold text-slate-900 dark:text-white">{e.action}</span>
-                  {' '}by {e.adminName}
-                  {e.targetType && <> · {e.targetType}{e.targetId ? ` #${e.targetId}` : ''}</>}
-                  {e.detail && <span className="text-slate-500"> · {e.detail}</span>}
-                  <span className="block text-xs text-slate-500">{e.createdAt} UTC</span>
+                <li key={e.id}>
+                  <button type="button" onClick={() => setAuditSel(e)}
+                    aria-label={`View audit detail: ${e.action} by ${e.adminName}`}
+                    className="min-h-11 w-full break-words rounded-2xl px-2 py-2.5 text-left hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:hover:bg-slate-800">
+                    <span className="font-mono font-semibold text-slate-900 dark:text-white">{e.action}</span>
+                    {' '}by {e.adminName}
+                    {e.targetType && <> · {e.targetType}{e.targetId ? ` #${e.targetId}` : ''}</>}
+                    {e.detail && <span className="text-slate-500"> · {e.detail}</span>}
+                    <span className="block text-xs text-slate-500">{e.createdAt} UTC</span>
+                    <span className="mt-1 block text-xs font-bold text-amber-700 dark:text-amber-400">Tap for detail ›</span>
+                  </button>
                 </li>
               ))}
             </ul>
           )}
+        {auditSel && (
+          <Suspense fallback={null}>
+            <AuditDetailSheet
+              entry={{ ...auditSel, adminId: (auditSel as AuditEntry & { adminId?: number }).adminId ?? 0 }}
+              onClose={() => setAuditSel(null)} />
+          </Suspense>
+        )}
       </section>
     </div>
   )

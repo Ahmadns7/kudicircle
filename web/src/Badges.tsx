@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { act, ActionSheet, api, btn, btnGhost, card, chip, EmptyState, input, toast, ViewSkeleton } from './ui'
+import { act, ActionSheet, api, btn, btnGhost, card, chip, EmptyState, input, navigateTo, openProfile, toast, ViewSkeleton } from './ui'
 
 // Badges (catalog / gallery / admin awarding) + profile README.
 //
@@ -166,6 +166,92 @@ export function invalidateBadgeCache(userId?: number) {
  * within their container, so a badge-heavy profile compacts instead of
  * pushing the surrounding UI around.
  */
+
+type BadgeHolder = { userId?: number; id?: number; name?: string; username?: string; awardedAt?: string }
+
+/** Tap-a-badge info card: name, criteria, earned date, holders. */
+export function BadgeInfoSheet({ badge, ownerName, onClose }: {
+  badge: Badge; ownerName?: string; onClose: () => void
+}) {
+  const [catalogBadge, setCatalogBadge] = useState<Badge | null>(null)
+  const [holders, setHolders] = useState<BadgeHolder[] | null>(null)
+  useEffect(() => {
+    let live = true
+    api<CatalogResponse>('/api/badges')
+      .then((res) => { if (live) setCatalogBadge((res.catalog ?? []).find((b) => b.key === badge.key) ?? null) })
+      .catch(() => {})
+    // Holders list is staff-visible; non-staff simply see the count.
+    api<unknown>(`/api/master/badges/${encodeURIComponent(badge.key)}/holders`)
+      .then((res) => {
+        if (!live) return
+        const rows = Array.isArray(res) ? res
+          : ((res as { holders?: BadgeHolder[]; users?: BadgeHolder[] })?.holders
+            ?? (res as { users?: BadgeHolder[] })?.users ?? [])
+        setHolders(rows as BadgeHolder[])
+      })
+      .catch(() => { if (live) setHolders([]) })
+    return () => { live = false }
+  }, [badge.key])
+  const b: Badge = { ...catalogBadge, ...badge, holders: badge.holders ?? catalogBadge?.holders,
+    criteria: badge.criteria || catalogBadge?.criteria || '', description: badge.description || catalogBadge?.description || '',
+    manual: badge.manual ?? catalogBadge?.manual, progress: badge.progress ?? catalogBadge?.progress }
+  const holderCount = b.holders ?? (holders && holders.length > 0 ? holders.length : undefined)
+  const row = 'flex items-baseline justify-between gap-4 py-2 text-sm'
+  const label = 'shrink-0 text-slate-500'
+  const value = 'min-w-0 break-words text-right font-semibold text-slate-900 dark:text-white'
+  return (
+    <ActionSheet label={`${badgeDisplayName(b)} badge info`} title={`${b.icon || '🏅'} ${badgeDisplayName(b)}`} onClose={onClose}>
+      <div className="flex items-start gap-3">
+        <span aria-hidden="true" className={`grid h-16 w-16 shrink-0 place-items-center rounded-3xl border text-4xl ${tierClasses(b)}`}>{b.icon || '🏅'}</span>
+        <div className="min-w-0 flex-1">
+          <p className="flex flex-wrap gap-1.5">
+            <span className={`rounded-full border px-2 py-0.5 text-[11px] font-extrabold ${tierClasses(b)}`}>{tierLabel(b)}</span>
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-extrabold capitalize text-slate-600 dark:bg-slate-800 dark:text-slate-300">{b.category}</span>
+            {badgePeriodLabel(b) && <span className="rounded-full bg-pink-100 px-2 py-0.5 text-[11px] font-extrabold text-pink-700 dark:bg-pink-950 dark:text-pink-200">{badgePeriodLabel(b)}</span>}
+          </p>
+          {b.description && <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{b.description}</p>}
+        </div>
+      </div>
+      {b.criteria && (
+        <p className="mt-3 rounded-2xl bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+          <b>How to earn:</b> {b.criteria}
+        </p>
+      )}
+      {b.progress && <ProgressBar progress={b.progress} />}
+      <dl className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
+        <div className={row}><dt className={label}>Holders</dt><dd className={value}>{holderCount === undefined ? '—' : holderCount === 0 ? 'No holders yet' : holderCount === 1 ? '1 holder' : `${holderCount} holders`}</dd></div>
+        {ownerName && <div className={row}><dt className={label}>Held by</dt><dd className={value}>{ownerName}</dd></div>}
+        {b.awardedAt && <div className={row}><dt className={label}>Earned</dt><dd className={value}>{formatDate(b.awardedAt)}</dd></div>}
+        {b.source && <div className={row}><dt className={label}>Source</dt><dd className={value}>{b.source}</dd></div>}
+        {b.manual !== undefined && <div className={row}><dt className={label}>Awarded</dt><dd className={value}>{b.manual ? 'By an admin' : 'Automatically'}</dd></div>}
+        {b.note && <div className={row}><dt className={label}>Note</dt><dd className={value}>“{b.note}”</dd></div>}
+      </dl>
+      {holders && holders.length > 0 && (
+        <div className="mt-3">
+          <h3 className="text-sm font-extrabold text-slate-700 dark:text-slate-200">Holders — tap to view profile</h3>
+          <ul className="mt-2 space-y-1">
+            {holders.slice(0, 20).map((h, i) => (
+              <li key={h.userId ?? h.id ?? i}>
+                <button type="button" className="flex min-h-11 w-full items-center gap-2 rounded-2xl bg-slate-50 px-3 py-2 text-left text-sm font-semibold hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:bg-slate-800/60 dark:hover:bg-amber-950/40"
+                  onClick={() => { onClose(); openProfile(h.userId ?? h.id, h.username) }}>
+                  <span aria-hidden="true">🏅</span>
+                  <span className="min-w-0 flex-1 truncate">{h.name || h.username || `User #${h.userId ?? h.id}`}{h.username ? <span className="text-slate-500"> @{h.username}</span> : null}</span>
+                  {h.awardedAt && <span className="shrink-0 text-xs text-slate-500">{formatDate(h.awardedAt)}</span>}
+                  <span aria-hidden="true" className="text-amber-700 dark:text-amber-400">›</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <button type="button" className={`${btn} mt-4 min-h-11 w-full`}
+        onClick={() => { onClose(); navigateTo({ kind: 'more', tab: 'badges' }) }}>
+        🏅 View all badges
+      </button>
+    </ActionSheet>
+  )
+}
+
 export function BadgeChips({ userId, max = 4, size = 'sm', overflow = 'chip' }: {
   userId: number
   max?: number
@@ -173,6 +259,8 @@ export function BadgeChips({ userId, max = 4, size = 'sm', overflow = 'chip' }: 
   overflow?: 'chip' | 'none'
 }) {
   const [badges, setBadges] = useState<Badge[] | null>(() => badgeCache.get(userId) ?? null)
+  const [selected, setSelected] = useState<Badge | null>(null)
+  const [showAll, setShowAll] = useState(false)
 
   useEffect(() => {
     let live = true
@@ -221,26 +309,47 @@ export function BadgeChips({ userId, max = 4, size = 'sm', overflow = 'chip' }: 
       className={`inline-flex max-w-full flex-wrap items-center align-middle ${gapCls}`}
     >
       {shown.map((b) => (
-        <span
+        <button
           key={b.key}
+          type="button"
           role="listitem"
-          title={badgeTitle(b)}
-          aria-label={badgeAriaLabel(b)}
-          className={`inline-flex max-w-full items-center rounded-full border font-extrabold leading-tight ${sizeCls} ${tierClasses(b)}`}
+          title={`${badgeTitle(b)} — tap for badge info`}
+          aria-label={`${badgeAriaLabel(b)}. Tap for badge info`}
+          onClick={(e) => { e.stopPropagation(); setSelected(b) }}
+          className={`inline-flex max-w-full touch-manipulation items-center rounded-full border font-extrabold leading-tight transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${sizeCls} ${tierClasses(b)}`}
         >
           <span aria-hidden="true" className="shrink-0">{b.icon || (isTopFanBadge(b) ? '🔥' : '🏅')}</span>
           <span className="min-w-0 [overflow-wrap:anywhere]">{badgeDisplayName(b)}</span>
-        </span>
+        </button>
       ))}
       {extra > 0 && overflow === 'chip' && (
-        <span
+        <button
+          type="button"
           role="listitem"
-          title={`More badges: ${hidden.map(badgeDisplayName).join(', ')}`}
-          aria-label={`and ${extra} more ${extra === 1 ? 'badge' : 'badges'}: ${hidden.map(badgeDisplayName).join(', ')}`}
-          className={`inline-flex max-w-full items-center rounded-full border border-slate-300 bg-slate-100 font-extrabold leading-tight text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 ${sizeCls}`}
+          title={`More badges: ${hidden.map(badgeDisplayName).join(', ')} — tap to see all`}
+          aria-label={`and ${extra} more ${extra === 1 ? 'badge' : 'badges'}: ${hidden.map(badgeDisplayName).join(', ')}. Tap to see all badges`}
+          onClick={(e) => { e.stopPropagation(); setShowAll(true) }}
+          className={`inline-flex max-w-full touch-manipulation items-center rounded-full border border-slate-300 bg-slate-100 font-extrabold leading-tight text-slate-600 transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 ${sizeCls}`}
         >
           +{extra}
-        </span>
+        </button>
+      )}
+      {selected && <BadgeInfoSheet badge={selected} onClose={() => setSelected(null)} />}
+      {showAll && (
+        <ActionSheet label="All badges" title={`🏅 All badges (${badges.length})`} onClose={() => setShowAll(false)}>
+          <ul className="space-y-1">
+            {sorted.map((b) => (
+              <li key={b.key}>
+                <button type="button" onClick={() => { setShowAll(false); setSelected(b) }}
+                  className="flex min-h-11 w-full items-center gap-2 rounded-2xl bg-slate-50 px-3 py-2 text-left text-sm font-semibold hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:bg-slate-800/60 dark:hover:bg-amber-950/40">
+                  <span aria-hidden="true">{b.icon || '🏅'}</span>
+                  <span className="min-w-0 flex-1 truncate">{badgeDisplayName(b)}</span>
+                  <span aria-hidden="true" className="text-amber-700 dark:text-amber-400">›</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </ActionSheet>
       )}
     </span>
   )
@@ -273,11 +382,15 @@ function ProgressBar({ progress }: { progress: NonNullable<Badge['progress']> })
 
 function GalleryCard({ badge }: { badge: Badge }) {
   const earned = badge.earned === true
+  const [open, setOpen] = useState(false)
   return (
     <article
       className={`${card} ${earned ? 'border-amber-300 dark:border-amber-800' : 'border-dashed'}`}
       aria-label={`${badge.name} badge, ${earned ? 'earned' : 'not earned yet'}`}
     >
+      <button type="button" onClick={() => setOpen(true)}
+        aria-label={`View ${badge.name} badge info`}
+        className="block w-full touch-manipulation rounded-2xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">
       <div className="flex items-start gap-3">
         <span
           aria-hidden="true"
@@ -334,6 +447,9 @@ function GalleryCard({ badge }: { badge: Badge }) {
           “{badge.note}”
         </p>
       )}
+      <span className="mt-2 block text-xs font-bold text-amber-700 dark:text-amber-400">Tap for badge info ›</span>
+      </button>
+      {open && <BadgeInfoSheet badge={badge} onClose={() => setOpen(false)} />}
     </article>
   )
 }

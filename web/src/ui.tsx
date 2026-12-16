@@ -30,6 +30,47 @@ export const smallBtn =
 
 export const UNAUTHORIZED_EVENT = 'kudicircle:unauthorized'
 
+// --- Tap navigation (Lee: everything tappable) ---
+// Any component (incl. lazy chunks) can route the app shell without
+// prop-drilling: dispatch a target, App listens and navigates.
+export type NavTarget =
+  | { kind: 'home'|'messages'|'people'|'groups'|'saved'|'events'|'marketplace'|'freelance'|'wallet'|'admin'|'fees' }
+  | { kind: 'more'; tab: string }
+  | { kind: 'profile'; userId?: number; username?: string }
+  | { kind: 'search'; q: string }
+export const NAVIGATE_EVENT = 'kudicircle:navigate'
+export function navigateTo(target: NavTarget) {
+  window.dispatchEvent(new CustomEvent<NavTarget>(NAVIGATE_EVENT, { detail: target }))
+}
+export function openProfile(userId?: number, username?: string) {
+  if ((userId && userId > 0) || username) navigateTo({ kind: 'profile', userId, username })
+}
+/** Tappable user name/avatar wrapper -> profile. Keyboard accessible. */
+export function ProfileLink({ userId, username, name, className = '', children }: {
+  userId?: number; username?: string; name?: string; className?: string; children: ReactNode
+}) {
+  if (!((userId && userId > 0) || username)) return <span className={className}>{children}</span>
+  return (
+    <button type="button" aria-label={name ? `View ${name}'s profile` : 'View profile'}
+      className={`touch-manipulation text-left [-webkit-tap-highlight-color:transparent] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 rounded-lg ${className}`}
+      onClick={(e) => { e.stopPropagation(); openProfile(userId, username) }}>
+      {children}
+    </button>
+  )
+}
+/** Tappable section/stat card -> relevant page. */
+export function NavCard({ target, label, className = '', children }: {
+  target: NavTarget; label: string; className?: string; children: ReactNode
+}) {
+  return (
+    <button type="button" aria-label={label} onClick={() => navigateTo(target)}
+      className={`touch-manipulation text-left transition active:scale-[0.99] hover:border-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:hover:border-amber-800 ${className}`}>
+      {children}
+      <span aria-hidden="true" className="mt-1 block text-xs font-bold text-amber-700 dark:text-amber-400">Open ›</span>
+    </button>
+  )
+}
+
 export type ApiError = Error & {
   status?: number
   captchaRequired?: boolean
@@ -796,5 +837,40 @@ export function ActionSheet({ label, title, onClose, children }: {
       </div>
     </div>,
     document.body,
+  )
+}
+
+/** Generic tap-a-log detail card (activity / cash-out / security logs). */
+export function LogDetailSheet({ title, subtitle, rows, onClose }: {
+  title: string; subtitle?: string
+  rows: { label: string; value?: string }[]
+  onClose: () => void
+}) {
+  const shareText = [title, subtitle ?? '', ...rows.map((r) => `${r.label}: ${r.value || '—'}`)].filter(Boolean).join('\n')
+  return (
+    <ActionSheet label={`Log detail: ${title}`} title={title} onClose={onClose}>
+      {subtitle && <p className="break-words text-xs text-slate-500">{subtitle}</p>}
+      <dl className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
+        {rows.map((r, i) => (
+          <div key={i} className="flex items-baseline justify-between gap-4 py-2 text-sm">
+            <dt className="shrink-0 text-slate-500">{r.label}</dt>
+            <dd className="min-w-0 break-words text-right font-semibold text-slate-900 dark:text-white">{r.value || '—'}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <button type="button" className={btn} onClick={async () => {
+          try {
+            if (typeof navigator.share === 'function') { await navigator.share({ title, text: shareText }); return }
+            throw new Error('no native share')
+          } catch (e) {
+            if (e instanceof Error && e.name === 'AbortError') return
+            try { await navigator.clipboard.writeText(shareText); toast('Log summary copied', 'success') }
+            catch { toast(shareText, 'info') }
+          }
+        }}>Share / copy summary</button>
+        <a className={chip} target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(shareText)}`}>WhatsApp</a>
+      </div>
+    </ActionSheet>
   )
 }

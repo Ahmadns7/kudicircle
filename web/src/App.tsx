@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { EmptyState, ErrorBoundary, InfiniteSentinel, OUTBOX_FLUSHED_EVENT, OutboxIndicator, PullIndicator, ToastProvider, UNAUTHORIZED_EVENT, ViewSkeleton, act, api, btn, card, chip, enqueueOutbox, input, isNetworkError, responsiveImg, toast, useInfiniteList, usePullToRefresh } from './ui'
+import { EmptyState, ErrorBoundary, InfiniteSentinel, OUTBOX_FLUSHED_EVENT, OutboxIndicator, PullIndicator, NAVIGATE_EVENT, ProfileLink, openProfile, ToastProvider, UNAUTHORIZED_EVENT, type NavTarget, ViewSkeleton, act, api, btn, card, chip, enqueueOutbox, input, isNetworkError, responsiveImg, toast, useInfiniteList, usePullToRefresh } from './ui'
 import { LanguageProvider, LanguageToggle, syncLanguageFromServer, useI18n, type I18nKey } from './i18n'
 import { GuidedEmptyState, OnboardingChecklist, undismissOnboarding, type FreelanceTarget, type OnboardingTarget } from './Onboarding'
 import type { MePatch } from './Profile'
@@ -183,7 +183,7 @@ function Avatar({ user, size = 'h-10 w-10' }: { user: { name: string; avatarUrl?
 function RichText({ text }: { text: string }) {
   const parts = text.split(/(@[a-z0-9_]{3,30})/g)
   return <>{parts.map((part, i) => part.startsWith('@')
-    ? <span key={i} className="font-semibold text-amber-700 dark:text-amber-400">{part}</span>
+    ? <ProfileLink key={i} username={part.slice(1)} name={part} className="font-semibold text-amber-700 dark:text-amber-400">{part}</ProfileLink>
     : <span key={i}>{part}</span>)}</>
 }
 
@@ -343,6 +343,24 @@ function AppInner() {
       : peopleRef.current.find((person) => person.id === id)
     void go({ kind: 'profile', userId: id, username: known?.username })
   }, [go])
+
+  // Tap-navigation bus: badges, cards, mentions, logs anywhere in the
+  // app dispatch NAVIGATE_EVENT; the shell routes to the relevant page.
+  useEffect(() => {
+    const onNavigate = (e: Event) => {
+      if (!meRef.current) return
+      const t = (e as CustomEvent<NavTarget>).detail
+      if (!t) return
+      if (t.kind === 'profile') {
+        if (t.userId && t.userId > 0) goProfile(t.userId)
+        else if (t.username) void go({ kind: 'profile', userId: 0, username: t.username.toLowerCase() })
+      } else if (t.kind === 'more') void go({ kind: 'more', tab: t.tab })
+      else if (t.kind === 'search') void go({ kind: 'search', q: t.q })
+      else void go({ kind: t.kind } as View)
+    }
+    window.addEventListener(NAVIGATE_EVENT, onNavigate)
+    return () => window.removeEventListener(NAVIGATE_EVENT, onNavigate)
+  }, [go, goProfile])
 
   const clearFreelanceTarget = useCallback(() => setFreelanceTarget(null), [])
   const goFreelance = useCallback((target?: FreelanceTarget) => {
@@ -822,7 +840,7 @@ function AppInner() {
             <span aria-hidden="true">🔎</span>
           </a>
           <div className="order-6 shrink-0 md:order-5"><LanguageToggle compact /></div>
-          <span className="order-7 hidden min-w-0 items-center gap-2 text-sm font-semibold md:order-6 md:flex"><Avatar user={me} size="h-8 w-8" /><span className="max-w-32 truncate">{me.name}</span>{staffRole && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-950">{staffRole === 'master' ? 'master admin' : staffRole}</span>}</span>
+          <button type="button" aria-label="View my profile" onClick={() => goProfile(me.id)} className="order-7 hidden min-h-11 min-w-0 items-center gap-2 rounded-full text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 md:order-6 md:flex"><Avatar user={me} size="h-8 w-8" /><span className="max-w-32 truncate">{me.name}</span>{staffRole && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-950">{staffRole === 'master' ? 'master admin' : staffRole}</span>}</button>
           <button onClick={async () => {
             await act(() => api('/api/auth/logout', { method: 'POST' }), 'Could not sign out on the server')
             meRef.current = null
@@ -1270,7 +1288,7 @@ function PostList({ me, posts, reload, goProfile, empty, listKey = '', groupCont
             <button aria-label={`View ${p.author}'s profile`} onClick={() => goProfile(p.authorId)}><Avatar user={{ name: p.author, avatarUrl: p.authorAvatar }} /></button>
             <div className="min-w-0">
               <button onClick={() => goProfile(p.authorId)} className="font-bold text-slate-900 dark:text-white">{p.author}</button>
-              <span className="ml-1.5 text-xs text-slate-500">@{p.authorUsername}</span>
+              <ProfileLink userId={p.authorId} username={p.authorUsername} name={p.author} className="ml-1.5 text-xs text-slate-500">@{p.authorUsername}</ProfileLink>
               <span className="ml-1.5 inline-flex align-middle"><Suspense fallback={null}><BadgeChips userId={p.authorId} max={2} /></Suspense></span>
               {p.authorStatus && <span className="ml-2 text-xs text-slate-500">· {p.authorStatus}</span>}
               <p className="text-xs text-slate-500">{p.createdAt} UTC · {AUDIENCE_LABEL[p.audience] ?? p.audience}{p.editedAt ? ' · edited' : ''}{p.groupName ? ` · in ${p.groupName}` : ''}{p.type === 'note' ? ' · note' : ''}{p.sharedPost ? ' · shared a post' : ''}</p>
@@ -1393,7 +1411,7 @@ function SharedEmbed({ post, goProfile, meId }: { post: Post; goProfile: (id: nu
         <button aria-label={`View ${post.author}'s profile`} onClick={() => goProfile(post.authorId)}><Avatar user={{ name: post.author, avatarUrl: post.authorAvatar }} size="h-8 w-8" /></button>
         <span className="text-sm">
           <button onClick={() => goProfile(post.authorId)} className="font-bold text-slate-900 dark:text-white">{post.author}</button>
-          <span className="ml-1.5 text-xs text-slate-500">@{post.authorUsername} · {post.createdAt} UTC</span>
+          <ProfileLink userId={post.authorId} username={post.authorUsername} name={post.author} className="ml-1.5 text-xs text-slate-500">@{post.authorUsername}</ProfileLink><span className="text-xs text-slate-500"> · {post.createdAt} UTC</span>
         </span>
         <span className="ml-auto"><ReportBlockMenu targetType="post" targetId={post.id} ownerId={post.authorId} meId={meId} ownerName={post.author} /></span>
       </div>
@@ -1507,7 +1525,7 @@ function GroupsView({ groups, refresh, open }: { groups: Group[]; refresh: () =>
               )}
             </div>
             <p className="mt-1 break-words text-sm">{g.description}</p>
-            <p className="mt-2 text-xs text-slate-500">{g.members} members · by {g.owner}</p>
+            <p className="mt-2 text-xs text-slate-500"><button type="button" onClick={() => open(g)} aria-label={`Open ${g.name}, ${g.members} members`} className="min-h-11 font-semibold hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 rounded">{g.members} members</button> · by {g.owner}</p>
             <div className="mt-3 flex flex-wrap gap-2">
               <button onClick={() => open(g)} className={chip}>Open</button>
               {g.myRole !== 'owner' && (
@@ -1666,10 +1684,10 @@ function GroupManagePanel({ group, me, onChanged, onDeleted }: {
               <ul className="mt-2 space-y-2">
                 {requests.map((req) => (
                   <li key={req.userId} className="flex flex-wrap items-center gap-2">
-                    <span className="min-w-0 flex-1">
+                    <button type="button" aria-label={`View ${req.name}'s profile`} onClick={() => openProfile(req.userId, req.username)} className="min-h-11 min-w-0 flex-1 rounded-2xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">
                       <span className="block truncate font-semibold text-slate-900 dark:text-white">{req.name}</span>
                       <span className="block truncate text-xs text-slate-500">@{req.username} · {req.createdAt} UTC</span>
-                    </span>
+                    </button>
                     <button className={btn} onClick={() => run(
                       () => api(`/api/groups/${group.id}/requests/${req.userId}/approve`, { method: 'POST' }),
                       'Could not approve request', `${req.name} approved`)}>Approve</button>
@@ -1699,11 +1717,13 @@ function GroupManagePanel({ group, me, onChanged, onDeleted }: {
               (myRole === 'admin' && (m.role === 'member' || m.role === 'moderator')))
             return (
               <li key={m.userId} className="flex flex-wrap items-center gap-2">
-                <Avatar user={{ name: m.name, avatarUrl: m.avatarUrl }} size="h-9 w-9" />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-semibold text-slate-900 dark:text-white">{m.name}</span>
-                  <span className="block truncate text-xs text-slate-500">@{m.username}</span>
-                </span>
+                <button type="button" aria-label={`View ${m.name}'s profile`} onClick={() => openProfile(m.userId, m.username)} className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-2xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">
+                  <Avatar user={{ name: m.name, avatarUrl: m.avatarUrl }} size="h-9 w-9" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-semibold text-slate-900 dark:text-white">{m.name}</span>
+                    <span className="block truncate text-xs text-slate-500">@{m.username}</span>
+                  </span>
+                </button>
                 <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold capitalize dark:bg-slate-800">{m.role}</span>
                 {canSetRole && (
                   <label className="text-sm">
@@ -1764,14 +1784,16 @@ function SearchView({ q, goProfile }: { q: string; posts: Post[]; goProfile: (id
           <ul className="mt-3 space-y-1">
             {users.map((u) => (
               <li key={u.id}>
-                <button aria-label={`View ${u.name}'s profile`} onClick={() => goProfile(u.id)} className="flex min-h-11 w-full items-center gap-3 rounded-2xl px-2 py-1.5 text-left hover:bg-slate-100 active:bg-slate-200 dark:hover:bg-slate-800 dark:active:bg-slate-700">
-                  <Avatar user={u} size="h-9 w-9" />
-                  <span className="min-w-0">
-                    <span className="block truncate font-semibold text-slate-900 dark:text-white">{u.name}</span>
-                    <span className="block truncate text-xs text-slate-500">@{u.username}{u.status ? ` · ${u.status}` : ''}</span>
-                    <Suspense fallback={null}><BadgeChips userId={u.id} max={3} /></Suspense>
-                  </span>
-                </button>
+                <div className="flex min-h-11 w-full items-center gap-3 rounded-2xl px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">
+                  <button aria-label={`View ${u.name}'s profile`} onClick={() => goProfile(u.id)} className="flex min-w-0 items-center gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 rounded-2xl">
+                    <Avatar user={u} size="h-9 w-9" />
+                    <span className="min-w-0">
+                      <span className="block truncate font-semibold text-slate-900 dark:text-white">{u.name}</span>
+                      <span className="block truncate text-xs text-slate-500">@{u.username}{u.status ? ` · ${u.status}` : ''}</span>
+                    </span>
+                  </button>
+                  <Suspense fallback={null}><BadgeChips userId={u.id} max={3} /></Suspense>
+                </div>
               </li>
             ))}
           </ul>

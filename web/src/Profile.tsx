@@ -5,7 +5,7 @@ import {
 import { createPortal } from 'react-dom'
 import {
   EmptyState, UNAUTHORIZED_EVENT, ViewSkeleton,
-  act, api, btn, btnGhost, card, chip, input, responsiveImg, toast,
+  act, api, btn, btnGhost, card, chip, input, navigateTo, responsiveImg, toast,
 } from './ui'
 import { ShareButtons } from './Share'
 import { ReportBlockMenu } from './Trust'
@@ -1166,10 +1166,13 @@ export function ProfilePage({ me, userId, username, postsContent, manageContent,
 
           <dl className="mt-4 grid max-w-md grid-cols-4 gap-2" aria-label="Profile counts">
             {stats.map(([value, label]) => (
-              <div key={label} className="rounded-2xl bg-slate-50 px-2 py-2.5 text-center dark:bg-slate-800/60">
+              <button key={label} type="button"
+                aria-label={`${label}: ${count(value)}. ${label === 'Posts' ? 'View posts' : 'Find people'}`}
+                onClick={() => { if (label === 'Posts') setTab('posts'); else navigateTo({ kind: 'people' }) }}
+                className="min-h-11 touch-manipulation rounded-2xl bg-slate-50 px-2 py-2.5 text-center transition hover:bg-amber-50 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:bg-slate-800/60 dark:hover:bg-amber-950/40">
                 <dd className="font-extrabold text-slate-900 dark:text-white">{count(value)}</dd>
                 <dt className="text-xs text-slate-500">{label}</dt>
-              </div>
+              </button>
             ))}
           </dl>
 

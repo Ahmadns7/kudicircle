@@ -38,6 +38,8 @@ const CashoutQueue = lazy(() =>
 const MaintenanceCard = lazy(() =>
   import('./Platform').then((m) => ({ default: m.MaintenanceCard })))
 // Per-user assign/revoke badges bottom sheet (Users & Roles rows).
+const AuditDetailSheet = lazy(() =>
+  import('./AdminOps').then((m) => ({ default: m.AuditDetailSheet })))
 const AdminUserBadgesSheet = lazy(() =>
   import('./Badges').then((m) => ({ default: m.AdminUserBadgesSheet })))
 
@@ -185,15 +187,43 @@ function ErrorCard({ title, error, onRetry }: {
   )
 }
 
-function StatGrid({ stats }: { stats: Stat[] }) {
+function statTab(key: string): TabKey | null {
+  const k = key.toLowerCase()
+  if (/user|signup|member|freelancer|client/.test(k)) return 'users'
+  if (/badge/.test(k)) return 'badges'
+  if (/post|content|comment/.test(k)) return 'posts'
+  if (/group/.test(k)) return 'groups'
+  if (/job/.test(k)) return 'jobs'
+  if (/service/.test(k)) return 'services'
+  if (/market|listing/.test(k)) return 'market'
+  if (/escrow|money|wallet|cashout|contract|dispute|fee|gmv|revenue|referral|platform.*balance|paid/.test(k)) return 'money'
+  if (/report|moderation|abuse|flag/.test(k)) return 'reports'
+  if (/audit/.test(k)) return 'audit'
+  if (/backup|uptime|health|system|disk|memory/.test(k)) return 'system'
+  if (/maintenance|announcement|site|flag/.test(k)) return 'site'
+  return null
+}
+
+function StatGrid({ stats, goTab }: { stats: Stat[]; goTab?: (tab: TabKey) => void }) {
   return (
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-      {stats.map((s) => (
-        <div key={s.key} className="min-w-0 rounded-2xl bg-slate-50 px-4 py-3 dark:bg-slate-800/60">
+      {stats.map((s) => {
+        const tab = goTab ? statTab(s.key) : null
+        const inner = (<>
           <p className="break-words text-xs font-semibold text-slate-500">{s.label}</p>
           <p className="mt-0.5 break-words text-xl font-extrabold text-slate-900 dark:text-white">{s.value}</p>
-        </div>
-      ))}
+          {tab && <span className="mt-1 block text-xs font-bold text-amber-700 dark:text-amber-400">Open ›</span>}
+        </>)
+        return tab ? (
+          <button key={s.key} type="button" onClick={() => goTab?.(tab)}
+            aria-label={`${s.label}: ${s.value}. Open ${tab}`}
+            className="min-h-11 min-w-0 touch-manipulation rounded-2xl bg-slate-50 px-4 py-3 text-left transition hover:bg-amber-50 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:bg-slate-800/60 dark:hover:bg-amber-950/40">
+            {inner}
+          </button>
+        ) : (
+          <div key={s.key} className="min-w-0 rounded-2xl bg-slate-50 px-4 py-3 dark:bg-slate-800/60">{inner}</div>
+        )
+      })}
     </div>
   )
 }
@@ -312,7 +342,7 @@ function OverviewTab({ overview, role, goTab, tabs }: {
           <h3 className="mb-3 font-extrabold text-slate-900 dark:text-white">
             {section.title}
           </h3>
-          <StatGrid stats={section.stats} />
+          <StatGrid stats={section.stats} goTab={goTab} />
         </section>
       ))}
     </div>
@@ -1698,6 +1728,7 @@ function AuditTab() {
   const [q, setQ] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [selected, setSelected] = useState<AuditEntry | null>(null)
 
   const load = useCallback(async (query: string) => {
     setBusy(true); setError('')
@@ -1747,25 +1778,44 @@ function AuditTab() {
         <section className={card} aria-label="Audit entries">
           <ul className="divide-y divide-slate-100 text-sm dark:divide-slate-800">
             {entries.map((e) => (
-              <li key={e.id} className="break-words py-2.5">
-                <span className="font-mono font-semibold text-slate-900 dark:text-white">
-                  {str(e.action) || 'action'}
-                </span>{' '}
-                by {str(e.adminName) || 'staff'}
-                {str(e.adminUsername) ? ` (@${str(e.adminUsername)})` : ''}
-                {str(e.targetType)
-                  ? ` · ${str(e.targetType)}${e.targetId ? ` #${e.targetId}` : ''}`
-                  : ''}
-                {str(e.detail) && (
-                  <span className="text-slate-500"> · {str(e.detail)}</span>
-                )}
-                <span className="block text-xs text-slate-500">
-                  {str(e.createdAt)} UTC
-                </span>
+              <li key={e.id}>
+                <button type="button" onClick={() => setSelected(e)}
+                  aria-label={`View audit detail: ${str(e.action) || 'action'} by ${str(e.adminName) || 'staff'}`}
+                  className="min-h-11 w-full break-words rounded-2xl px-2 py-2.5 text-left hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:hover:bg-slate-800">
+                  <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                    {str(e.action) || 'action'}
+                  </span>{' '}
+                  by {str(e.adminName) || 'staff'}
+                  {str(e.adminUsername) ? ` (@${str(e.adminUsername)})` : ''}
+                  {str(e.targetType)
+                    ? ` · ${str(e.targetType)}${e.targetId ? ` #${e.targetId}` : ''}`
+                    : ''}
+                  {str(e.detail) && (
+                    <span className="text-slate-500"> · {str(e.detail)}</span>
+                  )}
+                  <span className="block text-xs text-slate-500">
+                    {str(e.createdAt)} UTC
+                  </span>
+                  <span className="mt-1 block text-xs font-bold text-amber-700 dark:text-amber-400">Tap for detail ›</span>
+                </button>
               </li>
             ))}
           </ul>
         </section>
+      )}
+      {selected && (
+        <Suspense fallback={null}>
+          <AuditDetailSheet
+            entry={{
+              id: selected.id,
+              adminId: Number((selected as Rec).adminId ?? 0),
+              adminName: str(selected.adminName), adminUsername: str(selected.adminUsername) || undefined,
+              action: str(selected.action), targetType: str(selected.targetType),
+              targetId: selected.targetId ?? 0, detail: str(selected.detail),
+              createdAt: str(selected.createdAt),
+            }}
+            onClose={() => setSelected(null)} />
+        </Suspense>
       )}
     </div>
   )

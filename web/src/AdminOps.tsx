@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { EmptyState, ViewSkeleton, api, btn, btnDanger, btnGhost, card, chip, input, toast } from './ui'
+import { EmptyState, LogDetailSheet, ProfileLink, ViewSkeleton, api, btn, btnDanger, btnGhost, card, chip, input, toast } from './ui'
 import { MaintenanceCard } from './Platform'
 import { isStepUpCancelled, useStepUp } from './StepUp'
 import { EscrowAdmin } from './EscrowAdmin'
@@ -111,6 +111,7 @@ type CashoutSummary = {
 export function CashoutQueue() {
   const [rows, setRows] = useState<Cashout[]>([])
   const [summary, setSummary] = useState<CashoutSummary | null>(null)
+  const [cashoutLog, setCashoutLog] = useState<CashoutSummary['audit'][number] | null>(null)
   const [status, setStatus] = useState('pending')
   const [q, setQ] = useState('')
   const [sort, setSort] = useState('oldest')
@@ -227,10 +228,29 @@ export function CashoutQueue() {
           <summary className="cursor-pointer text-sm font-bold text-amber-700 dark:text-amber-400">Cash-out audit log ({summary.audit.length})</summary>
           <ul className="mt-2 space-y-1 text-xs text-slate-500">
             {summary.audit.map((a) => (
-              <li key={a.id}>{a.createdAt} UTC · <b>{a.admin}</b> {pretty(a.action)} cash-out #{a.cashoutId} — {a.detail}</li>
+              <li key={a.id}>
+                <button type="button" onClick={() => setCashoutLog(a)}
+                  aria-label={`View cash-out log detail: ${pretty(a.action)} by ${a.admin}`}
+                  className="min-h-11 w-full rounded-2xl px-2 py-2 text-left hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:hover:bg-slate-800">
+                  {a.createdAt} UTC · <b>{a.admin}</b> {pretty(a.action)} cash-out #{a.cashoutId} — {a.detail}
+                  <span className="block text-xs font-bold text-amber-700 dark:text-amber-400">Tap for detail ›</span>
+                </button>
+              </li>
             ))}
           </ul>
         </details>
+      )}
+      {cashoutLog && (
+        <LogDetailSheet title={`${pretty(cashoutLog.action)} — cash-out #${cashoutLog.cashoutId}`}
+          subtitle={`Cash-out audit #${cashoutLog.id}`}
+          rows={[
+            { label: 'Admin', value: cashoutLog.admin },
+            { label: 'Action', value: cashoutLog.action },
+            { label: 'Cash-out', value: `#${cashoutLog.cashoutId}` },
+            { label: 'Detail', value: cashoutLog.detail },
+            { label: 'When (UTC)', value: cashoutLog.createdAt },
+          ]}
+          onClose={() => setCashoutLog(null)} />
       )}
     </section>
   )
@@ -522,7 +542,7 @@ function FlagsTab() {
 
 // --- 12: admin audit log viewer (filterable, paged) ---
 
-type AuditEntry = {
+export type AuditEntry = {
   id: number; adminId: number; adminName: string; adminUsername?: string
   action: string; targetType: string; targetId: number; detail: string; createdAt: string
 }
@@ -544,7 +564,7 @@ function auditTimes(createdAt: string): { wat: string; utc: string } {
   return { wat: `${fmt('Africa/Lagos')} WAT`, utc: `${fmt('UTC')} UTC` }
 }
 
-function AuditDetailSheet({ entry, onClose }: { entry: AuditEntry; onClose: () => void }) {
+export function AuditDetailSheet({ entry, onClose }: { entry: AuditEntry; onClose: () => void }) {
   const [detail, setDetail] = useState<AuditDetail | null>(null)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
@@ -635,6 +655,16 @@ function AuditDetailSheet({ entry, onClose }: { entry: AuditEntry; onClose: () =
         )}
 
         <div className="mt-4 flex flex-wrap gap-2">
+          {d.adminId > 0 && (
+            <ProfileLink userId={d.adminId} username={d.adminUsername} name={d.adminName} className={`${chip} no-underline hover:no-underline`}>
+              View actor profile ›
+            </ProfileLink>
+          )}
+          {d.targetType === 'user' && d.targetId > 0 && (
+            <ProfileLink userId={d.targetId} name={detail?.targetName} className={`${chip} no-underline hover:no-underline`}>
+              View target profile ›
+            </ProfileLink>
+          )}
           <button type="button" className={btn} onClick={() => void copyShare()}>Share / copy summary</button>
           <a className={chip} target="_blank" rel="noreferrer"
             href={`https://wa.me/?text=${encodeURIComponent(shareText)}`}>WhatsApp</a>

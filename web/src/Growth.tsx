@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { EmptyState, ViewSkeleton, api, btn, card, chip, input, toast } from './ui'
+import { EmptyState, NavCard, ProfileLink, ViewSkeleton, api, btn, card, chip, input, navigateTo, toast, type NavTarget } from './ui'
 import { whatsappShareUrl } from './Share'
 
 // Growth + admin UI: admin analytics dashboard, web-push settings and
@@ -39,13 +39,13 @@ type Analytics = {
   queues: { disputes: number; cashouts: number; passwordResets: number }
 }
 
-function StatCard({ label, value, hint }: { label: string; value: string; hint?: string }) {
+function StatCard({ label, value, hint, target }: { label: string; value: string; hint?: string; target: NavTarget }) {
   return (
-    <div className={card}>
+    <NavCard target={target} label={`${label}: ${value}. Open relevant section`} className={card}>
       <p className="text-xs font-semibold text-slate-500">{label}</p>
       <p className="mt-1 break-words text-2xl font-extrabold text-slate-900 dark:text-white">{value}</p>
       {hint && <p className="mt-0.5 text-xs text-slate-500">{hint}</p>}
-    </div>
+    </NavCard>
   )
 }
 
@@ -177,14 +177,14 @@ export function AdminDashboard() {
       {error && <p role="alert" className="mb-4 rounded-2xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-600 dark:bg-red-950">{error}</p>}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Users" value={num(t.users)} hint={`${num(t.freelancers)} freelancers`} />
-        <StatCard label="Services" value={num(t.services)} hint={`${num(t.jobs)} jobs posted`} />
-        <StatCard label="Open disputes" value={num(t.disputesOpen)} hint={`${num(t.cashoutsPending)} cash-outs pending`} />
-        <StatCard label="Referrals" value={num(t.referrals)} hint={`${num(t.pushSubscriptions)} push subscriptions`} />
-        <StatCard label="GMV (all contracts)" value={naira(t.gmvKobo)} hint={`Completed: ${naira(t.completedGmvKobo)}`} />
-        <StatCard label="Platform balance" value={naira(t.platformBalanceKobo)} hint="Test-mode ledger" />
-        <StatCard label="Held in escrow" value={naira(t.escrowKobo)} hint={`Paid out: ${naira(t.paidOutKobo)}`} />
-        <StatCard label="Referral bonuses paid" value={naira(t.referralBonusesKobo)} />
+        <StatCard target={{ kind: 'people' }} label="Users" value={num(t.users)} hint={`${num(t.freelancers)} freelancers`} />
+        <StatCard target={{ kind: 'freelance' }} label="Services" value={num(t.services)} hint={`${num(t.jobs)} jobs posted`} />
+        <StatCard target={{ kind: 'admin' }} label="Open disputes" value={num(t.disputesOpen)} hint={`${num(t.cashoutsPending)} cash-outs pending`} />
+        <StatCard target={{ kind: 'more', tab: 'work' }} label="Referrals" value={num(t.referrals)} hint={`${num(t.pushSubscriptions)} push subscriptions`} />
+        <StatCard target={{ kind: 'admin' }} label="GMV (all contracts)" value={naira(t.gmvKobo)} hint={`Completed: ${naira(t.completedGmvKobo)}`} />
+        <StatCard target={{ kind: 'wallet' }} label="Platform balance" value={naira(t.platformBalanceKobo)} hint="Test-mode ledger" />
+        <StatCard target={{ kind: 'admin' }} label="Held in escrow" value={naira(t.escrowKobo)} hint={`Paid out: ${naira(t.paidOutKobo)}`} />
+        <StatCard target={{ kind: 'wallet' }} label="Referral bonuses paid" value={naira(t.referralBonusesKobo)} />
       </div>
 
       <section className={`${card} mt-4`} aria-label="Signups and contracts chart">
@@ -200,9 +200,9 @@ export function AdminDashboard() {
       <section className={`${card} mt-4`} aria-label="Admin queues">
         <h2 className="font-extrabold text-slate-900 dark:text-white">Queues needing attention</h2>
         <ul className="mt-3 grid gap-3 text-sm sm:grid-cols-3">
-          <li className="rounded-2xl bg-slate-50 px-4 py-3 dark:bg-slate-800/60"><b className="text-lg text-slate-900 dark:text-white">{num(data.queues.disputes)}</b><span className="block text-slate-500">Disputes open</span></li>
-          <li className="rounded-2xl bg-slate-50 px-4 py-3 dark:bg-slate-800/60"><b className="text-lg text-slate-900 dark:text-white">{num(data.queues.cashouts)}</b><span className="block text-slate-500">Cash-outs pending</span></li>
-          <li className="rounded-2xl bg-slate-50 px-4 py-3 dark:bg-slate-800/60"><b className="text-lg text-slate-900 dark:text-white">{num(data.queues.passwordResets)}</b><span className="block text-slate-500">Password resets</span></li>
+          <li><button type="button" onClick={() => navigateTo({ kind: 'admin' })} aria-label="Open disputes in admin" className="min-h-11 w-full rounded-2xl bg-slate-50 px-4 py-3 text-left hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:bg-slate-800/60 dark:hover:bg-amber-950/40"><b className="text-lg text-slate-900 dark:text-white">{num(data.queues.disputes)}</b><span className="block text-slate-500">Disputes open</span><span className="text-xs font-bold text-amber-700 dark:text-amber-400">Open ›</span></button></li>
+          <li><button type="button" onClick={() => navigateTo({ kind: 'wallet' })} aria-label="Open cash-outs in wallet" className="min-h-11 w-full rounded-2xl bg-slate-50 px-4 py-3 text-left hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:bg-slate-800/60 dark:hover:bg-amber-950/40"><b className="text-lg text-slate-900 dark:text-white">{num(data.queues.cashouts)}</b><span className="block text-slate-500">Cash-outs pending</span><span className="text-xs font-bold text-amber-700 dark:text-amber-400">Open ›</span></button></li>
+          <li><button type="button" onClick={() => navigateTo({ kind: 'admin' })} aria-label="Open password resets in admin" className="min-h-11 w-full rounded-2xl bg-slate-50 px-4 py-3 text-left hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:bg-slate-800/60 dark:hover:bg-amber-950/40"><b className="text-lg text-slate-900 dark:text-white">{num(data.queues.passwordResets)}</b><span className="block text-slate-500">Password resets</span><span className="text-xs font-bold text-amber-700 dark:text-amber-400">Open ›</span></button></li>
         </ul>
         <p className="mt-3 text-sm text-slate-500">
           Cash-out and dispute queues are actioned in the Wallet admin section — open Wallet to approve
@@ -221,7 +221,7 @@ export function AdminDashboard() {
               {data.recentSignups.map((u) => (
                 <li key={u.id} className="py-3 text-sm">
                   <p className="break-words font-semibold text-slate-900 dark:text-white">
-                    {u.name}
+                    <ProfileLink userId={u.id} username={u.username} name={u.name}>{u.name}</ProfileLink>
                     {u.isAdmin && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-950">admin</span>}
                     {u.isBanned && <span className="ml-2 rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold text-red-600 dark:bg-red-950">banned</span>}
                   </p>

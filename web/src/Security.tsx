@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { EmptyState, ViewSkeleton, api, btn, btnDanger, btnGhost, card, input, toast } from './ui'
+import { EmptyState, LogDetailSheet, ProfileLink, ViewSkeleton, api, btn, btnDanger, btnGhost, card, input, toast } from './ui'
 import { VerifiedBadgePage } from './Trust'
 
 // Batch A (features 1-20): Security Center — 2FA + recovery codes,
@@ -62,6 +62,7 @@ export default function SecurityCenter({ user }: { user: any }) {
   const [status, setStatus] = useState<Status | null>(null)
   const [checkup, setCheckup] = useState<Checkup | null>(null)
   const [events, setEvents] = useState<SecEvent[]>([])
+  const [logSel, setLogSel] = useState<SecEvent | null>(null)
   const [blocks, setBlocks] = useState<Relation[]>([])
   const [mutes, setMutes] = useState<Relation[]>([])
   const [myReports, setMyReports] = useState<Report[]>([])
@@ -507,12 +508,28 @@ export default function SecurityCenter({ user }: { user: any }) {
           <ul className="space-y-2">
             {events.slice(0, 30).map((e) => (
               <li key={e.id} className="text-sm">
-                <span className="font-semibold">{pretty(e.kind)}</span>
-                {e.detail && <span className="text-slate-500"> — {e.detail}</span>}
-                <span className="block text-xs text-slate-500">{e.createdAt} · {e.device}{e.ip ? ` · ${e.ip}` : ''}</span>
+                <button type="button" onClick={() => setLogSel(e)}
+                  aria-label={`View security log detail: ${pretty(e.kind)}`}
+                  className="min-h-11 w-full rounded-2xl px-2 py-2 text-left hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:hover:bg-slate-800">
+                  <span className="font-semibold">{pretty(e.kind)}</span>
+                  {e.detail && <span className="text-slate-500"> — {e.detail}</span>}
+                  <span className="block text-xs text-slate-500">{e.createdAt} · {e.device}{e.ip ? ` · ${e.ip}` : ''}</span>
+                  <span className="mt-1 block text-xs font-bold text-amber-700 dark:text-amber-400">Tap for detail ›</span>
+                </button>
               </li>
             ))}
           </ul>
+        )}
+        {logSel && (
+          <LogDetailSheet title={pretty(logSel.kind)} subtitle={`Security event #${logSel.id}`}
+            rows={[
+              { label: 'Event', value: pretty(logSel.kind) },
+              { label: 'Detail', value: logSel.detail },
+              { label: 'When', value: logSel.createdAt },
+              { label: 'Device', value: logSel.device },
+              { label: 'IP address', value: logSel.ip },
+            ]}
+            onClose={() => setLogSel(null)} />
         )}
       </Section>
 
@@ -535,7 +552,7 @@ export default function SecurityCenter({ user }: { user: any }) {
           <ul className="space-y-2">
             {blocks.map((b) => (
               <li key={b.userId} className="flex items-center gap-2 text-sm">
-                <span className="flex-1 font-semibold">{b.name} <span className="text-slate-500">@{b.username}</span></span>
+                <ProfileLink userId={b.userId} username={b.username} name={b.name} className="min-h-11 flex-1 font-semibold">{b.name} <span className="text-slate-500">@{b.username}</span></ProfileLink>
                 <button type="button" className={btnGhost} disabled={busy}
                   onClick={() => void run(async () => {
                     await api(`/api/security/blocks/${b.userId}`, { method: 'DELETE' })
@@ -563,7 +580,7 @@ export default function SecurityCenter({ user }: { user: any }) {
           <ul className="space-y-2">
             {mutes.map((m) => (
               <li key={m.userId} className="flex items-center gap-2 text-sm">
-                <span className="flex-1 font-semibold">{m.name} <span className="text-slate-500">@{m.username}</span></span>
+                <ProfileLink userId={m.userId} username={m.username} name={m.name} className="min-h-11 flex-1 font-semibold">{m.name} <span className="text-slate-500">@{m.username}</span></ProfileLink>
                 <button type="button" className={btnGhost} disabled={busy}
                   onClick={() => void run(async () => {
                     await api(`/api/security/mutes/${m.userId}`, { method: 'DELETE' })
