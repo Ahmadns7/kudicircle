@@ -965,7 +965,7 @@ function AdminSection() {
         <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); loadUsers(q).catch((err) => toast(errText(err), 'error')) }}>
           <label className="sr-only" htmlFor="kc-admin-q">Search users</label>
           <input id="kc-admin-q" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, username or email…" className={`${input} min-w-0 flex-1`} />
-          <button type="submit" className={`${btn} shrink-0 whitespace-nowrap`}>Search</button>
+          <button type="submit" aria-label="Search users in admin" className={`${btn} shrink-0 whitespace-nowrap`}>Search</button>
         </form>
         {users.length === 0
           ? <div className="mt-4"><EmptyState title="No users match." /></div>

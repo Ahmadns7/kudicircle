@@ -148,7 +148,8 @@ function BreakdownList({ title, entries, format }: {
   )
 }
 
-export function AdminDashboard() {
+export function AdminDashboard({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = {}) {
+  const H = headingLevel === 2 ? 'h2' : 'h1'
   const [data, setData] = useState<Analytics | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -170,7 +171,7 @@ export function AdminDashboard() {
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white">Admin dashboard</h1>
+        <H className="text-2xl font-extrabold text-slate-900 dark:text-white">Admin dashboard</H>
         <button className={`${chip} ml-auto`} onClick={load} disabled={loading}>
           {loading ? 'Refreshing…' : '↻ Refresh'}
         </button>

@@ -1302,7 +1302,7 @@ export default function SecurityCenter({ user }: { user: any }) {
       </Section>
 
       {/* Item 8: verified badge criteria + progress */}
-      <VerifiedBadgePage />
+      <VerifiedBadgePage headingLevel={2} />
 
       {/* 7. Export */}
       <Section title="Download your data" hint="A JSON file with your profile, posts, messages, marketplace activity, wallet entries, reports, and security events. Secrets are never included.">

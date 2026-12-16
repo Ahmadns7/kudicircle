@@ -455,7 +455,7 @@ function MessagesPanel({ user }: { user: any }) {
           aria-label="Search your messages" onChange={(e) => setQuery(e.target.value)} />
         <button className={chip} onClick={() => void act(async () => {
           setHits(await api<any[]>(`/api/messages/search?q=${encodeURIComponent(query)}`))
-        }, 'Search done')}>Search</button>
+        }, 'Search done')} aria-label="Search messages">Search</button>
       </div>
       {hits && (
         <ul className="mt-2 space-y-1 text-sm">

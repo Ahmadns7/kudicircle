@@ -494,6 +494,8 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, 200, map[string]string{"status": "ready"})
 	})
 	mux.HandleFunc("GET /api/public/landing", s.publicLanding)
+	mux.HandleFunc("GET /api/public/jobs", s.publicJobs)
+	mux.HandleFunc("POST /api/auth/captcha/email-code", s.captchaEmailCode)
 	mux.HandleFunc("GET /api/auth/captcha", s.captchaHandler)
 	mux.HandleFunc("GET /api/auth/username-available", s.usernameAvailable)
 	mux.HandleFunc("POST /api/auth/signup", s.signup)

@@ -272,14 +272,14 @@ export default function AssistantWidget() {
         type="button"
         onClick={() => setOpen(true)}
         aria-label={ha ? 'Tambayi Kudi, mataimakin KudiCircle' : 'Ask Kudi, the KudiCircle assistant'}
-        className="fixed right-4 bottom-[calc(6.25rem+env(safe-area-inset-bottom))] z-40 flex min-h-12 items-center gap-2 rounded-full bg-amber-700 py-1.5 pr-4 pl-1.5 font-bold text-white shadow-lg transition active:scale-95 md:bottom-6"
+        className="fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[calc(6.25rem+env(safe-area-inset-bottom))] z-40 flex min-h-12 items-center gap-2 rounded-full bg-amber-700 py-1.5 pr-4 pl-1.5 font-bold text-white shadow-lg transition active:scale-95 md:right-6 md:bottom-6"
       >
         <KudiAvatar className="h-10 w-10 ring-white/80" />
         <span className="hidden sm:inline">{ha ? 'Tambayi Kudi' : 'Ask Kudi'}</span>
       </button>
       {open && createPortal(
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-end sm:justify-end sm:bg-transparent sm:p-4" role="dialog" aria-modal="true" aria-label="Kudi assistant">
-          <button type="button" aria-label="Close" className="absolute inset-0 sm:hidden" onClick={() => setOpen(false)} />
+          <button type="button" aria-hidden="true" tabIndex={-1} className="absolute inset-0 sm:hidden" onClick={() => setOpen(false)} />
           <div className="sheet-in relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-2xl sm:h-[36rem] sm:max-h-[calc(100dvh-2rem)] sm:w-[26rem] sm:rounded-3xl dark:border-slate-800 dark:bg-slate-900">
             <header className="flex items-center gap-3 border-b border-slate-200 bg-gradient-to-r from-amber-50 to-transparent px-4 py-3 dark:border-slate-800 dark:from-amber-950/40">
               <span className="relative shrink-0">

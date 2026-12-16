@@ -241,12 +241,12 @@ a{color:#b45309;font-weight:700}
 <form id="f">
 <label for="ref">Transaction reference</label>
 <input id="ref" name="reference" autocomplete="off" autocapitalize="characters" spellcheck="false"
- placeholder="KC-TXN-…" enterkeyhint="search" required>
+ placeholder="KC-TXN-…" enterkeyhint="search" aria-describedby="ref-hint" required>
 <button id="go" type="submit">Verify</button>
 </form>
-<p class="hint">Works with a <strong>KC-TXN-…</strong> reference from a wallet receipt, or a full verification link.
+<p class="hint" id="ref-hint">Works with a <strong>KC-TXN-…</strong> reference from a wallet receipt, or a full verification link.
 For an invoice, paste its full verification link (or number + code from its QR code).</p>
-<div id="result" role="status" aria-live="polite"></div>
+<div id="result" role="status" aria-live="polite" aria-atomic="true" aria-busy="false"></div>
 </section>
 <p class="note" style="text-align:center"><a href="/">← Back to KudiCircle</a> · KudiCircle by MercuReal Tech Solutions</p>
 </main>
@@ -258,22 +258,28 @@ var form=document.getElementById('f'),input=document.getElementById('ref'),
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){
   return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function row(k,v){return v?'<dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd>':''}
+function announce(html){
+  out.setAttribute('aria-busy','false');
+  out.innerHTML='';
+  setTimeout(function(){out.innerHTML=html;},40);
+}
 function render(d){
   if(!d||!d.found){
-    out.innerHTML='<div class="card"><p class="bad">✕ '+esc((d&&d.message)||'That reference could not be verified.')+'</p></div>';
+    announce('<div class="card"><p class="bad">✕ '+esc((d&&d.message)||'That reference could not be verified.')+'</p></div>');
     return;
   }
   var title=d.kind==='invoice'?'✓ Genuine KudiCircle invoice':'✓ Genuine KudiCircle transaction';
-  out.innerHTML='<div class="card"><p class="ok">'+title+'</p><dl>'+
+  announce('<div class="card"><p class="ok">'+title+'</p><dl>'+
     row(d.kind==='invoice'?'Invoice number':'Reference',d.reference)+
     row('Type',d.type)+row('Amount',d.amount)+
     (d.kind==='transaction'?row('Fee',d.fee):'')+
     row('Status',d.status)+row('Date',d.date)+'</dl>'+
     '<p class="note">KudiCircle wallet money is currently in <strong>test mode</strong> — '+
-    'this confirms the record exists with the details above; it is not proof of a real-money payment.</p></div>';
+    'this confirms the record exists with the details above; it is not proof of a real-money payment.</p></div>');
 }
 function lookup(ref){
   btn.disabled=true;btn.textContent='Verifying…';
+  out.setAttribute('aria-busy','true');
   out.innerHTML='<div class="card"><p class="note" style="margin:0">Verifying…</p></div>';
   fetch('/api/public/verify-transaction',{method:'POST',
     headers:{'Content-Type':'application/json'},

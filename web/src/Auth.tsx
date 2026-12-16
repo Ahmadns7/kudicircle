@@ -22,10 +22,18 @@ function passwordScore(pw: string): { score: number; text: string } {
   return { score, text: ['Too weak', 'Weak', 'Okay', 'Good', 'Strong', 'Excellent'][score] }
 }
 
-function Captcha({ value, onChange, onToken, reloadKey }: {
+function Captcha({ value, onChange, onToken, reloadKey, purpose, identifier, emailCode, onEmailCode }: {
   value: string; onChange: (v: string) => void; onToken: (t: string) => void; reloadKey: number
+  /** Accessible alternative: a 6-digit code emailed instead of the
+   *  visual maths question (screen readers cannot solve the picture,
+   *  and the question is never exposed as machine-readable text). */
+  purpose: 'signup' | 'login' | 'forgot'; identifier: string
+  emailCode: string; onEmailCode: (v: string) => void
 }) {
   const [image, setImage] = useState('')
+  const [useEmail, setUseEmail] = useState(false)
+  const [emailStatus, setEmailStatus] = useState('')
+  const [sending, setSending] = useState(false)
   const load = useCallback(async () => {
     try {
       const c = await api<{ token: string; image: string }>('/api/auth/captcha')
@@ -36,19 +44,65 @@ function Captcha({ value, onChange, onToken, reloadKey }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   useEffect(() => { load() }, [load, reloadKey])
-  // expose token to parent form via hidden field read on submit
+  const sendCode = async () => {
+    if (!identifier.trim()) {
+      setEmailStatus(purpose === 'signup'
+        ? 'Enter your email address above first, then request a code.'
+        : 'Enter your email or username above first, then request a code.')
+      return
+    }
+    setSending(true)
+    try {
+      const r = await api<{ message: string }>('/api/auth/captcha/email-code', {
+        method: 'POST', body: JSON.stringify({ purpose, identifier: identifier.trim() }),
+      })
+      setEmailStatus(r.message)
+    } catch (e) {
+      setEmailStatus(e instanceof Error ? e.message : 'Could not send a code — please try again.')
+    } finally { setSending(false) }
+  }
   return (
     <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-800/60">
-      <label className={label} htmlFor="captcha-answer">Security check — solve the maths question</label>
-      <div className="mt-2 flex flex-col items-stretch gap-2 min-[420px]:flex-row min-[420px]:items-center">
-        {image
-          ? <img src={image} alt="Maths security question" width={220} height={64} decoding="async" className="h-auto w-full max-w-[220px] rounded-xl border border-amber-200" />
-          : <span className="grid h-16 w-full max-w-[220px] place-items-center rounded-xl bg-amber-50 text-sm text-slate-500">Loading…</span>}
-        <button type="button" onClick={load} aria-label="New security question"
-          className="min-h-11 shrink-0 self-start rounded-full border border-slate-300 px-3 py-2 text-sm font-semibold min-[420px]:self-auto dark:border-slate-600"><span aria-hidden="true">↻</span> New</button>
-      </div>
-      <input id="captcha-answer" inputMode="numeric" autoComplete="off"
-        value={value} onChange={(e) => onChange(e.target.value)} placeholder="Your answer" className={`${input} mt-2`} />
+      {!useEmail ? (
+        <>
+          <label className={label} htmlFor="captcha-answer">Security check — solve the maths question</label>
+          <div className="mt-2 flex flex-col items-stretch gap-2 min-[420px]:flex-row min-[420px]:items-center">
+            {image
+              ? <img src={image} alt="Maths security question. If you cannot see it, use the email code option below." width={220} height={64} decoding="async" className="h-auto w-full max-w-[220px] rounded-xl border border-amber-200" />
+              : <span className="grid h-16 w-full max-w-[220px] place-items-center rounded-xl bg-amber-50 text-sm text-slate-500">Loading…</span>}
+            <button type="button" onClick={load} aria-label="New security question"
+              className="min-h-11 shrink-0 self-start rounded-full border border-slate-300 px-3 py-2 text-sm font-semibold min-[420px]:self-auto dark:border-slate-600"><span aria-hidden="true">↻</span> New</button>
+          </div>
+          <input id="captcha-answer" inputMode="numeric" autoComplete="off" required
+            value={value} onChange={(e) => onChange(e.target.value)} placeholder="Your answer" className={`${input} mt-2`} />
+          <button type="button" onClick={() => { setUseEmail(true); setEmailStatus('') }}
+            className="mt-2 min-h-11 text-left text-sm font-semibold text-amber-700 underline-offset-2 hover:underline dark:text-amber-400">
+            Can’t see the question? Email me a code instead
+          </button>
+        </>
+      ) : (
+        <>
+          <label className={label} htmlFor="captcha-email-code">Security check — enter the 6-digit code we email you</label>
+          <p className="mt-1 text-left text-xs text-slate-500">
+            We email the code to {purpose === 'signup' ? 'the email address above' : 'the email address on your account'}. It expires in 10 minutes.
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="button" onClick={sendCode} disabled={sending}
+              className="min-h-11 rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold disabled:opacity-50 dark:border-slate-600">
+              {sending ? 'Sending…' : 'Email me a code'}
+            </button>
+            <button type="button" onClick={() => { setUseEmail(false); onEmailCode('') }}
+              className="min-h-11 rounded-full px-3 py-2 text-sm font-semibold text-amber-700 underline-offset-2 hover:underline dark:text-amber-400">
+              Use the picture question instead
+            </button>
+          </div>
+          {emailStatus && <p role="status" className="mt-2 text-left text-sm font-semibold text-slate-600 dark:text-slate-300">{emailStatus}</p>}
+          <input id="captcha-email-code" inputMode="numeric" autoComplete="one-time-code" required
+            pattern="[0-9]{6}" maxLength={6}
+            value={emailCode} onChange={(e) => onEmailCode(e.target.value.replace(/[^0-9]/g, ''))}
+            placeholder="6-digit code" className={`${input} mt-2`} />
+        </>
+      )}
     </div>
   )
 }
@@ -62,9 +116,9 @@ function PasswordField({ id, labelText, value, onChange, autoComplete, hint }: {
     <div>
       <label className={label} htmlFor={id}>{labelText}</label>
       <div className="relative mt-1">
-        <input id={id} type={show ? 'text' : 'password'} autoComplete={autoComplete} value={value}
+        <input id={id} type={show ? 'text' : 'password'} autoComplete={autoComplete} required value={value}
           onChange={(e) => onChange(e.target.value)} className={`${input} pr-16`} />
-        <button type="button" onClick={() => setShow(!show)} aria-label={show ? 'Hide password' : 'Show password'}
+        <button type="button" onClick={() => setShow(!show)} aria-label={show ? `Hide ${labelText.toLowerCase()}` : `Show ${labelText.toLowerCase()}`}
           className="absolute right-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-slate-500">
           {show ? t('auth.hide') : t('auth.show')}
         </button>
@@ -165,10 +219,12 @@ const OAUTH_ERRORS: Record<string, string> = {
   server: 'Something went wrong on our side. Please try again.',
 }
 
-export function AuthScreen({ onAuthed, initialMode = 'login' }: {
+export function AuthScreen({ onAuthed, initialMode = 'login', onModeChange }: {
   onAuthed: (user: AuthUser) => void
-  /** Landing-page CTA target. A ?reset= / ?verify= link still wins over this. */
-  initialMode?: 'login' | 'signup'
+  /** Landing-page CTA / deep-link target. A ?reset= / ?verify= link still wins over this. */
+  initialMode?: 'login' | 'signup' | 'forgot'
+  /** Keeps the URL (/login, /signup) in sync when the mode switches. */
+  onModeChange?: (mode: 'login' | 'signup' | 'forgot') => void
 }) {
   const { t, lang } = useI18n()
   const params = new URLSearchParams(window.location.search)
@@ -177,6 +233,15 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
   const oauthError = params.get('oauthError') ?? ''
   const oauth2fa = params.get('oauth2fa') === '1'
   const [mode, setMode] = useState<Mode>(resetToken ? 'reset' : initialMode)
+  // Back/forward between /login and /signup changes initialMode from
+  // the parent; follow it (without remounting and losing typed fields).
+  const prevInitialMode = useRef(initialMode)
+  useEffect(() => {
+    if (prevInitialMode.current !== initialMode) {
+      prevInitialMode.current = initialMode
+      setMode((m) => (m === 'reset' ? m : initialMode))
+    }
+  }, [initialMode])
   const [name, setName] = useState('')
   const [username, setUsername] = useState('')
   const [usernameState, setUsernameState] = useState('')
@@ -184,8 +249,9 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
-  const [remember, setRemember] = useState(true)
+  const [remember, setRemember] = useState(false) // opt-in only, never pre-checked
   const [captcha, setCaptcha] = useState('')
+  const [captchaEmailCode, setCaptchaEmailCode] = useState('')
   const [captchaToken, setCaptchaToken] = useState('')
   const [captchaReload, setCaptchaReload] = useState(0)
   const [needCaptcha, setNeedCaptcha] = useState(false)
@@ -210,8 +276,17 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
 
   const switchMode = (m: Mode) => {
     setMode(m); setError(''); setNotice(''); setDeactivated(false); formStartedAt.current = Date.now()
-    setCaptchaReload((n) => n + 1)
+    setCaptchaReload((n) => n + 1); setCaptchaEmailCode('')
+    if (m !== 'reset') onModeChange?.(m)
   }
+
+  // Distinct document title per auth view (deep links + tabs + SRs).
+  useEffect(() => {
+    const heading = mode === 'login' ? t('auth.loginHeading')
+      : mode === 'signup' ? t('auth.signupHeading')
+      : mode === 'forgot' ? t('auth.forgotHeading') : t('auth.resetHeading')
+    document.title = `${heading} · KudiCircle`
+  }, [mode, t])
 
   useEffect(() => {
     if (!verifyToken) return
@@ -236,6 +311,7 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
   const botFields = () => ({
     captchaToken,
     captchaAnswer: captcha.trim(),
+    captchaEmailCode: captchaEmailCode.trim(),
     website: honeypot,
     formStartedAt: formStartedAt.current,
   })
@@ -257,7 +333,7 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
       method: 'POST',
       body: JSON.stringify({
         identifier: identifier.trim(), password, rememberMe: remember,
-        captchaToken, captchaAnswer: captcha.trim(), website: honeypot, twoFactorCode: twoFactorCode.trim(),
+        captchaToken, captchaAnswer: captcha.trim(), captchaEmailCode: captchaEmailCode.trim(), website: honeypot, twoFactorCode: twoFactorCode.trim(),
       }),
     })
     onAuthed(user)
@@ -273,7 +349,7 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
         body: JSON.stringify({
           identifier: identifier.trim(), password,
           twoFactorCode: twoFactorCode.trim(),
-          captchaToken, captchaAnswer: captcha.trim(), website: honeypot,
+          captchaToken, captchaAnswer: captcha.trim(), captchaEmailCode: captchaEmailCode.trim(), website: honeypot,
         }),
       })
       setDeactivated(false)
@@ -333,13 +409,19 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
   const showCaptcha = mode === 'signup' || mode === 'forgot' || (mode === 'login' && needCaptcha)
 
   return (
-    <main className="grid min-h-dvh place-items-center overflow-x-clip bg-slate-50 px-4 py-8 text-slate-700 dark:bg-slate-950 dark:text-slate-300">
+    <main className="grid min-h-dvh place-items-center overflow-x-clip bg-slate-50 px-4 pt-8 pb-28 text-slate-700 dark:bg-slate-950 dark:text-slate-300">
       <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-start justify-between gap-3">
           <p className="text-4xl" aria-hidden="true">◉</p>
           <LanguageToggle compact />
         </div>
-        <h1 className="mt-3 text-3xl font-extrabold text-slate-900 dark:text-white">KudiCircle</h1>
+        <p className="mt-3 text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">KudiCircle</p>
+        <h1 className="mt-1 text-3xl font-extrabold text-slate-900 dark:text-white">
+          {mode === 'login' && t('auth.loginHeading')}
+          {mode === 'signup' && t('auth.signupHeading')}
+          {mode === 'forgot' && t('auth.forgotHeading')}
+          {mode === 'reset' && t('auth.resetHeading')}
+        </h1>
         <p className="mt-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
           by{' '}
           <a href="https://mercurealtechsolutions.gt.tc" target="_blank" rel="noreferrer"
@@ -464,11 +546,15 @@ export function AuthScreen({ onAuthed, initialMode = 'login' }: {
               {confirm && confirm !== password && <p className="text-left text-xs font-semibold text-red-600">Passwords do not match</p>}
             </>
           )}
-          {showCaptcha && <Captcha value={captcha} onChange={setCaptcha} onToken={setCaptchaToken} reloadKey={captchaReload} />}
+          {showCaptcha && (
+            <Captcha value={captcha} onChange={setCaptcha} onToken={setCaptchaToken} reloadKey={captchaReload}
+              purpose={mode === 'forgot' ? 'forgot' : mode === 'signup' ? 'signup' : 'login'} identifier={mode === 'signup' ? email : identifier}
+              emailCode={captchaEmailCode} onEmailCode={setCaptchaEmailCode} />
+          )}
           {mode === 'login' && need2fa && (
             <div>
               <label className={label} htmlFor="two-factor-code">Authenticator code</label>
-              <input id="two-factor-code" inputMode="numeric" autoComplete="one-time-code" value={twoFactorCode}
+              <input id="two-factor-code" inputMode="numeric" autoComplete="one-time-code" required value={twoFactorCode}
                 onChange={(e) => setTwoFactorCode(e.target.value)} placeholder="6-digit code or recovery code" className={`${input} mt-1 w-full max-w-64`} />
             </div>
           )}

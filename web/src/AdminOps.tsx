@@ -38,7 +38,8 @@ type PublicFees = {
   }
 }
 
-export function FeesPage() {
+export function FeesPage({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = {}) {
+  const H = headingLevel === 2 ? 'h2' : 'h1'
   const [data, setData] = useState<PublicFees | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
@@ -50,7 +51,7 @@ export function FeesPage() {
   const lim = data.limits
   return (
     <div>
-      <h1 className="mb-2 text-2xl font-extrabold text-slate-900 dark:text-white">Fees &amp; limits</h1>
+      <H className="mb-2 text-2xl font-extrabold text-slate-900 dark:text-white">Fees &amp; limits</H>
       <p className="mb-4 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-bold text-amber-700 dark:bg-amber-950 dark:text-amber-300">
         🧪 {data.note}
       </p>
@@ -308,7 +309,7 @@ function UsersTab() {
       <form className="mt-3 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); load(q).catch(err) }}>
         <input aria-label="Search users" value={q} onChange={(e) => setQ(e.target.value)}
           placeholder="Search name, @username or email…" className="min-h-11 min-w-0 w-full flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm sm:w-auto dark:border-slate-700 dark:bg-slate-800" />
-        <button className={btn} type="submit">Search</button>
+        <button className={btn} type="submit" aria-label="Search admin users">Search</button>
       </form>
       {users.length === 0 ? <div className="mt-4"><EmptyState title="No users match." /></div> : (
         <ul className="mt-4 divide-y divide-slate-100 dark:divide-slate-800">
@@ -688,7 +689,7 @@ export function AuditDetailSheet({ entry, onClose }: { entry: AuditEntry; onClos
             <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">{summary}</h3>
             <p className="break-all text-xs text-slate-500">Audit #{d.id} · <code className="font-mono">{d.action}</code></p>
           </div>
-          <button type="button" className={chip} onClick={onClose}>Close</button>
+          <button type="button" className={chip} onClick={onClose} aria-label="Close audit entry">Close</button>
         </div>
 
         <dl className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">

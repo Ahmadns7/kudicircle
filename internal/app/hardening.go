@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -253,10 +254,21 @@ func safeJoin(root, rel string) (string, bool) {
 	return full, true
 }
 
+var spaRouteRe = regexp.MustCompile(`^/(login|signup|jobs|people)/?$|^/@[A-Za-z0-9_]+/?$|^/profile/[A-Za-z0-9_]+/?$`)
+
+// isKnownSPARoute reports whether path is a real client-side route.
+// Everything else extensionless is a genuine 404 (the SPA renders its
+// NotFound view, but with a real 404 status — no soft-404 for crawlers).
+func isKnownSPARoute(path string) bool {
+	return path == "/" || spaRouteRe.MatchString(path)
+}
+
 // static serves the built frontend. Real files are served with cache
-// headers; unknown extensionless paths fall back to index.html for SPA
-// routing; missing asset-like paths (under /assets/ or with an extension)
-// 404 instead of returning HTML that nosniff would block anyway.
+// headers; known SPA routes fall back to index.html with 200; unknown
+// extensionless paths serve the same shell (so the SPA can render its
+// 404 view) but with a real 404 status; missing asset-like paths
+// (under /assets/ or with an extension) 404 as JSON instead of
+// returning HTML that nosniff would block anyway.
 func (s *Server) static() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
@@ -299,8 +311,33 @@ func (s *Server) static() http.Handler {
 			fail(w, http.StatusNotFound, "not found")
 			return
 		}
-		s.serveStaticFile(w, r, index, info)
+		if isKnownSPARoute(r.URL.Path) {
+			s.serveStaticFile(w, r, index, info)
+			return
+		}
+		s.serveIndex404(w, r, index)
 	})
+}
+
+// serveIndex404 serves the SPA shell with a real 404 status for
+// unknown routes: browsers render the in-app NotFound view, crawlers
+// and link checkers see an honest 404 (no soft-404). Never cached as
+// a success and marked noindex.
+func (s *Server) serveIndex404(w http.ResponseWriter, r *http.Request, index string) {
+	body, err := os.ReadFile(index)
+	if err != nil {
+		fail(w, http.StatusNotFound, "not found")
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Robots-Tag", "noindex")
+	h.Set("Content-Length", strconv.Itoa(len(body)))
+	w.WriteHeader(http.StatusNotFound)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(body)
+	}
 }
 
 // staticCacheControl: Vite emits content-hashed files under /assets/, so

@@ -262,8 +262,10 @@ func TestStaticAssetCachingAndGzip(t *testing.T) {
 		t.Errorf("gzip;q=0 still gzipped")
 	}
 
-	// index.html: no-cache, gzipped when accepted, SPA fallback same.
-	for _, path := range []string{"/", "/index.html", "/some/spa/route"} {
+	// index.html: no-cache, gzipped when accepted, known SPA route
+	// fallback same. Unknown routes are a real 404 (browser-audit
+	// soft-404 fix), covered by TestUnknownRouteServesShellWith404.
+	for _, path := range []string{"/", "/index.html", "/jobs"} {
 		res, body = get(t, ts.URL+path, map[string]string{"Accept-Encoding": "gzip"})
 		if res.StatusCode != 200 {
 			t.Errorf("%s: %d", path, res.StatusCode)

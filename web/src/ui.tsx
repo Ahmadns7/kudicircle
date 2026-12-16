@@ -96,6 +96,7 @@ export function PasswordField({ label, value, onChange, autoComplete, placeholde
           type={visible ? 'text' : 'password'}
           className="min-h-12 w-full rounded-2xl border border-slate-300/80 bg-white py-3 pl-4 pr-14 text-base text-slate-900 outline-none transition placeholder:text-slate-500 focus:border-amber-500 focus:ring-4 focus:ring-amber-500/10 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
           value={value}
+          required
           autoComplete={autoComplete}
           autoCapitalize="none"
           autoCorrect="off"
@@ -108,9 +109,9 @@ export function PasswordField({ label, value, onChange, autoComplete, placeholde
         />
         <button
           type="button"
-          aria-label={visible ? 'Hide password' : 'Show password'}
+          aria-label={visible ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
           aria-pressed={visible}
-          title={visible ? 'Hide password' : 'Show password'}
+          title={visible ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
           onClick={() => setVisible((v) => !v)}
           className="absolute right-1 top-1/2 grid h-11 w-11 -translate-y-1/2 touch-manipulation place-items-center rounded-full text-slate-500 transition [-webkit-tap-highlight-color:transparent] hover:bg-slate-100 hover:text-slate-700 active:bg-slate-200 dark:hover:bg-slate-700 dark:hover:text-slate-200 dark:active:bg-slate-600"
         >

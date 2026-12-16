@@ -1065,7 +1065,7 @@ func (s *Server) secReactivate(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	if failures >= captchaAfter && !s.verifyCaptcha(in.CaptchaToken, in.CaptchaAnswer) {
+	if failures >= captchaAfter && !s.verifyCaptchaOrEmail("login", identifier, in.captchaFields) {
 		writeJSON(w, 400, map[string]any{
 			"error":           "please solve the security check to continue",
 			"captchaRequired": true,

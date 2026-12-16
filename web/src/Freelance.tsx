@@ -292,7 +292,7 @@ function TxDetailSheet({ tx, onClose }: { tx: WalletTx; onClose: () => void }) {
             <h3 className="truncate text-lg font-extrabold capitalize text-slate-900 dark:text-white">{prettyStatus(tx.kind)}</h3>
             <p className="text-sm text-slate-500">{meta.label} · {detail?.status ?? 'completed'} · test mode</p>
           </div>
-          <button type="button" className={chip} onClick={onClose}>Close</button>
+          <button type="button" className={chip} onClick={onClose} aria-label="Close transaction details">Close</button>
         </div>
 
         <p className={`mt-4 text-center text-3xl font-extrabold tabular-nums ${amount >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500 dark:text-rose-400'}`}>
@@ -1362,7 +1362,7 @@ function JobDetail({ me, job, close, reload, openChat, goMine }: {
         </div>
         <span className="flex shrink-0 items-center gap-2">
           <ReportBlockMenu targetType="job" targetId={job.id} ownerId={job.clientId} meId={me.id} ownerName={job.client} />
-          <button className={chip} onClick={close}>Close</button>
+          <button className={chip} onClick={close} aria-label={`Close job ${job.title}`}>Close</button>
         </span>
       </div>
       <p className="mt-2 text-sm">{job.description}</p>
@@ -1432,7 +1432,7 @@ function JobDetail({ me, job, close, reload, openChat, goMine }: {
                     if (!confirm(`Hire ${p.freelancer} for ${naira(p.priceKobo)}? Funds move to escrow (test mode).`)) return
                     try { await api(`/api/proposals/${p.id}/hire`, { method: 'POST', body: '{}' }, idem()); await reload() } catch (e) { err(e) }
                   }}>Hire</button>
-                  <button className={chip} onClick={() => openChat({ id: p.freelancerId, name: p.freelancer, username: p.username, avatarUrl: '' })}>Message</button>
+                  <button className={chip} aria-label={`Message ${p.freelancer}`} onClick={() => openChat({ id: p.freelancerId, name: p.freelancer, username: p.username, avatarUrl: '' })}>Message</button>
                 </div>
               )}
             </div>

@@ -203,7 +203,8 @@ type BadgeData = {
   }
 }
 
-export function VerifiedBadgePage() {
+export function VerifiedBadgePage({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = {}) {
+  const H = headingLevel === 2 ? 'h2' : 'h1'
   const [data, setData] = useState<BadgeData | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
@@ -217,7 +218,7 @@ export function VerifiedBadgePage() {
   return (
     <div className="space-y-4">
       <header>
-        <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white">✓ {data.title}</h1>
+        <H className="text-2xl font-extrabold text-slate-900 dark:text-white">✓ {data.title}</H>
         <p className="mt-1 text-sm text-slate-500">{data.about}</p>
       </header>
       {p && (

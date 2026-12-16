@@ -3,5 +3,4 @@ Allow: /
 Disallow: /api/
 Disallow: /uploads/
 
-# TODO: replace the placeholder domain with the real KudiCircle domain.
 Sitemap: https://kudicircle.qd.je/sitemap.xml

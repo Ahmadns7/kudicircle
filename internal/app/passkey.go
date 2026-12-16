@@ -1173,7 +1173,7 @@ func (s *Server) passkeyLoginVerify(w http.ResponseWriter, r *http.Request) {
 	_, _ = s.db.Exec(`DELETE FROM login_attempts WHERE identifier=? AND success=0`, u.Username)
 	u.Online = true
 	_, _ = s.db.Exec(`UPDATE users SET last_seen=datetime('now') WHERE id=?`, u.ID)
-	remember := in.RememberMe == nil || *in.RememberMe
+	remember := in.RememberMe != nil && *in.RememberMe
 	if err := s.startSession(w, r, u.ID, remember); err != nil {
 		fail(w, 500, "could not start session")
 		return

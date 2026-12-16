@@ -273,7 +273,7 @@ function InstallBanner() {
         cover the footer when scrolled to the end of the page. */}
     <div aria-hidden="true" className="h-36 sm:h-32" />
     <div role="region" aria-label="Install KudiCircle"
-      className="fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-md items-center gap-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-xl sm:inset-x-auto sm:right-6 sm:mx-0 dark:border-slate-700 dark:bg-slate-900">
+      className="fixed inset-x-4 bottom-[calc(9.75rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-md items-center gap-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-xl sm:inset-x-auto sm:bottom-[calc(1.5rem+env(safe-area-inset-bottom))] sm:left-6 sm:mx-0 dark:border-slate-700 dark:bg-slate-900">
       <Logo size="h-11 w-11 shrink-0" />
       <p className="min-w-0 flex-1 text-sm">
         <span className="block font-extrabold text-slate-900 dark:text-white">Install KudiCircle</span>
@@ -300,7 +300,7 @@ function InstallBanner() {
   )
 }
 
-export default function Landing({ onSignup, onLogin }: { onSignup: () => void; onLogin: () => void }) {
+export default function Landing({ onSignup, onLogin, onJobs }: { onSignup: () => void; onLogin: () => void; onJobs?: () => void }) {
   const [data, setData] = useState<LandingData | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [showFees, setShowFees] = useState(false)
@@ -342,13 +342,14 @@ export default function Landing({ onSignup, onLogin }: { onSignup: () => void; o
             ))}
             <a href="#fees" onClick={() => setShowFees(true)} className="inline-flex min-h-11 items-center rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">Fees</a>
             <a href="#verified" onClick={() => setShowVerified(true)} className="inline-flex min-h-11 items-center rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">Verified badge</a>
+            <a href="/jobs" onClick={onJobs ? (e) => { e.preventDefault(); onJobs() } : undefined} className="inline-flex min-h-11 items-center rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">Open jobs</a>
             <a href="/verify" className="inline-flex min-h-11 items-center rounded-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800"><span aria-hidden="true" className="mr-1">🔎</span>Verify transaction</a>
           </nav>
           <div className="ml-auto flex shrink-0 items-center gap-1 min-[400px]:gap-2">
             {/* Mobile: icon-only Verify in the header; the labelled
                 link is in the desktop nav above. */}
             <a href="/verify" aria-label="Verify transaction" title="Verify transaction" className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-full hover:bg-slate-100 active:scale-[0.98] xl:hidden dark:hover:bg-slate-800"><span aria-hidden="true">🔎</span></a>
-            <button type="button" onClick={onLogin} className="inline-flex min-h-11 items-center rounded-full px-2.5 py-2 text-sm font-bold text-slate-800 hover:bg-slate-100 min-[400px]:px-4 dark:text-white dark:hover:bg-slate-800">Log in</button>
+            <button type="button" onClick={onLogin} aria-label="Log in to KudiCircle" className="inline-flex min-h-11 items-center rounded-full px-2.5 py-2 text-sm font-bold text-slate-800 hover:bg-slate-100 min-[400px]:px-4 dark:text-white dark:hover:bg-slate-800">Log in</button>
             <button type="button" onClick={onSignup} className={`${btnPrimary} px-3.5 min-[400px]:px-6`}>Join free</button>
           </div>
         </div>
@@ -377,10 +378,16 @@ export default function Landing({ onSignup, onLogin }: { onSignup: () => void; o
                 until the work is done.
               </p>
               <div className="mt-7 flex flex-wrap gap-3">
-                <button type="button" onClick={onSignup} className={`${btnPrimary} px-7 py-3 text-base`}>Create free account</button>
-                <button type="button" onClick={onLogin} className={`${btnGhost} px-7 py-3 text-base`}>Log in</button>
+                <button type="button" onClick={onSignup} aria-label="Create free account to get started" className={`${btnPrimary} px-7 py-3 text-base`}>Create free account</button>
+                <button type="button" onClick={onLogin} aria-label="Log in to your account" className={`${btnGhost} px-7 py-3 text-base`}>Log in</button>
               </div>
-              <ul className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold text-slate-600 dark:text-slate-400">
+              <p className="mt-4 text-sm font-semibold">
+                <a href="/jobs" onClick={onJobs ? (e) => { e.preventDefault(); onJobs() } : undefined}
+                  className="inline-flex min-h-11 items-center text-amber-700 underline-offset-2 hover:underline dark:text-amber-400">
+                  💼 Browse open jobs — no account needed
+                </a>
+              </p>
+              <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold text-slate-600 dark:text-slate-400">
                 <li>✓ Free to join</li>
                 <li>✓ Escrow on every order</li>
                 <li>✓ Works on any phone</li>
@@ -577,11 +584,11 @@ export default function Landing({ onSignup, onLogin }: { onSignup: () => void; o
                 escrow. Test mode for now — explore everything with practice funds.
               </p>
               <div className="mt-7 flex flex-wrap justify-center gap-3">
-                <button type="button" onClick={onSignup}
+                <button type="button" onClick={onSignup} aria-label="Create free account and join your circle"
                   className="inline-flex min-h-11 items-center justify-center rounded-full bg-white px-7 py-3 text-base font-bold text-orange-700 transition hover:bg-amber-50">
                   Create free account
                 </button>
-                <button type="button" onClick={onLogin}
+                <button type="button" onClick={onLogin} aria-label="Log in and join your circle"
                   className="inline-flex min-h-11 items-center justify-center rounded-full border-2 border-white/80 px-7 py-3 text-base font-bold text-white transition hover:bg-white/10">
                   Log in
                 </button>
@@ -591,17 +598,18 @@ export default function Landing({ onSignup, onLogin }: { onSignup: () => void; o
         </section>
         {showFees && (
           <section id="fees" className="mx-auto max-w-6xl px-5 pb-16" aria-label="Fees and limits">
-            <Suspense fallback={<div role="status" aria-label="Loading fees" className={card}><span className="skeleton block h-24 rounded-2xl" /></div>}><FeesPage /></Suspense>
+            <Suspense fallback={<div role="status" aria-label="Loading fees" className={card}><span className="skeleton block h-24 rounded-2xl" /></div>}><FeesPage headingLevel={2} /></Suspense>
           </section>
         )}
         {showVerified && (
           <section id="verified" className="mx-auto max-w-3xl px-5 pb-16" aria-label="Verified badge criteria">
-            <VerifiedBadgePage />
+            <VerifiedBadgePage headingLevel={2} />
           </section>
         )}
       </main>
 
-      <footer className="border-t border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/50">
+      {/* pb clears the floating Ask Kudi button so it never covers footer links */}
+      <footer className="border-t border-slate-200 bg-white pb-24 dark:border-slate-800 dark:bg-slate-900/50">
         <div className="mx-auto grid max-w-6xl gap-8 px-5 py-10 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <p className="flex items-center gap-2 text-lg font-extrabold text-slate-900 dark:text-white">
@@ -624,14 +632,15 @@ export default function Landing({ onSignup, onLogin }: { onSignup: () => void; o
               ))}
               <li><a href="#fees" onClick={() => setShowFees(true)} className="inline-flex min-h-11 items-center hover:text-amber-700 dark:hover:text-amber-400">Fees &amp; limits</a></li>
               <li><a href="#verified" onClick={() => setShowVerified(true)} className="inline-flex min-h-11 items-center hover:text-amber-700 dark:hover:text-amber-400">Verified badge criteria</a></li>
+              <li><a href="/jobs" onClick={onJobs ? (e) => { e.preventDefault(); onJobs() } : undefined} className="inline-flex min-h-11 items-center hover:text-amber-700 dark:hover:text-amber-400">💼 Open jobs</a></li>
               <li><a href="/verify" className="inline-flex min-h-11 items-center hover:text-amber-700 dark:hover:text-amber-400">🔎 Verify a transaction</a></li>
             </ul>
           </nav>
           <div>
             <h2 className="text-sm font-extrabold uppercase tracking-wide text-slate-900 dark:text-white">Get started</h2>
             <ul className="mt-3 space-y-1 text-sm font-semibold">
-              <li><button type="button" onClick={onSignup} className="inline-flex min-h-11 items-center hover:text-amber-700 dark:hover:text-amber-400">Create free account</button></li>
-              <li><button type="button" onClick={onLogin} className="inline-flex min-h-11 items-center hover:text-amber-700 dark:hover:text-amber-400">Log in</button></li>
+              <li><button type="button" onClick={onSignup} aria-label="Create free account (footer)" className="inline-flex min-h-11 items-center hover:text-amber-700 dark:hover:text-amber-400">Create free account</button></li>
+              <li><button type="button" onClick={onLogin} aria-label="Log in (footer)" className="inline-flex min-h-11 items-center hover:text-amber-700 dark:hover:text-amber-400">Log in</button></li>
             </ul>
           </div>
           <div>

@@ -90,6 +90,17 @@ CREATE TABLE IF NOT EXISTS login_attempts(
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_login_attempts ON login_attempts(identifier, ip, created_at);
+CREATE TABLE IF NOT EXISTS captcha_email_codes(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  purpose TEXT NOT NULL,
+  email_hash TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  used INTEGER NOT NULL DEFAULT 0,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_captcha_email_codes ON captcha_email_codes(purpose, email_hash, id);
 CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens(user_id, kind);`)
 	if err != nil {
 		return err
@@ -714,13 +725,150 @@ func (s *Server) baseURL(r *http.Request) string {
 	return scheme + "://" + r.Host
 }
 
+// --- accessible CAPTCHA alternative: emailed code ---
+//
+// The maths CAPTCHA is a visual challenge; screen-reader users cannot
+// solve it. Instead of exposing the question as machine-readable text
+// (which would make it trivially bot-solvable), users can request a
+// 6-digit code by email and enter that in place of the CAPTCHA answer.
+// Codes are hashed at rest, single-use, expire in 10 minutes, allow at
+// most 5 attempts, and issuing is rate-limited per IP and per address.
+// Responses are generic so the endpoint is not an account oracle.
+
+const captchaEmailCodeTTL = 10 * time.Minute
+
+func validCaptchaPurpose(p string) bool {
+	return p == "signup" || p == "login" || p == "forgot"
+}
+
+// captchaCodeEmail resolves where a code for this purpose/identifier
+// would go. Signup uses the entered address; login/forgot resolve the
+// account's real email (placeholder social emails cannot receive mail).
+func (s *Server) captchaCodeEmail(purpose, identifier string) (string, bool) {
+	identifier = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(identifier, "@")))
+	if purpose == "signup" {
+		email := normalizeEmail(identifier)
+		return email, validEmail(email)
+	}
+	var email string
+	err := s.db.QueryRow(`SELECT email FROM users WHERE lower(trim(email))=? OR lower(username)=? LIMIT 1`,
+		identifier, identifier).Scan(&email)
+	if err != nil || strings.HasSuffix(email, "@users.kudicircle.qd.je") {
+		return "", false
+	}
+	return normalizeEmail(email), true
+}
+
+func (s *Server) captchaEmailCode(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Purpose    string `json:"purpose"`
+		Identifier string `json:"identifier"`
+	}
+	if err := readJSON(r, &in); err != nil || !validCaptchaPurpose(in.Purpose) {
+		fail(w, 400, "invalid request")
+		return
+	}
+	generic := map[string]any{"ok": true, "message": "If that address can receive mail, a 6-digit code is on its way — check your inbox (and spam). It expires in 10 minutes."}
+	if !s.rateLimitAuth("captcha-email:ip:"+s.clientIP(r), 5, time.Hour) {
+		fail(w, 429, "too many code requests, please try later")
+		return
+	}
+	email, ok := s.captchaCodeEmail(in.Purpose, in.Identifier)
+	if !ok {
+		writeJSON(w, 200, generic)
+		return
+	}
+	emailHash := hashToken("captcha-email:" + email)
+	if !s.rateLimitAuth("captcha-email:addr:"+emailHash, 3, time.Hour) {
+		writeJSON(w, 200, generic)
+		return
+	}
+	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
+	if err != nil {
+		writeJSON(w, 200, generic)
+		return
+	}
+	code := fmt.Sprintf("%06d", n.Int64())
+	_, _ = s.db.Exec(`UPDATE captcha_email_codes SET used=1 WHERE purpose=? AND email_hash=? AND used=0`, in.Purpose, emailHash)
+	expires := time.Now().Add(captchaEmailCodeTTL).UTC().Format("2006-01-02 15:04:05")
+	if _, err := s.db.Exec(`INSERT INTO captcha_email_codes(purpose,email_hash,code_hash,expires_at) VALUES(?,?,?,?)`,
+		in.Purpose, emailHash, hashToken(in.Purpose+":"+email+":"+code), expires); err != nil {
+		writeJSON(w, 200, generic)
+		return
+	}
+	_, _ = s.db.Exec(`DELETE FROM captcha_email_codes WHERE expires_at <= datetime('now','-1 day')`)
+	body := "Hello,\n\nYour KudiCircle security code is: " + code + "\n\n" +
+		"Enter it on the sign-in page instead of the picture question. It expires in 10 minutes and can be used once.\n\n" +
+		"If you did not request this, you can ignore this email.\n"
+	go func() {
+		if sent, err := sendPlainEmail(email, "Your KudiCircle security code", body, nil); err != nil || !sent {
+			if devLogAuthLinks() {
+				// Local dev only, same opt-in as auth links.
+				println("[captcha-email] DEV ONLY code for", email, "is", code)
+			}
+		}
+	}()
+	writeJSON(w, 200, generic)
+}
+
+func (s *Server) verifyCaptchaEmailCode(purpose, identifier, code string) bool {
+	code = strings.TrimSpace(code)
+	if len(code) != 6 {
+		return false
+	}
+	for _, c := range code {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	email, ok := s.captchaCodeEmail(purpose, identifier)
+	if !ok {
+		return false
+	}
+	emailHash := hashToken("captcha-email:" + email)
+	var id int64
+	var storedHash string
+	var attempts int
+	err := s.db.QueryRow(`SELECT id,code_hash,attempts FROM captcha_email_codes
+WHERE purpose=? AND email_hash=? AND used=0 AND expires_at > datetime('now')
+ORDER BY id DESC LIMIT 1`, purpose, emailHash).Scan(&id, &storedHash, &attempts)
+	if err != nil {
+		return false
+	}
+	if attempts >= 5 {
+		_, _ = s.db.Exec(`UPDATE captcha_email_codes SET used=1 WHERE id=?`, id)
+		return false
+	}
+	candidate := hashToken(purpose + ":" + email + ":" + code)
+	if subtle.ConstantTimeCompare([]byte(candidate), []byte(storedHash)) != 1 {
+		_, _ = s.db.Exec(`UPDATE captcha_email_codes SET attempts=attempts+1 WHERE id=?`, id)
+		return false
+	}
+	res, err := s.db.Exec(`UPDATE captcha_email_codes SET used=1 WHERE id=? AND used=0`, id)
+	if err != nil {
+		return false
+	}
+	n, _ := res.RowsAffected()
+	return n == 1
+}
+
+// verifyCaptchaOrEmail accepts either the visual CAPTCHA answer or an
+// emailed code (the accessible alternative).
+func (s *Server) verifyCaptchaOrEmail(purpose, identifier string, f captchaFields) bool {
+	if strings.TrimSpace(f.CaptchaEmailCode) != "" {
+		return s.verifyCaptchaEmailCode(purpose, identifier, f.CaptchaEmailCode)
+	}
+	return s.verifyCaptcha(f.CaptchaToken, f.CaptchaAnswer)
+}
+
 // --- signup / login ---
 
 type captchaFields struct {
-	CaptchaToken  string `json:"captchaToken"`
-	CaptchaAnswer string `json:"captchaAnswer"`
-	Honeypot      string `json:"website"` // honeypot: humans leave this empty
-	FormStartedAt int64  `json:"formStartedAt"`
+	CaptchaToken     string `json:"captchaToken"`
+	CaptchaAnswer    string `json:"captchaAnswer"`
+	CaptchaEmailCode string `json:"captchaEmailCode"`
+	Honeypot         string `json:"website"` // honeypot: humans leave this empty
+	FormStartedAt    int64  `json:"formStartedAt"`
 }
 
 func (s *Server) usernameAvailable(w http.ResponseWriter, r *http.Request) {
@@ -764,8 +912,8 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, msg)
 		return
 	}
-	if !s.verifyCaptcha(in.CaptchaToken, in.CaptchaAnswer) {
-		writeJSON(w, 400, map[string]any{"error": "the security check answer was incorrect or expired — please try the new question", "captchaRequired": true})
+	if !s.verifyCaptchaOrEmail("signup", in.Email, in.captchaFields) {
+		writeJSON(w, 400, map[string]any{"error": "the security check answer was incorrect or expired — please try the new question or request a new email code", "captchaRequired": true})
 		return
 	}
 	in.Email = normalizeEmail(in.Email)
@@ -838,7 +986,7 @@ SELECT ?,?,?,(SELECT CASE WHEN COUNT(*)=0 THEN 1 ELSE 0 END FROM users),?,dateti
 				base+"/?verify="+token)
 		}
 	}
-	remember := in.RememberMe == nil || *in.RememberMe
+	remember := in.RememberMe != nil && *in.RememberMe
 	if err := s.startSession(w, r, id, remember); err != nil {
 		fail(w, 500, "could not start session")
 		return
@@ -893,7 +1041,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	if failures >= captchaAfter && !s.verifyCaptcha(in.CaptchaToken, in.CaptchaAnswer) {
+	if failures >= captchaAfter && !s.verifyCaptchaOrEmail("login", identifier, in.captchaFields) {
 		writeJSON(w, 400, map[string]any{
 			"error":           "please solve the security check to continue",
 			"captchaRequired": true,
@@ -951,7 +1099,7 @@ WHERE lower(trim(u.email))=? OR lower(u.username)=? LIMIT 1`, identifier, identi
 	_, _ = s.db.Exec(`DELETE FROM login_attempts WHERE identifier=? AND success=0`, identifier)
 	u.IsAdmin, u.Online, u.EmailVerified = admin == 1, true, verified == 1
 	_, _ = s.db.Exec(`UPDATE users SET last_seen=datetime('now') WHERE id=?`, u.ID)
-	remember := in.RememberMe == nil || *in.RememberMe
+	remember := in.RememberMe != nil && *in.RememberMe
 	if err := s.startSession(w, r, u.ID, remember); err != nil {
 		fail(w, 500, "could not start session")
 		return
@@ -992,7 +1140,7 @@ func (s *Server) forgotPassword(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, msg)
 		return
 	}
-	if !s.verifyCaptcha(in.CaptchaToken, in.CaptchaAnswer) {
+	if !s.verifyCaptchaOrEmail("forgot", identifier, in.captchaFields) {
 		writeJSON(w, 400, map[string]any{"error": "the security check answer was incorrect or expired — please try the new question", "captchaRequired": true})
 		return
 	}

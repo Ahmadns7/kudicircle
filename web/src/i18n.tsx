@@ -31,6 +31,8 @@ const en = {
   'lang.language': 'Language', 'lang.english': 'English', 'lang.hausa': 'Hausa',
   'lang.choose': 'Choose your language',
   // auth
+  'auth.loginHeading': 'Sign in', 'auth.signupHeading': 'Create account',
+  'auth.forgotHeading': 'Reset your password', 'auth.resetHeading': 'Set a new password',
   'auth.welcomeBack': 'Welcome back — sign in with your email or username.',
   'auth.createIntro': 'Create your account — feed, groups, freelance work, and private messaging.',
   'auth.forgotIntro': 'Enter your email or username and we will email you a reset link (expires in 1 hour). Signed up with Google/GitHub and have no password yet? This also sets your first password.',
@@ -138,6 +140,8 @@ const ha: Partial<Record<I18nKey, string>> = {
   'nav.nothingYet': 'Babu komai tukuna.',
   'lang.language': 'Harshe', 'lang.english': 'Turanci', 'lang.hausa': 'Hausa',
   'lang.choose': 'Zaɓi harshenka',
+  'auth.loginHeading': 'Shiga', 'auth.signupHeading': 'Ƙirƙiri asusu',
+  'auth.forgotHeading': 'Sake saita kalmar sirri', 'auth.resetHeading': 'Saita sabuwar kalmar sirri',
   'auth.welcomeBack': 'Barka da dawowa — shiga da imel ko sunan mai amfani.',
   'auth.createIntro': 'Ƙirƙiri asusunka — labarai, ƙungiyoyi, aiki mai zaman kansa, da saƙon sirri.',
   'auth.forgotIntro': 'Shigar da imel ko sunan mai amfani, za mu aiko maka hanyar sake saiti ta imel (tana ƙarewa cikin awa 1). Ka shiga da Google/GitHub ba ka da kalmar sirri tukuna? Wannan ma zai saita maka ta farko.',

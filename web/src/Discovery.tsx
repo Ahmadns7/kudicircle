@@ -356,7 +356,7 @@ export default function DiscoveryHub({ user }: { user: any }) {
                 </select>
               </label>
               <div className="flex items-end gap-2">
-                <button className={btn} onClick={() => runSearch().catch(err)}>Search</button>
+                <button className={btn} aria-label="Search directory" onClick={() => runSearch().catch(err)}>Search</button>
                 <button className={chip} onClick={() => {
                   setQ(''); setCategory(''); setKind('all'); setMaxPrice(''); setMinRating('')
                   runSearch({ q: '', category: '' }).catch(err)
@@ -432,7 +432,7 @@ export default function DiscoveryHub({ user }: { user: any }) {
                   <button className={chip} onClick={() => copyText(
                     `${window.location.origin}${selShare.profilePath}`, 'Profile link')}>🔗 Copy profile link</button>
                   <button className={chip} onClick={() => copyText(selShare.shareText, 'Profile summary')}>Copy summary</button>
-                  <button className={chip} onClick={() => setSelectedId(0)}>Close</button>
+                  <button className={chip} aria-label="Close profile details" onClick={() => setSelectedId(0)}>Close</button>
                 </div>
               </div>
 

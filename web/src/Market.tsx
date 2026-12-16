@@ -290,7 +290,7 @@ export function ContestsTab({ me }: { me: Me }) {
       {open && (
         <div ref={contestDetailRef} className={`${card} mt-5 scroll-mt-24`}>
           <div className="flex items-start justify-between"><h3 className="font-extrabold text-slate-900 dark:text-white">{open.title}</h3>
-            <button className={chip} onClick={() => setOpen(null)}>Close</button></div>
+            <button className={chip} aria-label={`Close contest ${open.title}`} onClick={() => setOpen(null)}>Close</button></div>
           <div className="mt-3 space-y-3">
             {(open.entries ?? []).map((e) => (
               <div key={e.id} className="rounded-2xl border border-slate-200 p-4 dark:border-slate-800">

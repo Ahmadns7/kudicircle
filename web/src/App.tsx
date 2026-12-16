@@ -33,6 +33,7 @@ const loadBadges = () => import('./Badges')
 const loadFun = () => import('./Fun')
 const loadMasterAdmin = () => import('./MasterAdmin')
 const loadExtras = () => import('./Extras')
+const loadPublicPages = () => import('./PublicPages')
 const BadgeGalleryPage = lazy(() => loadBadges().then((m) => ({ default: m.BadgeGalleryPage })))
 const BadgeChips = lazy(() => loadBadges().then((m) => ({ default: m.BadgeChips })))
 const FunHubPage = lazy(() => loadFun().then((m) => ({ default: m.FunHubPage })))
@@ -62,6 +63,8 @@ const MessagesPage = lazy(loadMessages)
 const PeoplePage = lazy(loadPeople)
 const ProfilePage = lazy(() => loadProfile().then((m) => ({ default: m.ProfilePage })))
 const StoryTray = lazy(() => loadStories().then((m) => ({ default: m.StoryTray })))
+const PublicJobs = lazy(() => loadPublicPages().then((m) => ({ default: m.PublicJobs })))
+const NotFound = lazy(() => loadPublicPages().then((m) => ({ default: m.NotFound })))
 
 type User = { id: number; email?: string; emailVerified?: boolean; name: string; username: string; bio: string; location: string; status: string; avatarUrl: string; online: boolean; isAdmin: boolean; staffRole?: string; friendStatus?: string; followers: number; following: number; isFollowing: boolean }
 type PollOption = { id: number; label: string; votes: number; percent: number }
@@ -129,6 +132,27 @@ function parseProfileRoute(pathname: string): string | null {
 /** Direct Find People URL: /people. */
 function isPeopleRoute(pathname: string): boolean {
   return /^\/people\/?$/.test(pathname)
+}
+
+/** Auth deep links: /login and /signup open the matching auth mode. */
+function authRouteOf(pathname: string): 'login' | 'signup' | null {
+  if (/^\/login\/?$/.test(pathname)) return 'login'
+  if (/^\/signup\/?$/.test(pathname)) return 'signup'
+  return null
+}
+
+/** Public open-jobs board: /jobs. */
+function isJobsRoute(pathname: string): boolean {
+  return /^\/jobs\/?$/.test(pathname)
+}
+
+/** Every path the SPA itself owns. Anything else is a real 404: the
+ *  server returns the shell with HTTP 404 and we render NotFound. */
+function isKnownRoute(pathname: string): boolean {
+  return pathname === '/' || authRouteOf(pathname) !== null || isJobsRoute(pathname)
+    || isPeopleRoute(pathname) || parseProfileRoute(pathname) !== null
+    || /^\/share\/(jobs|services)\/\d+\/?$/.test(pathname)
+    || /^\/share\/profile\/[A-Za-z0-9_]+\/?$/.test(pathname)
 }
 
 type View = { kind: 'home' } | { kind: 'messages' } | { kind: 'people' } | { kind: 'groups' } | { kind: 'group'; group: Group } | { kind: 'profile'; userId: number; username?: string } | { kind: 'saved' } | { kind: 'search'; q: string } | { kind: 'events' } | { kind: 'marketplace' } | { kind: 'freelance' } | { kind: 'wallet' } | { kind: 'admin' } | { kind: 'fees' } | { kind: 'more'; tab: string }
@@ -268,7 +292,15 @@ function AppInner() {
   // Logged-out routing: Landing by default; a CTA sets authMode to open
   // AuthScreen. Captured once so ?reset=/?verify= links go straight to
   // AuthScreen (and stay there after AuthScreen strips the params).
-  const [authMode, setAuthMode] = useState<'login' | 'signup' | null>(null)
+  const [authMode, setAuthMode] = useState<'login' | 'signup' | null>(
+    () => authRouteOf(window.location.pathname),
+  )
+  // Public /jobs board and the 404 view for unknown routes.
+  const [publicRoute, setPublicRoute] = useState<'jobs' | 'notfound' | null>(() => {
+    if (isJobsRoute(window.location.pathname)) return 'jobs'
+    if (!isKnownRoute(window.location.pathname)) return 'notfound'
+    return null
+  })
   const [authEntry, setAuthEntry] = useState(() => {
     const p = new URLSearchParams(window.location.search)
     return p.has('reset') || p.has('verify') || p.has('ref') || p.has('oauthError') || p.has('oauth2fa')
@@ -342,6 +374,7 @@ function AppInner() {
     } else if (v.kind !== 'profile' && window.location.pathname !== '/') {
       window.history.pushState(null, '', '/')
     }
+    setPublicRoute(null)
     setView(v)
     window.scrollTo({ top: 0 })
     const ok = await act(() => loadPosts(v, true), 'Could not load posts')
@@ -374,6 +407,49 @@ function AppInner() {
     window.addEventListener(NAVIGATE_EVENT, onNavigate)
     return () => window.removeEventListener(NAVIGATE_EVENT, onNavigate)
   }, [go, goProfile])
+
+  // --- Public route navigation (login/signup/jobs/404 deep links) ---
+  // URLs stay in sync so links can be shared and back/forward works.
+  const openAuth = useCallback((mode: 'login' | 'signup' | 'forgot') => {
+    setPublicRoute(null)
+    if (mode !== 'forgot') setAuthMode(mode)
+    const target = mode === 'forgot' ? '/login' : `/${mode}`
+    if (window.location.pathname !== target) {
+      const ref = new URLSearchParams(window.location.search).get('ref')
+      window.history.pushState(null, '', ref ? `${target}?ref=${encodeURIComponent(ref)}` : target)
+    }
+    window.scrollTo({ top: 0 })
+  }, [])
+  const openPublicHome = useCallback(() => {
+    setPublicRoute(null); setAuthMode(null); setAuthEntry(false)
+    if (window.location.pathname !== '/') window.history.pushState(null, '', '/')
+    window.scrollTo({ top: 0 })
+  }, [])
+  const openPublicJobs = useCallback(() => {
+    setAuthMode(null); setAuthEntry(false); setPublicRoute('jobs')
+    if (!isJobsRoute(window.location.pathname)) window.history.pushState(null, '', '/jobs')
+    window.scrollTo({ top: 0 })
+  }, [])
+
+  // Document title per view (auth/public pages set their own).
+  useEffect(() => {
+    if (!me) {
+      if (!authMode && !authEntry && !publicRoute) {
+        document.title = 'KudiCircle — Social, Freelancing, Wallet & Escrow'
+      }
+      return
+    }
+    if (publicRoute === 'notfound') return // NotFound sets its own
+    const titles: Record<string, string> = {
+      home: 'Feed', messages: 'Messages', people: 'Find people', groups: 'Groups',
+      group: view.kind === 'group' ? view.group.name : 'Group',
+      profile: view.kind === 'profile' && view.username ? `@${view.username}` : 'Profile',
+      saved: 'Saved posts', search: 'Search', events: 'Events', marketplace: 'Marketplace',
+      freelance: 'Freelance', wallet: 'Wallet', admin: 'Admin', fees: 'Fees',
+      more: view.kind === 'more' ? (MORE_TAB_LABELS[view.tab]?.replace(/^\S+ /, '') ?? 'More') : 'More',
+    }
+    document.title = `${titles[view.kind] ?? 'KudiCircle'} · KudiCircle`
+  }, [me, view, authMode, authEntry, publicRoute])
 
   const clearFreelanceTarget = useCallback(() => setFreelanceTarget(null), [])
   const goFreelance = useCallback((target?: FreelanceTarget) => {
@@ -447,21 +523,37 @@ function AppInner() {
     })
   }, [])
 
-  // Back/forward: /@username entries reopen that profile, /people
-  // reopens Find People, and / from either of those is home.
+  // Back/forward across every route: /login + /signup reopen that auth
+  // mode, /jobs the public board (or freelance jobs when signed in),
+  // /@username that profile, /people Find People, / home/landing, and
+  // unknown paths the 404 view.
   useEffect(() => {
     const onPopState = () => {
-      if (!meRef.current) return
-      const route = parseProfileRoute(window.location.pathname)
+      const path = window.location.pathname
+      const auth = authRouteOf(path)
+      if (!meRef.current) {
+        if (auth) { setPublicRoute(null); setAuthMode(auth) }
+        else if (isJobsRoute(path)) { setAuthMode(null); setAuthEntry(false); setPublicRoute('jobs') }
+        else if (!isKnownRoute(path)) { setAuthMode(null); setPublicRoute('notfound') }
+        else { setAuthMode(null); setAuthEntry(false); setPublicRoute(null) }
+        return
+      }
+      if (isJobsRoute(path)) {
+        setPublicRoute(null); setFreelanceTarget({ tab: 'jobs' }); setView({ kind: 'freelance' })
+        return
+      }
+      if (!isKnownRoute(path)) { setPublicRoute('notfound'); return }
+      setPublicRoute(null)
+      const route = parseProfileRoute(path)
       if (route) {
         const known = meRef.current.username.toLowerCase() === route
           ? meRef.current
           : peopleRef.current.find((person) => person.username.toLowerCase() === route)
         void go({ kind: 'profile', userId: known?.id ?? 0, username: route })
-      } else if (isPeopleRoute(window.location.pathname)) {
+      } else if (isPeopleRoute(path)) {
         void go({ kind: 'people' })
-      } else if (viewRef.current.kind === 'profile' || viewRef.current.kind === 'people') {
-        void go({ kind: 'home' })
+      } else if (auth || path === '/') {
+        if (viewRef.current.kind !== 'home') void go({ kind: 'home' })
       }
     }
     window.addEventListener('popstate', onPopState)
@@ -517,6 +609,13 @@ function AppInner() {
             userId: user.username.toLowerCase() === profileRoute ? user.id : 0,
             username: profileRoute,
           })
+        } else if (isJobsRoute(window.location.pathname)) {
+          clearShareTarget()
+          setPublicRoute(null); setFreelanceTarget({ tab: 'jobs' }); setView({ kind: 'freelance' })
+        } else if (authRouteOf(window.location.pathname)) {
+          // Already signed in: /login and /signup go home.
+          window.history.replaceState(null, '', '/')
+          void act(() => loadPosts({ kind: 'home' }), 'Could not load your feed')
         } else if (peopleRoute) {
           clearShareTarget()
           void go({ kind: 'people' })
@@ -646,8 +745,17 @@ function AppInner() {
   function onAuthed(user: User) {
     setAuthMode(null)
     setAuthEntry(false)
+    setPublicRoute(null)
     setMe(user)
     meRef.current = user
+    if (isJobsRoute(window.location.pathname)) {
+      setFreelanceTarget({ tab: 'jobs' }); setView({ kind: 'freelance' })
+      void refreshSide()
+      return
+    }
+    if (authRouteOf(window.location.pathname)) {
+      window.history.replaceState(null, '', '/')
+    }
     const route = parseProfileRoute(window.location.pathname)
     if (route) {
       clearShareTarget()
@@ -774,17 +882,27 @@ function AppInner() {
     </div>
   )
   if (!me) {
+    if (publicRoute) return (
+      <ErrorBoundary>
+        <Suspense fallback={<div className="min-h-dvh bg-slate-50 px-5 py-8 dark:bg-slate-950"><div className="mx-auto max-w-4xl"><ViewSkeleton label="Loading…" /></div></div>}>
+          {publicRoute === 'jobs'
+            ? <PublicJobs onSignup={() => openAuth('signup')} onLogin={() => openAuth('login')} onHome={openPublicHome} />
+            : <NotFound onHome={openPublicHome} onJobs={openPublicJobs} />}
+        </Suspense>
+      </ErrorBoundary>
+    )
     if (authMode || authEntry) return (
       <div className="relative">
         {!authEntry && (
-          <button onClick={() => setAuthMode(null)}
+          <button onClick={openPublicHome}
             className="relative z-10 m-4 mb-0 inline-flex min-h-11 items-center rounded-full border border-slate-300 bg-white/90 px-4 py-2 text-sm font-bold text-slate-800 backdrop-blur hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900/90 dark:text-white dark:hover:bg-slate-800">
             ← KudiCircle home
           </button>
         )}
         <ErrorBoundary>
           <Suspense fallback={<div className="min-h-dvh bg-slate-50 px-5 py-8 dark:bg-slate-950"><div className="mx-auto max-w-md"><ViewSkeleton label="Loading sign-in…" /></div></div>}>
-            <AuthScreen onAuthed={onAuthed} initialMode={authMode ?? (refEntry ? 'signup' : 'login')} />
+            <AuthScreen onAuthed={onAuthed} initialMode={authMode ?? (refEntry ? 'signup' : 'login')}
+              onModeChange={openAuth} />
           </Suspense>
         </ErrorBoundary>
       </div>
@@ -792,11 +910,20 @@ function AppInner() {
     return (
       <ErrorBoundary>
         <Suspense fallback={<div className="min-h-dvh bg-slate-50 px-5 py-8 dark:bg-slate-950"><div className="mx-auto max-w-6xl"><ViewSkeleton label="Loading KudiCircle…" /></div></div>}>
-          <Landing onSignup={() => setAuthMode('signup')} onLogin={() => setAuthMode('login')} />
+          <Landing onSignup={() => openAuth('signup')} onLogin={() => openAuth('login')} onJobs={openPublicJobs} />
         </Suspense>
       </ErrorBoundary>
     )
   }
+
+  if (publicRoute === 'notfound') return (
+    <ErrorBoundary>
+      <Suspense fallback={null}>
+        <NotFound onHome={() => { setPublicRoute(null); void go({ kind: 'home' }) }}
+          onJobs={() => { setPublicRoute(null); window.history.pushState(null, '', '/jobs'); setFreelanceTarget({ tab: 'jobs' }); setView({ kind: 'freelance' }) }} />
+      </Suspense>
+    </ErrorBoundary>
+  )
 
   return (
     <div className="min-h-dvh overflow-x-clip bg-slate-50 text-slate-700 dark:bg-slate-950 dark:text-slate-300">
@@ -807,7 +934,7 @@ function AppInner() {
             <span aria-hidden="true" className="grid h-8 w-8 place-items-center rounded-full bg-gradient-to-br from-amber-400 to-orange-600 text-sm text-white shadow-[0_1px_2px_rgb(217_119_6/0.35)]">◉</span>
             KudiCircle
           </button>
-          <nav aria-label="Primary" className="hidden min-w-0 flex-wrap gap-0.5 text-[13px] font-semibold text-slate-600 md:order-last md:flex md:basis-full xl:order-2 xl:basis-auto xl:flex-1 dark:text-slate-300">
+          <nav aria-label="Primary" className="hidden min-w-0 flex-nowrap gap-0.5 overflow-x-auto text-[13px] font-semibold text-slate-600 [scrollbar-width:none] md:order-last md:flex md:basis-full 2xl:order-2 2xl:basis-auto 2xl:flex-1 dark:text-slate-300">
             {([
               ['Feed', { kind: 'home' }], ['Messages', { kind: 'messages' }], ['People', { kind: 'people' }], ['Groups', { kind: 'groups' }], ['Saved', { kind: 'saved' }],
               ['Events', { kind: 'events' }], ['Marketplace', { kind: 'marketplace' }],
@@ -815,7 +942,7 @@ function AppInner() {
               ['My profile', { kind: 'profile', userId: me.id, username: me.username }],
               ...(isStaff ? [['Admin', { kind: 'admin' }] as [string, View]] : []),
             ] as [string, View | '/verify'][]).map(([label, target]) => {
-              const navClass = 'inline-flex min-h-10 items-center rounded-full px-2.5 py-1.5 transition hover:bg-slate-100/80 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white'
+              const navClass = 'inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-1.5 transition hover:bg-slate-100/80 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white'
               // Verify is a public standalone page (/verify), not an
               // in-app view, so it renders as a real link in the nav.
               if (target === '/verify') {
@@ -848,7 +975,7 @@ function AppInner() {
                 <button type="button" aria-label={t('nav.clearSearch')} onClick={() => setSearchQ('')} className="touch-target absolute right-0 top-1/2 -translate-y-1/2 rounded-full text-slate-500 dark:text-slate-400">✕</button>
               )}
             </div>
-            <button type="submit" className="min-h-11 shrink-0 rounded-full bg-amber-700 px-4 py-1.5 text-sm font-bold text-white active:bg-amber-700 md:hidden">{t('nav.search')}</button>
+            <button type="submit" aria-label={`${t('nav.search')} KudiCircle`} className="min-h-11 shrink-0 rounded-full bg-amber-700 px-4 py-1.5 text-sm font-bold text-white active:bg-amber-700 md:hidden">{t('nav.search')}</button>
           </form>
           <div className="order-2 ml-auto md:relative md:order-4 md:ml-0" ref={notifsRef}>
             <button aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'} aria-expanded={showNotifs} onClick={() => {
@@ -922,7 +1049,7 @@ function AppInner() {
           <button className={chip} onClick={async () => { try { const r = await api<{ message: string }>('/api/auth/resend-verification', { method: 'POST' }); toast(r.message, 'success') } catch (e) { toast(e instanceof Error ? e.message : 'Could not resend', 'error') } }}>Resend link</button>
         </div>
       )}
-      <main id="main-content" tabIndex={-1} {...pullRefresh.handlers} className={`mx-auto grid max-w-6xl gap-5 px-3 pt-4 pb-[calc(6.75rem+env(safe-area-inset-bottom))] outline-none sm:px-5 md:pb-10 md:pt-6 lg:gap-6 ${view.kind === 'messages' ? 'lg:grid-cols-[minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1fr)_320px]'}`}>
+      <main id="main-content" tabIndex={-1} {...pullRefresh.handlers} className={`mx-auto grid max-w-6xl gap-5 px-3 pt-4 pb-[calc(6.75rem+env(safe-area-inset-bottom))] outline-none sm:px-5 md:pb-24 md:pt-6 lg:gap-6 ${view.kind === 'messages' ? 'lg:grid-cols-[minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1fr)_320px]'}`}>
         <section key={`${view.kind}-${view.kind === 'more' ? view.tab : view.kind === 'profile' ? 'profile' : view.kind === 'group' ? view.group.id : ''}`} className="view-in min-w-0">
           {view.kind === 'home' && <PullIndicator pull={pullRefresh.pull} refreshing={pullRefresh.refreshing} threshold={pullRefresh.threshold} />}
           {view.kind === 'home' && (
@@ -950,7 +1077,7 @@ function AppInner() {
                 <MasterAdminPanel me={me} legacyAdmin={(
                   <ErrorBoundary>
                     <Suspense fallback={<ViewSkeleton label="Loading classic admin…" />}>
-                      <AdminDashboard /><AdminOpsDashboard />
+                      <AdminDashboard headingLevel={2} /><AdminOpsDashboard />
                     </Suspense>
                   </ErrorBoundary>
                 )} />
@@ -1072,7 +1199,7 @@ function AppInner() {
                     <button onClick={() => goProfile(person.id)} className="block truncate font-semibold text-slate-900 dark:text-white">{person.name}</button>
                     <span className="block truncate text-xs text-slate-500">@{person.username}{person.status ? ` · ${person.status}` : ''}{person.online ? ' · online' : ''}</span>
                   </span>
-                  <button onClick={() => openChat(person)} className="min-h-9 shrink-0 rounded-full bg-slate-100/80 px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-amber-50 hover:text-amber-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-amber-950 dark:hover:text-amber-200">Message</button>
+                  <button onClick={() => openChat(person)} aria-label={`Message ${person.name}`} className="min-h-9 shrink-0 rounded-full bg-slate-100/80 px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-amber-50 hover:text-amber-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-amber-950 dark:hover:text-amber-200">Message</button>
                 </li>
               ))}
             </ul>
@@ -1396,7 +1523,7 @@ function MobileNav({ view, meId, meUsername, go, msgUnread }: { view: View; meId
     { label: t('nav.profile'), icon: '👤', target: { kind: 'profile', userId: meId, username: meUsername }, active: view.kind === 'profile' && (view.userId === meId || view.username === meUsername.toLowerCase()) },
   ]
   return (
-    <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200/70 bg-white/92 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden dark:border-slate-800 dark:bg-slate-950/92">
+    <nav aria-label="Mobile" className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200/70 bg-white/92 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden dark:border-slate-800 dark:bg-slate-950/92">
       <ul className="mx-auto grid max-w-full grid-cols-7 sm:max-w-lg">
         {items.map((item) => (
           <li key={item.label}>

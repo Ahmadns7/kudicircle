@@ -16,6 +16,7 @@ package app
 import (
 	"net/http"
 	"strings"
+	"time"
 )
 
 // isTestEmail reports whether an email uses a reserved example domain
@@ -128,4 +129,56 @@ func (s *Server) buildLanding() landingResponse {
 		Freelancers: freelancers,
 		Services:    services,
 	}
+}
+
+// publicJobs serves the public /jobs page: open jobs from clients in
+// good standing only (never banned/deactivated/test accounts), capped
+// at 50, no private fields. Same public-data rules as publicLanding.
+func (s *Server) publicJobs(w http.ResponseWriter, r *http.Request) {
+	if !s.rateLimitAuth("public-jobs:"+s.clientIP(r), 120, time.Minute) {
+		fail(w, 429, "too many requests, please wait a moment")
+		return
+	}
+	rows, err := s.db.Query(`
+SELECT j.id, j.title, j.description, j.skills_json, j.budget_kobo,
+  j.deadline, j.created_at, u.name, u.username, u.avatar_url,
+  (SELECT COUNT(*) FROM proposals p WHERE p.job_id=j.id)
+FROM jobs j JOIN users u ON u.id=j.client_id
+WHERE j.status='open' AND u.is_banned=0 AND u.is_test=0 AND u.deactivated_at=''
+ORDER BY (j.featured_until<>'' AND j.featured_until>datetime('now')) DESC, j.id DESC
+LIMIT 50`)
+	if err != nil {
+		fail(w, 500, "could not load jobs")
+		return
+	}
+	defer rows.Close()
+	type publicJob struct {
+		ID          int64    `json:"id"`
+		Title       string   `json:"title"`
+		Description string   `json:"description"`
+		Skills      []string `json:"skills"`
+		BudgetKobo  int64    `json:"budgetKobo"`
+		Deadline    string   `json:"deadline"`
+		CreatedAt   string   `json:"createdAt"`
+		Client      string   `json:"client"`
+		Username    string   `json:"username"`
+		AvatarURL   string   `json:"avatarUrl"`
+		Proposals   int      `json:"proposals"`
+	}
+	out := []publicJob{}
+	for rows.Next() {
+		var j publicJob
+		var skills string
+		if err := rows.Scan(&j.ID, &j.Title, &j.Description, &skills, &j.BudgetKobo,
+			&j.Deadline, &j.CreatedAt, &j.Client, &j.Username, &j.AvatarURL, &j.Proposals); err != nil {
+			continue
+		}
+		j.Skills = parseSkills(skills)
+		if len(j.Description) > 600 {
+			j.Description = truncateRunes(j.Description, 600)
+		}
+		out = append(out, j)
+	}
+	w.Header().Set("Cache-Control", "public, max-age=60")
+	writeJSON(w, 200, map[string]any{"jobs": out})
 }

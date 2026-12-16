@@ -951,7 +951,7 @@ function WalletTools({ user, initialPayCode }: { user: any; initialPayCode: stri
           </div>
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
-          <button type="button" className={btn} onClick={async () => {
+          <button type="button" className={btn} aria-label="Search transactions" onClick={async () => {
             try {
               // q is matched client-side (reference included) so a
               // reference search works even if the server-side q
