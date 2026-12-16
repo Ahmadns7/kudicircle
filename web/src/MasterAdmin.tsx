@@ -42,6 +42,8 @@ const AuditDetailSheet = lazy(() =>
   import('./AdminOps').then((m) => ({ default: m.AuditDetailSheet })))
 const AdminUserBadgesSheet = lazy(() =>
   import('./Badges').then((m) => ({ default: m.AdminUserBadgesSheet })))
+const AnalyticsTab = lazy(() =>
+  import('./Analytics').then((m) => ({ default: m.AnalyticsTab })))
 
 export type StaffRole = 'moderator' | 'admin' | 'master'
 
@@ -189,6 +191,7 @@ function ErrorCard({ title, error, onRetry }: {
 
 function statTab(key: string): TabKey | null {
   const k = key.toLowerCase()
+  if (/analytic|dau|wau|mau|retention|geography|heatmap/.test(k)) return 'analytics'
   if (/user|signup|member|freelancer|client/.test(k)) return 'users'
   if (/badge/.test(k)) return 'badges'
   if (/post|content|comment/.test(k)) return 'posts'
@@ -1915,7 +1918,7 @@ function AuditTab() {
 // --- Panel shell ---
 
 type TabKey =
-  | 'overview' | 'users' | 'badges' | 'posts' | 'groups' | 'jobs'
+  | 'overview' | 'analytics' | 'users' | 'badges' | 'posts' | 'groups' | 'jobs'
   | 'services' | 'market' | 'money' | 'reports' | 'site' | 'audit'
   | 'system' | 'classic'
 
@@ -1923,6 +1926,7 @@ type TabDef = { key: TabKey; label: string; icon: string; minRank: number }
 
 const TABS: TabDef[] = [
   { key: 'overview', label: 'Overview', icon: '🏠', minRank: 1 },
+  { key: 'analytics', label: 'Analytics', icon: '📈', minRank: 2 },
   { key: 'money', label: 'Escrow', icon: '🔐', minRank: 2 },
   { key: 'users', label: 'Users & Roles', icon: '👥', minRank: 2 },
   { key: 'badges', label: 'Badges', icon: '🏅', minRank: 2 },
@@ -2037,6 +2041,9 @@ export function MasterAdminPanel({ me, legacyAdmin }: {
         {tab === 'overview' && (
           <OverviewTab overview={overview} role={role}
             goTab={setTab} tabs={visibleTabs} />
+        )}
+        {tab === 'analytics' && (
+          <LazySection label="Loading analytics…"><AnalyticsTab /></LazySection>
         )}
         {tab === 'users' && <UsersTab me={me} role={role} />}
         {tab === 'badges' && <BadgesTab role={role} />}

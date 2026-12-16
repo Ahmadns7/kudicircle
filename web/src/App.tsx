@@ -400,6 +400,20 @@ function AppInner() {
     return () => ro.disconnect()
   }, [me])
   useEffect(() => { peopleRef.current = people }, [people])
+
+  // Privacy-respecting analytics beacon: page name + timezone only
+  // (server adds coarse country/region/city, never stores IPs).
+  // Disclosed in About KudiCircle. Fire-and-forget.
+  useEffect(() => {
+    if (!me) return
+    const page = view.kind === 'more' ? `more/${view.tab}` : view.kind
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone ?? ''
+    void fetch('/api/analytics/visit', {
+      method: 'POST', credentials: 'same-origin', keepalive: true,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ page, timezone }),
+    }).catch(() => { /* analytics must never break the app */ })
+  }, [me, view])
   useEffect(() => { viewRef.current = view }, [view])
 
   // Profile page resolved its canonical id/username: fix the URL in
@@ -1350,6 +1364,14 @@ function AboutKudiCircle() {
         </a>
         , founded by Ahmad Nasir Sadiq in Kano, Nigeria. MercuReal builds landing
         pages, web apps and AI tools for startups.
+      </p>
+      <h2 className="mt-6 text-base font-extrabold text-slate-900 dark:text-white">Privacy &amp; analytics</h2>
+      <p className="mt-2 text-sm leading-relaxed">
+        We count page visits and activity in aggregate to understand what
+        people use — page name, coarse country/region/city and timezone
+        only. We never store your IP address in analytics, never track
+        precise location, and never sell your data. Analytics records are
+        deleted after 180 days.
       </p>
       <p className="mt-4 text-sm leading-relaxed">
         KudiCircle is currently in test mode: wallet balances and escrow are
