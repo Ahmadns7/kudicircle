@@ -5,8 +5,12 @@ import App from './App.tsx'
 import { initInstallPromptCapture } from './install'
 import { applyTheme } from './theme'
 import { initOfflineQueue, toast } from './ui'
+import { installClientErrorReporting } from './voice'
 
 applyTheme()
+
+// Self-hosted client error reporting (admin Master panel → errors).
+installClientErrorReporting()
 
 // Offline outbox: retry queued posts/comments/messages on reconnect
 // (never money actions — see the allowlist in ui.tsx).

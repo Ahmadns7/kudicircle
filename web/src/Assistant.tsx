@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from './ui'
 import { useI18n } from './i18n'
+import { VoiceInputButton, speakText, stopSpeaking } from './voice'
 
 type Msg = { id: number; role: 'user' | 'assistant'; content: string; at: number }
 
@@ -251,7 +252,17 @@ export default function AssistantWidget() {
           <time className="text-[11px] text-slate-500 dark:text-slate-400" dateTime={new Date(m.at).toISOString()}>{timeLabel(m.at, ha)}</time>
         </header>
         <ChatMarkdown text={m.content} />
-        <footer className="mt-2.5 flex justify-end border-t border-slate-200/70 pt-2 dark:border-slate-700/60">
+        <footer className="mt-2.5 flex justify-end gap-1 border-t border-slate-200/70 pt-2 dark:border-slate-700/60">
+          <button type="button" onClick={() => speakText(m.content.replace(/[*#`>]/g, ''), lang)}
+            aria-label={ha ? 'Saurari amsar Kudi' : "Listen to Kudi's answer"}
+            className="flex min-h-9 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold text-slate-500 transition hover:bg-slate-200/60 hover:text-slate-700 active:scale-95 dark:text-slate-400 dark:hover:bg-slate-700/60 dark:hover:text-slate-200">
+            <span aria-hidden="true">🔊</span>{ha ? 'Saurara' : 'Listen'}
+          </button>
+          <button type="button" onClick={() => stopSpeaking()}
+            aria-label={ha ? 'Tsayar da murya' : 'Stop voice'}
+            className="flex min-h-9 items-center rounded-full px-2 py-1 text-xs font-semibold text-slate-500 transition hover:bg-slate-200/60 active:scale-95 dark:text-slate-400 dark:hover:bg-slate-700/60">
+            <span aria-hidden="true">⏹</span>
+          </button>
           <button
             type="button"
             onClick={() => onCopy(m)}
@@ -354,6 +365,7 @@ export default function AssistantWidget() {
                 placeholder={ha ? 'Tambayi Kudi…' : 'Ask Kudi…'}
                 className="min-h-11 min-w-0 flex-1 rounded-full border border-slate-300 bg-white px-4 py-2.5 text-base text-slate-900 outline-none focus:border-amber-500 focus:ring-4 focus:ring-amber-500/10 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
+              <VoiceInputButton lang={lang} onText={(text) => setInput((prev) => (prev ? prev + ' ' : '') + text)} />
               <button type="submit" disabled={busy || !input.trim()}
                 className="min-h-11 shrink-0 rounded-full bg-amber-700 px-5 py-2.5 font-bold text-white transition active:scale-95 disabled:opacity-50">
                 {ha ? 'Aika' : 'Send'}

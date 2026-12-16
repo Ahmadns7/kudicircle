@@ -145,6 +145,10 @@ func (s *Server) geoFromRequest(r *http.Request) geoInfo {
 			return g
 		}
 	}
+	// Local DB-IP database (geoip_local.go): IP never leaves the VM.
+	if g := localGeoLookup(s.clientIP(r)); g.Country != "" || g.City != "" {
+		return g
+	}
 	// Optional operator-configured IP lookup (off by default).
 	tmpl := strings.TrimSpace(os.Getenv("GEOIP_LOOKUP_URL"))
 	if tmpl == "" || !strings.Contains(tmpl, "{ip}") {
@@ -474,11 +478,11 @@ func (s *Server) masterAnalytics(w http.ResponseWriter, r *http.Request, user *U
 	}
 	cohorts := []cohort{}
 	if rows, err := s.db.Query(`SELECT date(u.created_at,'weekday 0','-6 days'),COUNT(*),
-		SUM(CASE WHEN EXISTS(SELECT 1 FROM (`+activityUnion+`) a
+		SUM(CASE WHEN EXISTS(SELECT 1 FROM (` + activityUnion + `) a
 			WHERE a.user_id=u.id
 			  AND a.created_at >= datetime(u.created_at,'+7 days')
 			  AND a.created_at < datetime(u.created_at,'+14 days')) THEN 1 ELSE 0 END)
-		FROM users u WHERE u.`+realUser+`
+		FROM users u WHERE u.` + realUser + `
 		  AND u.created_at >= datetime('now','-56 days')
 		GROUP BY 1 ORDER BY 1`); err == nil {
 		for rows.Next() {
@@ -559,13 +563,13 @@ func (s *Server) masterAnalytics(w http.ResponseWriter, r *http.Request, user *U
 	}
 	recent := []recentItem{}
 	if rows, err := s.db.Query(`SELECT kind,name,username,created_at FROM (
-		SELECT 'signup' kind,u.name,u.username,u.created_at FROM users u WHERE u.`+realUser+`
-		UNION ALL SELECT 'post',u.name,u.username,p.created_at FROM posts p JOIN users u ON u.id=p.author_id WHERE u.`+realUser+`
-		UNION ALL SELECT 'job',u.name,u.username,j.created_at FROM jobs j JOIN users u ON u.id=j.client_id WHERE u.`+realUser+`
-		UNION ALL SELECT 'service',u.name,u.username,sv.created_at FROM services sv JOIN users u ON u.id=sv.freelancer_id WHERE u.`+realUser+`
-		UNION ALL SELECT 'contract',u.name,u.username,c.created_at FROM contracts c JOIN users u ON u.id=c.client_id WHERE u.`+realUser+`
-		UNION ALL SELECT 'listing',u.name,u.username,l.created_at FROM listings l JOIN users u ON u.id=l.seller_id WHERE u.`+realUser+`
-		UNION ALL SELECT 'telegram_link',u.name,u.username,t.linked_at FROM telegram_links t JOIN users u ON u.id=t.user_id WHERE u.`+realUser+`
+		SELECT 'signup' kind,u.name,u.username,u.created_at FROM users u WHERE u.` + realUser + `
+		UNION ALL SELECT 'post',u.name,u.username,p.created_at FROM posts p JOIN users u ON u.id=p.author_id WHERE u.` + realUser + `
+		UNION ALL SELECT 'job',u.name,u.username,j.created_at FROM jobs j JOIN users u ON u.id=j.client_id WHERE u.` + realUser + `
+		UNION ALL SELECT 'service',u.name,u.username,sv.created_at FROM services sv JOIN users u ON u.id=sv.freelancer_id WHERE u.` + realUser + `
+		UNION ALL SELECT 'contract',u.name,u.username,c.created_at FROM contracts c JOIN users u ON u.id=c.client_id WHERE u.` + realUser + `
+		UNION ALL SELECT 'listing',u.name,u.username,l.created_at FROM listings l JOIN users u ON u.id=l.seller_id WHERE u.` + realUser + `
+		UNION ALL SELECT 'telegram_link',u.name,u.username,t.linked_at FROM telegram_links t JOIN users u ON u.id=t.user_id WHERE u.` + realUser + `
 	) ORDER BY created_at DESC LIMIT 20`); err == nil {
 		for rows.Next() {
 			var it recentItem
@@ -586,8 +590,8 @@ func (s *Server) masterAnalytics(w http.ResponseWriter, r *http.Request, user *U
 			"dau":         activeIn("-1 day"),
 			"wau":         activeIn("-7 days"),
 			"mau":         activeIn("-30 days"),
-			"signups7d":   scalar(`SELECT COUNT(*) FROM users WHERE `+realUser+` AND created_at >= datetime('now','-7 days')`),
-			"signups30d":  scalar(`SELECT COUNT(*) FROM users WHERE `+realUser+` AND created_at >= datetime('now','-30 days')`),
+			"signups7d":   scalar(`SELECT COUNT(*) FROM users WHERE ` + realUser + ` AND created_at >= datetime('now','-7 days')`),
+			"signups30d":  scalar(`SELECT COUNT(*) FROM users WHERE ` + realUser + ` AND created_at >= datetime('now','-30 days')`),
 			"freelancers": scalar(`SELECT COUNT(*) FROM freelancer_profiles fp JOIN users u ON u.id=fp.user_id WHERE u.` + realUser),
 			"verified":    scalar(`SELECT COUNT(*) FROM users WHERE ` + realUser + ` AND email_verified=1`),
 		},
@@ -629,6 +633,9 @@ func (n *sqlNullInt64) Scan(src any) error {
 }
 
 func geoSourceNote() string {
+	if localGeoConfigured() {
+		return "Country/region/city from a local DB-IP database on the server (IP geolocation by DB-IP); IPs are never stored or sent to a third party."
+	}
 	if strings.TrimSpace(os.Getenv("GEOIP_LOOKUP_URL")) != "" {
 		return "IP geolocation lookup is configured; only country/region/city is stored."
 	}

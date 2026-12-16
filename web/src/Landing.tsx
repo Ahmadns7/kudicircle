@@ -4,6 +4,7 @@ import { btnBase, card, responsiveImg } from './ui'
 import { VerifiedBadgePage } from './Trust'
 
 const FeesPage = lazy(() => import('./AdminOps').then((m) => ({ default: m.FeesPage })))
+const TestimonialsWall = lazy(() => import('./Autopilot').then((m) => ({ default: m.TestimonialsWall })))
 
 // Public landing page for logged-out visitors.
 // Data: GET /api/public/landing (built in parallel with this page). If it
@@ -606,6 +607,9 @@ export default function Landing({ onSignup, onLogin, onJobs }: { onSignup: () =>
             <VerifiedBadgePage headingLevel={2} />
           </section>
         )}
+        <section id="testimonials" className="mx-auto max-w-6xl px-5 pb-16" aria-label="Testimonials from completed contracts">
+          <Suspense fallback={null}><TestimonialsWall /></Suspense>
+        </section>
       </main>
 
       {/* pb clears the floating Ask Kudi button so it never covers footer links */}
@@ -634,6 +638,8 @@ export default function Landing({ onSignup, onLogin, onJobs }: { onSignup: () =>
               <li><a href="#verified" onClick={() => setShowVerified(true)} className="inline-flex min-h-11 items-center hover:text-amber-700 dark:hover:text-amber-400">Verified badge criteria</a></li>
               <li><a href="/jobs" onClick={onJobs ? (e) => { e.preventDefault(); onJobs() } : undefined} className="inline-flex min-h-11 items-center hover:text-amber-700 dark:hover:text-amber-400">💼 Open jobs</a></li>
               <li><a href="/verify" className="inline-flex min-h-11 items-center hover:text-amber-700 dark:hover:text-amber-400">🔎 Verify a transaction</a></li>
+              <li><a href="/freelancers" className="inline-flex min-h-11 items-center hover:text-amber-700 dark:hover:text-amber-400">👥 Freelancers</a></li>
+              <li><a href="/services" className="inline-flex min-h-11 items-center hover:text-amber-700 dark:hover:text-amber-400">🛠️ Services</a></li>
             </ul>
           </nav>
           <div>

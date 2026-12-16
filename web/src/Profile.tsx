@@ -12,6 +12,7 @@ import { ReportBlockMenu } from './Trust'
 import { HighlightsRow } from './Stories'
 import { VideoPlayer } from './Video'
 import { AdminBadgePanel, BadgeChips, ProfileReadme } from './Badges'
+import { PortfolioGallery } from './Autopilot'
 
 // Dedicated full profile page (/@username). App owns routing, the post
 // composer/list (passed in as `postsContent`, shown on the Posts tab)
@@ -1444,6 +1445,8 @@ export function ProfilePage({ me, userId, username, postsContent, manageContent,
                     </p>
                   </section>
                 )}
+
+                <PortfolioGallery userId={profile.id} username={profile.username} editable={isMe} />
 
                 <section aria-label="Services" className="space-y-3">
                   <h2 className="px-1 font-extrabold text-slate-900 dark:text-white">Services</h2>

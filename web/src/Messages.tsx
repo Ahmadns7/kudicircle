@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { OUTBOX_FLUSHED_EVENT, Skeleton, UserPicker, act, api, btn, chip, enqueueOutbox, isNetworkError, responsiveImg, toast } from './ui'
 import { ReportBlockMenu } from './Trust'
+import { CallButton } from './Autopilot'
+import { useI18n } from './i18n'
 import { GuidedEmptyState } from './Onboarding'
 
 // Dedicated Messages page (Messenger-style): conversation list is its own
@@ -280,6 +282,7 @@ export default function MessagesPage({ me, initialPeer, onInitialPeerConsumed, g
   goProfile: (id: number) => void
   onUnreadTotal: (total: number) => void
 }) {
+  const { lang } = useI18n()
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [listLoading, setListLoading] = useState(true)
   const [listError, setListError] = useState(false)
@@ -843,6 +846,7 @@ export default function MessagesPage({ me, initialPeer, onInitialPeerConsumed, g
                 </span>
               </span>
             </button>
+            <span className="shrink-0"><CallButton peerId={active.id} peerName={active.name} lang={lang} /></span>
             <span className="shrink-0">
               <ReportBlockMenu targetType="user" targetId={active.id} ownerId={active.id}
                 meId={me.id} ownerName={active.name} onBlocked={closeThread} />

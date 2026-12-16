@@ -34,6 +34,11 @@ const loadFun = () => import('./Fun')
 const loadMasterAdmin = () => import('./MasterAdmin')
 const loadExtras = () => import('./Extras')
 const loadPublicPages = () => import('./PublicPages')
+const loadAutopilot = () => import('./Autopilot')
+const AutopilotHub = lazy(() => loadAutopilot().then((m) => ({ default: m.AutopilotHub })))
+const IncomingCalls = lazy(() => loadAutopilot().then((m) => ({ default: m.IncomingCalls })))
+const PublicFreelancers = lazy(() => loadAutopilot().then((m) => ({ default: m.PublicFreelancers })))
+const TestimonialsWall = lazy(() => loadAutopilot().then((m) => ({ default: m.TestimonialsWall })))
 const BadgeGalleryPage = lazy(() => loadBadges().then((m) => ({ default: m.BadgeGalleryPage })))
 const BadgeChips = lazy(() => loadBadges().then((m) => ({ default: m.BadgeChips })))
 const FunHubPage = lazy(() => loadFun().then((m) => ({ default: m.FunHubPage })))
@@ -149,7 +154,7 @@ function isJobsRoute(pathname: string): boolean {
 /** Every path the SPA itself owns. Anything else is a real 404: the
  *  server returns the shell with HTTP 404 and we render NotFound. */
 function isKnownRoute(pathname: string): boolean {
-  return pathname === '/' || authRouteOf(pathname) !== null || isJobsRoute(pathname)
+  return pathname === '/' || authRouteOf(pathname) !== null || isJobsRoute(pathname) || /^\/(freelancers|services)\/?$/.test(pathname)
     || isPeopleRoute(pathname) || parseProfileRoute(pathname) !== null
     || /^\/share\/(jobs|services)\/\d+\/?$/.test(pathname)
     || /^\/share\/profile\/[A-Za-z0-9_]+\/?$/.test(pathname)
@@ -258,7 +263,7 @@ function staffRoleOfMe(me: User | null): 'moderator' | 'admin' | 'master' | null
 }
 
 function AppInner() {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const [me, setMe] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
   const [view, setView] = useState<View>({ kind: 'home' })
@@ -296,7 +301,8 @@ function AppInner() {
     () => authRouteOf(window.location.pathname),
   )
   // Public /jobs board and the 404 view for unknown routes.
-  const [publicRoute, setPublicRoute] = useState<'jobs' | 'notfound' | null>(() => {
+  const [publicRoute, setPublicRoute] = useState<'jobs' | 'freelancers' | 'notfound' | null>(() => {
+    if (/^\/(freelancers|services)\/?$/.test(window.location.pathname)) return 'freelancers'
     if (isJobsRoute(window.location.pathname)) return 'jobs'
     if (!isKnownRoute(window.location.pathname)) return 'notfound'
     return null
@@ -887,7 +893,9 @@ function AppInner() {
         <Suspense fallback={<div className="min-h-dvh bg-slate-50 px-5 py-8 dark:bg-slate-950"><div className="mx-auto max-w-4xl"><ViewSkeleton label="Loading…" /></div></div>}>
           {publicRoute === 'jobs'
             ? <PublicJobs onSignup={() => openAuth('signup')} onLogin={() => openAuth('login')} onHome={openPublicHome} />
-            : <NotFound onHome={openPublicHome} onJobs={openPublicJobs} />}
+            : publicRoute === 'freelancers'
+              ? <div className="mx-auto grid max-w-5xl gap-5 px-3 py-6 sm:px-5"><button onClick={openPublicHome} className="justify-self-start min-h-11 rounded-full border border-slate-300 bg-white px-4 py-2 text-sm font-bold dark:border-slate-700 dark:bg-slate-900 dark:text-white">← KudiCircle home</button><PublicFreelancers lang={lang} /><TestimonialsWall lang={lang} /></div>
+              : <NotFound onHome={openPublicHome} onJobs={openPublicJobs} />}
         </Suspense>
       </ErrorBoundary>
     )
@@ -915,6 +923,13 @@ function AppInner() {
       </ErrorBoundary>
     )
   }
+
+  if (publicRoute === 'freelancers') return (
+    <div className="min-h-dvh bg-slate-50 px-3 py-6 dark:bg-slate-950 sm:px-5"><div className="mx-auto grid max-w-5xl gap-5">
+      <button onClick={() => { setPublicRoute(null); window.history.pushState(null, '', '/'); void go({ kind: 'home' }) }} className="justify-self-start min-h-11 rounded-full border border-slate-300 bg-white px-4 py-2 text-sm font-bold dark:border-slate-700 dark:bg-slate-900 dark:text-white">← KudiCircle home</button>
+      <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading freelancers…" />}><PublicFreelancers lang={lang} /><TestimonialsWall lang={lang} /></Suspense></ErrorBoundary>
+    </div></div>
+  )
 
   if (publicRoute === 'notfound') return (
     <ErrorBoundary>
@@ -1109,6 +1124,7 @@ function AppInner() {
                   {view.tab === 'badges' && <BadgeGalleryPage meId={me.id} isAdmin={isStaff} />}
                   {view.tab === 'about' && <AboutKudiCircle />}
                   {view.tab === 'settings' && <PlatformHub user={me} />}
+                  {view.tab === 'grow' && <AutopilotHub lang={lang} isStaff={isStaff} />}
                   {view.tab.startsWith('tools') && (
                     <ExtrasHub user={me} isStaff={isStaff}
                       initialSection={view.tab.replace('tools-', '')} />
@@ -1217,6 +1233,7 @@ function AppInner() {
         </aside>
       </main>
       <MobileNav view={view} meId={me.id} meUsername={me.username} go={go} msgUnread={msgUnread} />
+      <ErrorBoundary fallback={null}><Suspense fallback={null}><IncomingCalls lang={lang} /></Suspense></ErrorBoundary>
     </div>
   )
 }
@@ -1231,7 +1248,7 @@ function AppInner() {
 const MORE_TAB_LABELS: Record<string, string> = {
   discover: '🧭 Discover', fun: '🎡 Fun', work: '💼 Work hub', social: '👥 Social hub',
   security: '🔐 Security', verified: '✓ Verified badge', badges: '🏅 Badges',
-  about: 'ℹ️ About KudiCircle', settings: '⚙️ Settings',
+  about: 'ℹ️ About KudiCircle', settings: '⚙️ Settings', grow: '🚀 Grow & trust',
   'tools-profile': '🧰 Toolbox · Profile', 'tools-work': '🧰 Toolbox · Work',
   'tools-money': '🧰 Toolbox · Money', 'tools-social': '🧰 Toolbox · Social',
   'tools-discover': '🧰 Toolbox · Discover', 'tools-fun': '🧰 Toolbox · Fun',
@@ -1272,6 +1289,7 @@ function moreCategories(me: User, isStaff: boolean, staffRole: string | null): M
         { id: 'freelance', icon: '💼', label: 'Freelance', desc: 'Jobs, services, proposals, contracts', keywords: 'hire gig escrow apply', target: { kind: 'freelance' } },
         { id: 'work-hub', icon: '🛠️', label: 'Work hub', desc: 'Your work dashboard & tools', keywords: 'dashboard analytics', target: { kind: 'more', tab: 'work' } },
         { id: 'marketplace', icon: '🛍️', label: 'Marketplace', desc: 'Buy and sell listings', keywords: 'shop sell buy market', target: { kind: 'marketplace' } },
+        { id: 'grow', icon: '🚀', label: 'Grow & trust', desc: 'Invite friends, job alerts, business verification, testimonials', keywords: 'invite whatsapp contacts digest alerts verify business testimonials portfolio calls', target: { kind: 'more', tab: 'grow' } },
         { id: 'tools-work', icon: '🧰', label: 'Work tools', desc: 'Tasks, proposals, rates, invoices', keywords: 'todo proposal rate invoice brief checklist', target: { kind: 'more', tab: 'tools-work' } },
       ],
     },

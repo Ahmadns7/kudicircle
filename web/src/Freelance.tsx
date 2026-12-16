@@ -8,6 +8,7 @@ import { isStepUpCancelled, useStepUp } from './StepUp'
 import { useI18n } from './i18n'
 import { SaveSearchForm, SavedSearchesPanel } from './Engage'
 import { VideoPicker, VideoPlayer } from './Video'
+import { DisputeEvidence } from './Autopilot'
 
 // All Market UI is a separate chunk, loaded when Freelance first opens
 // (a static import of any Market export would defeat the split).
@@ -1638,6 +1639,8 @@ function ContractDetail({ me, contract: c, refresh, openChat }: {
           </button>
         </div>
       )}
+
+      {c.status === 'disputed' && <div className="mt-4"><DisputeEvidence contractId={c.id} /></div>}
 
       {(c.status === 'completed' || c.status === 'resolved') && !c.myReview && (
         <div className="mt-4">
