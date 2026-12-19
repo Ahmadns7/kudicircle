@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -608,12 +609,32 @@ func restoreCreditTx(tx *sql.Tx, userID, amount int64, source string) error {
 }
 
 func (s *Server) referralQR(w http.ResponseWriter, r *http.Request, user *User) {
-	code, err := s.ensureReferralCode(user.ID)
-	if err != nil {
-		fail(w, 500, "could not load referral code")
+	kind := r.URL.Query().Get("kind")
+	target, label, filename := "", "KudiCircle referral QR code", "kudicircle-referral-qr.svg"
+	switch kind {
+	case "", "referral":
+		code, err := s.ensureReferralCode(user.ID)
+		if err != nil {
+			fail(w, 500, "could not load referral code")
+			return
+		}
+		target = s.baseURL(r) + "/?ref=" + code
+	case "profile":
+		username := strings.TrimSpace(user.Username)
+		if username == "" {
+			_ = s.db.QueryRow(`SELECT username FROM users WHERE id=?`, user.ID).Scan(&username)
+		}
+		if username == "" {
+			fail(w, 404, "profile not found")
+			return
+		}
+		target = s.baseURL(r) + "/share/profile/" + url.PathEscape(username)
+		label, filename = "KudiCircle profile QR code", "kudicircle-profile-qr.svg"
+	default:
+		fail(w, 400, "unknown QR kind")
 		return
 	}
-	svg, err := qrCodeSVGLabeled(s.baseURL(r)+"/?ref="+code, "KudiCircle referral QR code")
+	svg, err := qrCodeSVGLabeled(target, label)
 	if err != nil {
 		fail(w, 500, "could not generate QR code")
 		return
@@ -621,7 +642,7 @@ func (s *Server) referralQR(w http.ResponseWriter, r *http.Request, user *User) 
 	h := w.Header()
 	h.Set("Content-Type", "image/svg+xml; charset=utf-8")
 	h.Set("Cache-Control", "private, no-store")
-	h.Set("Content-Disposition", `inline; filename="kudicircle-referral-qr.svg"`)
+	h.Set("Content-Disposition", `inline; filename="`+filename+`"`)
 	_, _ = w.Write([]byte(svg))
 }
 

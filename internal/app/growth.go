@@ -231,6 +231,19 @@ func (s *Server) backfillReferralCodes() error {
 // signup. Called from signup in auth.go.
 func (s *Server) applyReferralCode(newUserID int64, newUserName, rawCode string) {
 	code := strings.ToUpper(strings.TrimSpace(rawCode))
+	if code == "" {
+		// Default referrer: founder/admin, so organic signups are
+		// attributed to Lee. Self/banned/cap checks below still apply.
+		var founderID int64
+		if err := s.db.QueryRow(`SELECT id FROM users WHERE username=? AND is_banned=0 AND deactivated_at=''`, founderUsername).Scan(&founderID); err != nil || founderID == newUserID {
+			return
+		}
+		c, err := s.ensureReferralCode(founderID)
+		if err != nil {
+			return
+		}
+		code = c
+	}
 	if len(code) != 8 {
 		return
 	}
@@ -478,7 +491,7 @@ func (s *Server) myReferrals(w http.ResponseWriter, r *http.Request, user *User)
 	}
 	tierName, tierBonusBps, tierNext := referralTier(rewardedCount)
 	writeJSON(w, 200, map[string]any{
-		"code": code, "link": "/?ref=" + code, "qrUrl": "/api/me/referrals/qr.svg",
+		"code": code, "link": "/?ref=" + code, "qrUrl": "/api/me/referrals/qr.svg", "profileLink": "/share/profile/" + user.Username, "profileQrUrl": "/api/me/referrals/qr.svg?kind=profile",
 		"bonusKobo": referralBonusKobo, "cap": referralCap,
 		"counts": counts, "earnedKobo": earned, "referrals": list,
 		"credit": map[string]any{"availableKobo": creditAvailable, "pendingKobo": creditPending,

@@ -488,7 +488,7 @@ type ProtectDeal = {
 }
 
 type Referrals = {
-  code: string; link: string; qrUrl?: string; bonusKobo?: number; cap?: number
+  code: string; link: string; qrUrl?: string; profileLink?: string; profileQrUrl?: string; bonusKobo?: number; cap?: number
   counts: {
     invited?: number; joined?: number; pending?: number; rewarded?: number
     capped?: number; total?: number
@@ -901,6 +901,9 @@ export function ReferralCard() {
         ? data.qrUrl
         : window.location.origin + (data.qrUrl.startsWith('/') ? data.qrUrl : `/${data.qrUrl}`))
     : ''
+  const abs = (u?: string) => u ? (/^(https?:\/\/|data:)/.test(u) ? u : window.location.origin + (u.startsWith('/') ? u : `/${u}`)) : ''
+  const profileLink = abs(data.profileLink)
+  const profileQrUrl = abs(data.profileQrUrl)
   const bonusKobo = data.bonusKobo ?? 50_000
   const counts = data.counts ?? {}
   const invited = counts.invited ?? counts.joined ?? counts.total ?? (data.referrals?.length ?? 0)
@@ -1142,6 +1145,15 @@ export function ReferralCard() {
               {tx('Your QR code will appear here.', 'QR code ɗinka zai bayyana a nan.')}
             </div>
           )}
+        </div>
+        <div className="mx-auto w-full max-w-xs text-center md:col-start-2">
+          <p className="mb-2 text-sm font-extrabold">{tx('Profile QR', 'QR na profile')}</p>
+          {profileQrUrl && <img src={profileQrUrl} alt={tx('QR code for your profile', 'QR code na profile ɗinka')} width={192} height={192} className="mx-auto h-48 w-48 rounded-3xl border border-slate-200 bg-white object-contain p-2 dark:border-slate-700" />}
+          <p className="mt-2 break-all text-xs font-semibold text-slate-500">{profileLink}</p>
+          <div className="mt-2 flex flex-wrap justify-center gap-2">
+            <button type="button" className={chip} onClick={() => copy('profile-link', profileLink, tx('Profile link copied', 'An kwafi link ɗin profile'))}>{copied === 'profile-link' ? `✓ ${tx('Copied','An kwafa')}` : tx('Copy profile link','Kwafi link ɗin profile')}</button>
+            {profileQrUrl && <a href={profileQrUrl} download="kudicircle-profile-qr.svg" target="_blank" rel="noreferrer" className={chip}>⬇ {tx('Download QR','Sauke QR')}</a>}
+          </div>
         </div>
       </div>
 

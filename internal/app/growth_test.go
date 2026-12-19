@@ -758,3 +758,18 @@ func TestReferralCap(t *testing.T) {
 		t.Fatalf("capped referee balance = %d, want 475000 (escrow only)", got)
 	}
 }
+
+func TestDefaultReferrerFounder(t *testing.T) {
+	s, ts := newGrowthTestServer(t)
+	founder := signupWithReferral(t, ts, "founder@test.chat", "Founder", map[string]any{"username": founderUsername})
+	organic := signupWithReferral(t, ts, "organic@test.chat", "Organic", nil)
+	var referrerID int64
+	if err := s.db.QueryRow(`SELECT referrer_id FROM referrals WHERE referee_id=?`, organic.userID).Scan(&referrerID); err != nil || referrerID != founder.userID {
+		t.Fatalf("default referrer = %d err=%v, want founder %d", referrerID, err, founder.userID)
+	}
+	var selfCount int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM referrals WHERE referee_id=?`, founder.userID).Scan(&selfCount)
+	if selfCount != 0 {
+		t.Fatalf("founder self-referral created")
+	}
+}
