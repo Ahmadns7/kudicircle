@@ -5,7 +5,7 @@ import { act, api, btn, btnGhost, card, chip, input, passwordStrength, smallBtn,
 // client-side tools grouped by the same categories as the More menu.
 // Only notes / tasks / reading-list / summary talk to the server
 // (/api/extras/*, private to the signed-in user). Money tools are
-// educational calculators — test mode only, no real money moves, and
+// educational calculators —  only, payments are processed via Paystack, and
 // nothing here asks for card or bank details. Password tools run
 // entirely on-device and never send what you type anywhere.
 
@@ -99,7 +99,7 @@ export default function ExtrasHub({ user, isStaff, initialSection }: {
         <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white">🧰 Toolbox</h1>
         <p className="mt-1 text-sm text-slate-500">
           Small tools for your profile, work, money planning, social posts and everyday
-          productivity. Money tools are calculators only — KudiCircle money is test mode.
+          productivity. Money tools are calculators only — KudiCircle money is .
         </p>
         {summary && (
           <dl className="mt-3 grid grid-cols-3 gap-2 text-center sm:grid-cols-5">
@@ -315,7 +315,7 @@ function WorkTools({ refreshSummary }: { refreshSummary: () => void }) {
   const [invTo, setInvTo] = useState('')
   const [invItem, setInvItem] = useState('')
   const [invAmount, setInvAmount] = useState('')
-  const invoice = (invTo || invItem) ? `INVOICE (KudiCircle test mode — practice only, not a payment demand)\nTo: ${invTo || '…'}\nItem: ${invItem || '…'}\nAmount: ${invAmount ? naira(num(invAmount)) : '…'}\nDate: ${new Date().toISOString().slice(0, 10)}\nThank you for your business!` : ''
+  const invoice = (invTo || invItem) ? `INVOICE (KudiCircle  — practice only, not a payment demand)\nTo: ${invTo || '…'}\nItem: ${invItem || '…'}\nAmount: ${invAmount ? naira(num(invAmount)) : '…'}\nDate: ${new Date().toISOString().slice(0, 10)}\nThank you for your business!` : ''
   const [briefGoal, setBriefGoal] = useState('')
   const [briefScope, setBriefScope] = useState('')
   const [briefBudget, setBriefBudget] = useState('')
@@ -352,7 +352,7 @@ function WorkTools({ refreshSummary }: { refreshSummary: () => void }) {
         </div>
         <Output text={brief} label="Copy brief" />
       </Tool>
-      <Tool icon="🧾" title="Invoice text generator" hint="For practice/test-mode records. Real KudiCircle payments happen through escrow contracts.">
+      <Tool icon="🧾" title="Invoice text generator" hint="For practice/ records. Real KudiCircle payments happen through escrow contracts.">
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label="Billed to"><input className={input} value={invTo} onChange={(e) => setInvTo(e.target.value)} /></Field>
           <Field label="Item / service"><input className={input} value={invItem} onChange={(e) => setInvItem(e.target.value)} /></Field>
@@ -383,7 +383,7 @@ function WorkTools({ refreshSummary }: { refreshSummary: () => void }) {
   )
 }
 
-// ---------------- Money (calculators only, test mode) ----------------
+// ---------------- Money (calculators only, ) ----------------
 
 const ONES = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine',
   'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen']
@@ -436,10 +436,10 @@ function MoneyTools() {
   return (
     <div className="space-y-4">
       <p className="rounded-3xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
-        🧪 Test mode: these are planning calculators only. No real money moves here,
+        🧪 : these are planning calculators only. No real money moves here,
         and never enter card or bank details anywhere on KudiCircle.
       </p>
-      <Tool icon="🔐" title="Escrow fee calculator" hint="Default KudiCircle test-mode fees: 5% commission on release, ₦100 flat cash-out.">
+      <Tool icon="🔐" title="Escrow fee calculator" hint="Default KudiCircle  fees: 5% commission on release, ₦100 flat cash-out.">
         <Field label="Contract amount (₦)"><input className={input} inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
         <Result>Commission (5%): {naira(commission)} · Freelancer receives: {naira(amt - commission)} · After ₦100 cash-out fee: {naira(Math.max(0, amt - commission - 100))}</Result>
         <Result>In words: {nairaInWords(amt)}</Result>
@@ -531,7 +531,7 @@ function SocialTools() {
   const [eventWhere, setEventWhere] = useState('')
   const invite = eventName ? `🎉 You're invited: ${eventName}\n🗓️ ${eventWhen || 'Date TBC'}\n📍 ${eventWhere || 'Location TBC'}\nRSVP on KudiCircle Events — see you there!` : ''
   const [ice, setIce] = useState(ICEBREAKERS[dayIndex(ICEBREAKERS.length)])
-  const groupRules = `Group rules\n1. Be kind — no insults, spam or scams.\n2. Keep posts on-topic.\n3. No sharing other people's private info.\n4. Money deals go through KudiCircle escrow (test mode).\n5. Admins may remove posts that break these rules.`
+  const groupRules = `Group rules\n1. Be kind — no insults, spam or scams.\n2. Keep posts on-topic.\n3. No sharing other people's private info.\n4. Money deals go through KudiCircle escrow .\n5. Admins may remove posts that break these rules.`
 
   return (
     <div className="space-y-4">
@@ -1017,7 +1017,7 @@ function AdminTools() {
     ['Friendly warning', 'Hello, a quick reminder to keep posts kind and on-topic so everyone enjoys KudiCircle. Thank you! 🙏'],
     ['Content removed', 'Hello, your recent post was removed because it broke our community rules. You are welcome to repost a version that follows the rules.'],
     ['Appeal reply', 'Thanks for reaching out. We reviewed your case again — here is what we found and what happens next: …'],
-    ['Scam warning', '⚠️ Safety reminder: KudiCircle money is test mode only. Never send real money, card or bank details to anyone claiming to be staff.'],
+    ['Scam warning', '⚠️ Safety reminder: KudiCircle money is  only. Never send real money, card or bank details to anyone claiming to be staff.'],
   ]
   return (
     <div className="space-y-4">

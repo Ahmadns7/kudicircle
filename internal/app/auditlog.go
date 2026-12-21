@@ -351,7 +351,7 @@ func humanAuditAction(action string) string {
 		"user.email_verified": "Set email-verified flag",
 		"user.identity_verified": "Set identity-verified badge",
 		"announcement.set": "Set site announcement",
-		"maintenance.set": "Changed maintenance / test mode",
+		"maintenance.set": "Changed maintenance / ",
 		"feature_flag.set": "Set a feature flag",
 		"feature_flag.delete": "Deleted a feature flag",
 		"feedback.triage": "Triaged feedback",

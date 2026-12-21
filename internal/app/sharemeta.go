@@ -56,7 +56,7 @@ type shareMeta struct {
 
 const (
 	shareDefaultTitle = "KudiCircle — Social, Freelancing, Wallet & Escrow"
-	shareDefaultDesc  = "Your circle. Your hustle. One KudiCircle: social feed and groups, a freelancing marketplace, and a wallet with escrow. Currently in test mode."
+	shareDefaultDesc  = "Your circle. Your hustle. One KudiCircle: social feed and groups, a freelancing marketplace, and a wallet with escrow. Currently in ."
 )
 
 func (s *Server) defaultShareMeta(r *http.Request, path string) shareMeta {
@@ -94,7 +94,7 @@ WHERE referral_code=? AND is_banned=0 AND deactivated_at=''
 	return shareMeta{
 		Title: truncateRunes(name, 60) + " invited you to KudiCircle 🎁",
 		Description: "Join KudiCircle with " + truncateRunes(name, 60) +
-			"'s link and you both earn ₦500 after your first completed contract (test mode). " +
+			"'s link and you both earn ₦500 after your first completed contract . " +
 			"Social feed, freelancing marketplace and escrow wallet in one place.",
 		Image: s.shareImageURL(r, avatar),
 		URL:   base + "/?ref=" + url.QueryEscape(code),
@@ -116,7 +116,7 @@ WHERE j.id=? AND j.status='open' AND u.is_banned=0 AND u.deactivated_at=''`, id)
 			meta.Title = truncateRunes(title, 80) + " · " + formatNairaOG(budgetKobo) + " — KudiCircle Jobs"
 			meta.Description = shareDescription(desc,
 				"Budget "+formatNairaOG(budgetKobo)+" · posted by "+client+
-					skillsSuffix(skillsJSON)+" · Apply on KudiCircle (test-mode escrow).")
+					skillsSuffix(skillsJSON)+" · Apply on KudiCircle ( escrow).")
 			meta.Image = s.shareImageURL(r, avatar)
 		}
 	}
@@ -147,7 +147,7 @@ WHERE sv.id=? AND sv.status='active' AND u.is_banned=0 AND u.deactivated_at=''`,
 			meta.Title = truncateRunes(title, 80) + " · " + formatNairaOG(priceKobo) + " — KudiCircle Services"
 			meta.Description = shareDescription(desc,
 				formatNairaOG(priceKobo)+" · "+strconv.Itoa(deliveryDays)+"-day delivery · by "+freelancer+
-					skillsSuffix(skillsJSON)+" · Hire on KudiCircle (test-mode escrow).")
+					skillsSuffix(skillsJSON)+" · Hire on KudiCircle ( escrow).")
 			meta.Image = s.shareImageURL(r, image)
 		}
 	}
@@ -187,7 +187,7 @@ WHERE u.is_banned=0 AND u.deactivated_at='' AND u.privacy_visibility='public' AN
 			about = strings.TrimSpace(bio)
 		}
 		meta.Description = shareDescription(about,
-			"Find "+truncateRunes(name, 60)+" on KudiCircle — social circle, freelancing marketplace and escrow wallet (test mode).")
+			"Find "+truncateRunes(name, 60)+" on KudiCircle — social circle, freelancing marketplace and escrow wallet .")
 		meta.Image = s.shareImageURL(r, avatar)
 	}
 	s.serveIndexWithMeta(w, r, meta)

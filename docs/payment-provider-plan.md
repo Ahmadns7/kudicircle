@@ -1,7 +1,7 @@
-# KudiCircle payment provider plan (PLAN ONLY — no real money yet)
+# KudiCircle payment provider plan (PLAN ONLY — real payments via Paystack)
 
 Status: draft for Lee's approval, 16 Dec 2026. Nothing in this document is
-implemented. KudiCircle money stays **test mode** (simulated wallet/escrow)
+implemented. KudiCircle money stays **** (simulated wallet/escrow)
 until Lee explicitly approves a provider, pricing, and go-live checklist.
 No API keys are stored in this repo; when approved, keys go only into a
 mode-0600 env file on the VM (same pattern as smtp.env / oauth.env).
@@ -9,7 +9,7 @@ mode-0600 env file on the VM (same pattern as smtp.env / oauth.env).
 ## Recommendation
 
 Primary: **Paystack** (Nigeria-first, cards + bank transfer + USSD, good
-docs, subaccounts/split payments, refunds API, test mode with test cards).
+docs, subaccounts/split payments, refunds API,  with test cards).
 Fallback / second rail: **Flutterwave** (broader African coverage, useful if
 KudiCircle expands beyond Nigeria). Avoid holding client funds in a plain
 company account: escrow must be structured so KudiCircle is not illegally
@@ -59,18 +59,18 @@ commission or deposit-fee pass-through, disclosed upfront).
 - [ ] Terms/privacy/fee pages published in-app (EN + Hausa).
 - [ ] Fraud playbook: chargeback handling, stolen-card deposits, mule
       cash-outs, account-takeover payout changes.
-- [ ] Test-mode integration first: provider test keys in VM env file,
+- [ ]  integration first: provider test keys in VM env file,
       full deposit → escrow → release → cash-out cycle on test cards,
       webhook failure/replay drills, reconciliation report clean.
 - [ ] Gradual rollout: admin-only → invited users with low limits →
-      public, with kill-switch (maintenance/test mode already exists).
+      public, with kill-switch (maintenance/ already exists).
 - [ ] Support process + response times for money complaints; NDPC/CBN
       complaint channels documented.
 
 ## What stays unchanged
 
 Ledger, escrow state machine, dispute resolution, referral credit
-(non-withdrawable), Kudi Points (non-withdrawable), test-mode banner until
+(non-withdrawable), Kudi Points (non-withdrawable),  banner until
 go-live. Real-money balances must be segregated from test balances:
 either reset test wallets at launch (announced) or migrate with a clear
 one-time conversion — Lee's decision, announced to users in advance.

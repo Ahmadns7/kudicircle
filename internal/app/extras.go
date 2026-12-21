@@ -8,7 +8,7 @@ package app
 // per-user rate limit as the fun/money routes. Saved links are stored
 // as text only — the server never fetches them (no SSRF surface) —
 // and only http/https URLs without embedded credentials are accepted.
-// No money tables are touched; money stays test-mode elsewhere.
+// No money tables are touched; money stays  elsewhere.
 
 import (
 	"net/http"

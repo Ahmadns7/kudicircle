@@ -3,7 +3,7 @@ package app
 // Public "Verify transaction" section (GET /verify).
 //
 // Anyone can paste a KC-TXN reference (or a full verify link) and get
-// a status card: type, amount, fee, status, date, test-mode note.
+// a status card: type, amount, fee, status, date,  note.
 // Never parties, memo, balance or account details. References are 80
 // random bits, so lookup is unguessable; the endpoint is additionally
 // rate-limited per IP and every miss (malformed or unknown) returns
@@ -274,7 +274,7 @@ function render(d){
     row('Type',d.type)+row('Amount',d.amount)+
     (d.kind==='transaction'?row('Fee',d.fee):'')+
     row('Status',d.status)+row('Date',d.date)+'</dl>'+
-    '<p class="note">KudiCircle wallet money is currently in <strong>test mode</strong> — '+
+    '<p class="note">KudiCircle wallet money is currently in <strong></strong> — '+
     'this confirms the record exists with the details above; it is not proof of a real-money payment.</p></div>');
 }
 function lookup(ref){

@@ -367,7 +367,7 @@ export default function Landing({ onSignup, onLogin, onJobs }: { onSignup: () =>
             <div className="animate-fade-up">
               <p className="inline-flex items-center gap-2 rounded-full bg-amber-100 px-3.5 py-1.5 text-xs font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-200">
                 <span aria-hidden="true" className="h-2 w-2 rounded-full bg-amber-500" />
-                Test mode — wallet &amp; escrow use practice funds, not real money yet
+                 — wallet &amp; escrow use practice funds, not real money yet
               </p>
               <h1 id="hero-heading" className="mt-5 text-4xl font-extrabold leading-[1.08] tracking-tight text-slate-900 sm:text-5xl dark:text-white">
                 Your circle. Your hustle. <span className="bg-gradient-to-r from-amber-500 to-orange-600 bg-clip-text text-transparent">One KudiCircle.</span>
@@ -426,7 +426,7 @@ export default function Landing({ onSignup, onLogin, onJobs }: { onSignup: () =>
                   <svg viewBox="0 0 24 24" className="h-5 w-5 text-amber-500" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" focusable="false">
                     <path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6Z" /><path d="m9 11.5 2.2 2.2L15.5 9.5" />
                   </svg>
-                  Escrow · test mode
+                  Escrow · 
                 </p>
                 <p className="mt-2 text-2xl font-extrabold text-slate-900 dark:text-white">₦25,000.00 held safely</p>
                 <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
@@ -497,7 +497,7 @@ export default function Landing({ onSignup, onLogin, onJobs }: { onSignup: () =>
             <p className="mt-3 max-w-2xl leading-relaxed">
               Nobody has to trust a stranger with payment up front, and nobody works
               without knowing the money is secured. KudiCircle is currently in
-              <strong className="text-slate-900 dark:text-white"> test mode</strong> — balances are
+              <strong className="text-slate-900 dark:text-white"> </strong> — balances are
               practice funds while we finish connecting real payments, and we will say so
               clearly before that changes.
             </p>
@@ -582,7 +582,7 @@ export default function Landing({ onSignup, onLogin, onJobs }: { onSignup: () =>
               <h2 id="cta-heading" className="text-3xl font-extrabold tracking-tight sm:text-4xl">Join your circle today</h2>
               <p className="mx-auto mt-3 max-w-xl leading-relaxed text-amber-50">
                 Create a free account to post, join groups, list a service or hire with
-                escrow. Test mode for now — explore everything with practice funds.
+                escrow.  for now — explore everything with practice funds.
               </p>
               <div className="mt-7 flex flex-wrap justify-center gap-3">
                 <button type="button" onClick={onSignup} aria-label="Create free account and join your circle"
@@ -625,7 +625,7 @@ export default function Landing({ onSignup, onLogin, onJobs }: { onSignup: () =>
                 KudiCircle by MercuReal Tech Solutions
               </a>
               {' '}— social + freelancing + wallet/escrow. Currently in test
-              mode — no real money moves yet.
+              mode — payments are processed via Paystack.
             </p>
           </div>
           <nav aria-label="Explore">
@@ -676,7 +676,7 @@ export default function Landing({ onSignup, onLogin, onJobs }: { onSignup: () =>
         </div>
         <div className="border-t border-slate-200 dark:border-slate-800">
           <p className="mx-auto max-w-6xl px-5 py-5 text-xs text-slate-500 dark:text-slate-400">
-            © {new Date().getFullYear()} MercuReal Tech Solutions · KudiCircle is in test mode:
+            © {new Date().getFullYear()} MercuReal Tech Solutions · KudiCircle is in :
             wallet balances and escrow are practice funds until real payments launch.
           </p>
         </div>

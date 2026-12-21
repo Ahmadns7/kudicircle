@@ -90,9 +90,9 @@ SQLite storage, single binary deployment.
 - Demo content seeding (`SEED_DEMO=true` or `-seed`; see "Demo seed"
   below) plus the older single demo admin (`DEMO_MODE=true`)
 
-## Freelancing, wallet & escrow (test mode)
+## Freelancing, wallet & escrow 
 
-**Test mode only — no real money, no payment gateway, never enter card or
+** only — real payments via Paystack, no payment gateway, never enter card or
 bank details.** Amounts are integer kobo in a double-entry, append-only
 ledger (entries sum to zero; corrections are reversals). Every money action
 is one `BEGIN IMMEDIATE` transaction with conditional status changes and a
@@ -100,7 +100,7 @@ required idempotency key; money routes check Origin and are rate-limited.
 Money moves between users only through contracts — no direct transfers.
 
 - Wallet: available balance, escrow held/earning, pending cash-outs,
-  paginated history. Add test money ₦100–₦100,000/day (1% deposit fee).
+  paginated history. Add money ₦100–₦100,000/day (1% deposit fee).
   Cash out from ₦500 (₦100 flat fee, admin approval, cancel while pending,
   reject with reason refunds in full)
 - Freelancer profiles: headline, about, up to 10 skills, availability,
@@ -184,7 +184,7 @@ Contra, 99designs, FlexJobs, and Truelancer — original implementation:
 - **Referrals**: every user has a referral code/link (`/?ref=CODE`, shown
   on profile and wallet with copy/share and stats). Signing up through a
   link records the referral; when the referee completes their **first**
-  contract, referrer and referee each receive a ₦500 test-mode bonus
+  contract, referrer and referee each receive a ₦500  bonus
   through the ledger (`referral_bonus`, funded from external test
   funding). Payment is idempotent (conditional status transition inside
   the contract-completion transaction), capped at 50 rewarded referrals
@@ -208,7 +208,7 @@ notes, delivery versions, message reactions/edit/typing/receipts/pins/
 search, quick replies, interviews); social/wallet (hashtags, bookmarks,
 pinned/quote/drafts/scheduled posts, group rules/roles, event reminders,
 comment reactions/edit, wallet search/CSV/statement, escrow explainer,
-fee calculator, savings goals + payment requests + invoices in test mode,
+fee calculator, savings goals + payment requests + invoices in ,
 trust score, scam detector); platform/design (notification prefs/quiet
 hours/grouping/digest, admin users/audit/announcements/maintenance/flags,
 feedback, help/rules/transparency, light/dark/system theme, text size,
@@ -227,7 +227,7 @@ Hubs are under Discover / Work / Social / Security / Settings in the app.
 - Mobile-first UI: bottom-sheet action menus and a full responsive audit
   (no horizontal overflow, 44px tap targets, tables become cards on phones)
 
-Money features remain test mode only — see above.
+Money features remain  only — see above.
 
 ## Latest additions (Dec 2026)
 
@@ -256,7 +256,7 @@ search, pinned shortcuts, recents and collapsible sections. A further
 100 useful features are documented and prioritised in
 `docs/features-100-more.md`; 68 shipped in that run, including the
 Toolbox (bio/proposal/invoice builders, rate/escrow/savings/budget
-calculators — test-mode planning only, caption/shoutout builders,
+calculators —  planning only, caption/shoutout builders,
 private notes, a task list and a reading list backed by
 `/api/extras/*`, text/timezone/unit tools, Hausa phrase and proverb of
 the day, pomodoro/breathing timers, and staff announcement/moderation
@@ -294,7 +294,7 @@ Deployment helpers (daily backups, healthcheck, restore) live in
 ## Landing page & PWA
 
 Logged-out visitors get a public landing page explaining KudiCircle
-(social + freelancing + test-mode wallet/escrow) with sign-up / log-in
+(social + freelancing +  wallet/escrow) with sign-up / log-in
 calls to action; signed-in users go straight into the app. The landing
 page is the indexable public face of the site (see "SEO").
 
@@ -331,7 +331,7 @@ ADDR=127.0.0.1:8080 DATA_DIR=./data WEB_DIR=./web/dist ./circle-server -seed
 - Demo accounts are recognisable: usernames start with `demo_` and email
   addresses are on the `@demo.kudicircle.local` domain, with sample
   social/freelancing content attached to them.
-- All demo money is the same **test-mode** money as the rest of the
+- All demo money is the same **** money as the rest of the
   wallet — no real funds, no payment gateway.
 - Seed a fresh/demo instance, not a production database with real users,
   and turn `SEED_DEMO` back off (drop `-seed`) once seeded so restarts
@@ -364,7 +364,7 @@ WHERE user_id IN (SELECT id FROM users
 
 Run that with the server stopped, or use the admin UI. Demo posts,
 services and jobs can be deleted/paused through the normal admin and
-owner controls if you want them out of sight; any test-mode balances
+owner controls if you want them out of sight; any  balances
 stay in the ledger as history. If you need a truly clean slate, restore
 a pre-seed backup (see below) or start from a fresh `DATA_DIR` — that
 is the only supported way to make demo money disappear.

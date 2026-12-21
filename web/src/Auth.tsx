@@ -450,7 +450,7 @@ export function AuthScreen({ onAuthed, initialMode = 'login', onModeChange }: {
         )}
         {mode === 'signup' && referralCode && (
           <p role="status" className="mt-4 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">
-            {lang === 'ha' ? `🎁 An saka code na gayyata: ${referralCode} — kai da mai gayyatarka za ku samu credit idan ka yi aiki na gaske (misali contract na farko). Test mode.` : `🎁 Referral code applied: ${referralCode} — you and your inviter can each earn credit when you do real business (for example, your first completed contract). Test mode.`}
+            {lang === 'ha' ? `🎁 An saka code na gayyata: ${referralCode} — kai da mai gayyatarka za ku samu credit idan ka yi aiki na gaske (misali contract na farko). .` : `🎁 Referral code applied: ${referralCode} — you and your inviter can each earn credit when you do real business (for example, your first completed contract). .`}
           </p>
         )}
 

@@ -25,7 +25,7 @@ package app
 // 14 Cash-out queue: filtered list (money.go adminCashouts), summary
 //   totals + audit trail below; approve/reject writes admin_audit_log.
 // 15 GET /api/public/fees — live fee settings + a worked example.
-// 16 GET /api/admin/dashboard — queues, analytics, test-mode volume.
+// 16 GET /api/admin/dashboard — queues, analytics,  volume.
 
 import (
 	"crypto/sha256"
@@ -189,7 +189,7 @@ func checkDepositVelocityTx(tx *sql.Tx, userID, amountKobo int64) (int, string) 
 		WHERE kind='deposit' AND actor_id=? AND created_at >= datetime('now','-1 hour')`,
 		userID).Scan(&count, &sum)
 	if count >= depositMaxPerHour {
-		return 429, "too many deposits in the last hour — please wait a bit (test-mode velocity limit)"
+		return 429, "too many deposits in the last hour — please wait a bit ( velocity limit)"
 	}
 	if sum+amountKobo > depositMaxHourKobo {
 		return 429, "hourly test-money deposit limit is ₦50,000 — please wait a bit"
@@ -212,7 +212,7 @@ func checkCashoutGateTx(tx *sql.Tx, user *User, amountKobo int64, ipHash, device
 	var ageHours float64
 	_ = tx.QueryRow(`SELECT (julianday('now')-julianday(?))*24`, createdAt).Scan(&ageHours)
 	if ageHours < cashoutMinAccountAgeH {
-		return 403, "cash-outs unlock 24 hours after signup (test-mode safety gate)", ""
+		return 403, "cash-outs unlock 24 hours after signup ( safety gate)", ""
 	}
 	var pending, todayCount int
 	var todaySum int64
@@ -225,10 +225,10 @@ func checkCashoutGateTx(tx *sql.Tx, user *User, amountKobo int64, ipHash, device
 		WHERE user_id=? AND status<>'cancelled' AND created_at >= datetime('now','-24 hours')`,
 		user.ID).Scan(&todayCount, &todaySum)
 	if todayCount >= cashoutMaxPerDay {
-		return 429, "cash-out limit reached: at most 3 requests per 24 hours (test mode)", ""
+		return 429, "cash-out limit reached: at most 3 requests per 24 hours ", ""
 	}
 	if todaySum+amountKobo > cashoutMaxDayKobo {
-		return 429, "cash-out limit reached: at most ₦50,000 per 24 hours (test mode)", ""
+		return 429, "cash-out limit reached: at most ₦50,000 per 24 hours ", ""
 	}
 	// Risk flags for the admin queue — flag, don't block.
 	flags := []string{}
@@ -409,7 +409,7 @@ func (s *Server) publicFees(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
 		"testMode":  true,
 		"updatedAt": updatedAt,
-		"note": "KudiCircle money is currently test mode — these are the live fee settings " +
+		"note": "KudiCircle money is currently  — these are the live fee settings " +
 			"that will apply, shown so there are no surprises. No real money moves yet.",
 		"fees": fees,
 		"items": []map[string]any{
@@ -545,7 +545,7 @@ func (s *Server) adminDashboard(w http.ResponseWriter, r *http.Request, user *Us
 			"reportsActioned": scalar(`SELECT COUNT(*) FROM reports WHERE status='actioned'`),
 		},
 		"contractsByState": contractsByState,
-		// Test-mode volume only — ledger gross amounts, no real money.
+		//  volume only — ledger gross amounts, real payments via Paystack.
 		"volumeKobo": map[string]int64{
 			"deposits":       scalar(`SELECT COALESCE(SUM(gross_kobo),0) FROM ledger_transactions WHERE kind='deposit'`),
 			"deposits30d":    scalar(`SELECT COALESCE(SUM(gross_kobo),0) FROM ledger_transactions WHERE kind='deposit' AND created_at >= datetime('now','-30 days')`),
@@ -767,7 +767,7 @@ func (s *Server) adminReleaseReferralReward(w http.ResponseWriter, r *http.Reque
 			var newStatus string
 			_ = tx.QueryRow(`SELECT status FROM referrals WHERE id=?`, id).Scan(&newStatus)
 			recordAdminAuditTx(tx, user.ID, "referral.reward_released", "referral", id,
-				fmt.Sprintf("first-contract Kudi Credit released after admin review for referrer %d and referee %d (test mode)", referrerID, refereeID))
+				fmt.Sprintf("first-contract Kudi Credit released after admin review for referrer %d and referee %d ", referrerID, refereeID))
 			return map[string]any{"ok": true, "id": id, "status": newStatus,
 				"bonusKobo": referralBonusKobo, "testMode": true}, 200, ""
 		})

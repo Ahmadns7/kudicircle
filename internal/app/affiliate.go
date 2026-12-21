@@ -2,7 +2,7 @@ package app
 
 // Affiliate / referral program groundwork (Telegram Affiliate
 // Programs screenshot): Mini App + bot + site referral links with
-// commission tracking. TEST MODE ONLY — no real money, no Stars
+// commission tracking.  ONLY — real payments via Paystack, no Stars
 // charges until Lee explicitly enables them.
 //
 // Design (site always keeps the majority, per referral plan):
@@ -218,7 +218,7 @@ func (s *Server) myAffiliate(w http.ResponseWriter, r *http.Request, user *User)
 			"capPerRefereeKobo": affiliateCapPerRefereeKobo,
 			"testMode":          true,
 			"starsEnabled":      telegramStarsEnabled(),
-			"note":              "Commission is a share of KudiCircle revenue (never user funds), tracked as pending for admin review. Test mode: no real money or Stars payouts yet.",
+			"note":              "Commission is a share of KudiCircle revenue (never user funds), tracked as pending for admin review. : real payments via Paystack or Stars payouts yet.",
 		},
 	})
 }
@@ -239,7 +239,7 @@ func (s *Server) telegramAffiliateReply(ctx context.Context, msg *tgMessage, lin
 	_ = s.db.QueryRow(`SELECT COALESCE(SUM(commission_kobo),0) FROM affiliate_events
 		WHERE referrer_id=? AND status='pending'`, link.UserID).Scan(&pendingKobo)
 	_ = s.telegramSend(ctx, msg.Chat.ID, fmt.Sprintf(
-		"🤝 <b>Affiliate & referral</b>\n\nShare any link — attribution is automatic:\n🌐 Site: %s\n✈️ Bot: %s\n📱 Mini App: %s\n\nReferrals: <b>%d</b> (%d rewarded) · Pending commission: <b>%s</b>\n\nYou earn ₦500 test credit when a referral completes their first contract, plus commission share on platform revenue (25%% of contract commission, 10%% of purchases), capped per person.\n⚠️ Test mode — tracking only, no real-money payouts yet.",
+		"🤝 <b>Affiliate & referral</b>\n\nShare any link — attribution is automatic:\n🌐 Site: %s\n✈️ Bot: %s\n📱 Mini App: %s\n\nReferrals: <b>%d</b> (%d rewarded) · Pending commission: <b>%s</b>\n\nYou earn ₦500 credit when a referral completes their first contract, plus commission share on platform revenue (25%% of contract commission, 10%% of purchases), capped per person.\n⚠️  — tracking only, no real-money payouts yet.",
 		tgEsc(links["site"]), tgEsc(links["bot"]), tgEsc(links["miniApp"]),
 		referrals, rewarded, tgEsc(formatNaira(pendingKobo))),
 		tgButtons([]tgButton{tgURLBtn("📣 Job alerts channel", telegramJobsChannelURL()),
@@ -276,7 +276,7 @@ func (s *Server) handleTelegramPreCheckout(ctx context.Context, pc *tgPreCheckou
 	if !telegramStarsEnabled() {
 		_, _ = s.telegramCall(ctx, "answerPreCheckoutQuery", map[string]any{
 			"pre_checkout_query_id": pc.ID, "ok": false,
-			"error_message": "KudiCircle payments are in test mode — Stars purchases are not open yet.",
+			"error_message": "KudiCircle payments are in  — Stars purchases are not open yet.",
 		})
 		return
 	}

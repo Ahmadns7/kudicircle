@@ -14,7 +14,7 @@ import { isStepUpCancelled, useStepUp } from './StepUp'
 //   admin:     + users (view), badges, escrow & money, site, audit, classic
 //   master:    + system, role changes, badge threshold tuning
 // The server is the authority for every action; tab hiding here is UX,
-// not security. Money stays test mode (existing escrow/cash-out tools).
+// not security. Money stays  (existing escrow/cash-out tools).
 //
 // Backend contract (built in parallel, shapes tolerated defensively):
 //   GET  /api/master/overview
@@ -319,7 +319,7 @@ function OverviewTab({ overview, role, goTab, tabs }: {
             : role === 'admin'
               ? 'You can manage badges, money queues and site controls. Role changes and system tools stay with the master admin.'
               : 'Full control: roles, badges and thresholds, content, money, site and system.'}
-          {' '}All money is test mode — no real funds move here.
+          {' '}All money is  — no real funds move here.
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
           {tabs.filter((t) => t.key !== 'overview').slice(0, 8).map((t) => (
@@ -2018,7 +2018,7 @@ export function MasterAdminPanel({ me, legacyAdmin }: {
         </div>
         <p className="mt-1 break-words text-sm text-slate-500">
           Signed in as {me.name} (@{me.username}) · {ROLE_LABEL[role]} ·
-          test-mode money only
+          Paystack payments only
         </p>
       </header>
 
@@ -2058,7 +2058,7 @@ export function MasterAdminPanel({ me, legacyAdmin }: {
                 🔐 Escrow
               </h2>
               <p className="mt-1 text-sm text-slate-500">
-                Test mode only — practice funds, no real money. Escrow
+                 only — practice funds, real payments via Paystack. Escrow
                 actions keep their existing confirm + step-up checks.
               </p>
             </section>

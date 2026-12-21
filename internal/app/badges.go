@@ -95,7 +95,7 @@ I built **KudiCircle** — social, freelancing and escrow in one place, in Engli
 - 🌐 [MercuReal Tech Solutions](https://mercurealtechsolutions.gt.tc)
 - 💻 [GitHub](https://github.com/Ahmadns7)
 
-> Payments on KudiCircle are in test mode while we grow — feedback welcome!', readme_updated_at=datetime('now')
+> Payments on KudiCircle are in  while we grow — feedback welcome!', readme_updated_at=datetime('now')
   WHERE lower(username)='` + founderUsername + `' AND profile_readme='';`)
 	if err != nil {
 		return err

@@ -612,7 +612,7 @@ func (s *Server) verifyTransactionPage(w http.ResponseWriter, r *http.Request) {
 		`<dt>Fee</dt><dd>` + esc(formatNaira(fee)) + `</dd>` +
 		`<dt>Status</dt><dd>completed</dd>` +
 		`<dt>Date</dt><dd>` + esc(date) + `</dd></dl>` +
-		`<p class="note">KudiCircle wallet money is currently in test mode; ` +
+		`<p class="note">KudiCircle wallet money is currently in ; ` +
 		`this page only confirms the transaction exists with the details above.</p>`
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(invoiceVerifyHTML("Transaction verified", body)))

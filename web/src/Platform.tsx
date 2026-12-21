@@ -269,7 +269,7 @@ export function MaintenanceNotice() {
   const test = state.mode === 'test'
   return (
     <div role="alert" className={`px-4 py-2.5 text-center text-sm font-bold text-white ${test ? 'bg-violet-600' : 'bg-red-600'}`}>
-      {test ? '🧪 Test mode: ' : '🛠️ Maintenance: '}
+      {test ? '🧪 : ' : '🛠️ Maintenance: '}
       {state.message}
       {state.endsAt && <span className="font-semibold"> (until {new Date(state.endsAt).toLocaleString()})</span>}
     </div>
@@ -314,7 +314,7 @@ export function MaintenanceCard() {
     } catch (e) { if (!isStepUpCancelled(e)) toast(errText(e), 'error') } finally { setBusy(false) }
   }
   const status = !state ? 'Loading…'
-    : state.enabled ? (state.mode === 'test' ? '🧪 TEST MODE ON — banner showing, site usable' : '🛠️ MAINTENANCE ON — non-admin writes blocked')
+    : state.enabled ? (state.mode === 'test' ? '🧪  ON — banner showing, site usable' : '🛠️ MAINTENANCE ON — non-admin writes blocked')
     : state.configured ? `⏰ Scheduled (${state.mode})${state.startsAt ? ` from ${new Date(state.startsAt).toLocaleString()}` : ''}`
     : '✅ Off — site running normally'
   return (
@@ -340,7 +340,7 @@ export function MaintenanceCard() {
       </div>
       <label className="mt-3 block text-sm font-semibold">Banner message
         <input value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} maxLength={500}
-          placeholder={form.mode === 'test' ? 'e.g. Testing new features — no real money' : 'e.g. Upgrading servers, back soon'}
+          placeholder={form.mode === 'test' ? 'e.g. Testing new features — real payments via Paystack' : 'e.g. Upgrading servers, back soon'}
           className={`${input} mt-1`} />
       </label>
       <div className="mt-3 flex flex-wrap gap-3">
@@ -356,7 +356,7 @@ export function MaintenanceCard() {
       </div>
       <div className="mt-4 flex flex-wrap gap-2">
         <button type="button" disabled={busy} className={btn} onClick={() => void save(true)}>
-          {form.mode === 'test' ? '🧪 Turn test mode on' : '🛠️ Turn maintenance on'}
+          {form.mode === 'test' ? '🧪 Turn  on' : '🛠️ Turn maintenance on'}
         </button>
         <button type="button" disabled={busy || !state?.configured} className={chip} onClick={() => void save(false)}>
           Turn off

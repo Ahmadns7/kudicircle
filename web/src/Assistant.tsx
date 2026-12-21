@@ -178,7 +178,7 @@ async function copyText(text: string): Promise<boolean> {
 
 /** Kudi — in-site AI help assistant. Mobile bottom-sheet, desktop panel.
  *  Answers are grounded server-side in the KudiCircle knowledge base;
- *  no account actions, money is test mode. */
+ *  no account actions, money is . */
 export default function AssistantWidget() {
   const { lang } = useI18n()
   const [open, setOpen] = useState(false)
@@ -302,7 +302,7 @@ export default function AssistantWidget() {
                 <p className="truncate text-xs text-slate-500 dark:text-slate-500 dark:text-slate-400">
                   {busy
                     ? (ha ? 'Yana tunani…' : 'Thinking…')
-                    : (ha ? 'Mataimakin KudiCircle · kuɗi test mode ne' : 'KudiCircle assistant · money is test mode')}
+                    : (ha ? 'Mataimakin KudiCircle · kuɗi  ne' : 'KudiCircle assistant · money is ')}
                 </p>
               </div>
               <button type="button" onClick={() => setOpen(false)} aria-label="Close assistant"

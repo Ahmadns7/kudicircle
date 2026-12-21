@@ -41,7 +41,7 @@ export function PublicJobs({ onSignup, onLogin, onHome }: {
         <h1 className="mt-6 text-3xl font-extrabold text-slate-900 sm:text-4xl dark:text-white">Open jobs</h1>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-500 dark:text-slate-400">
           Freelance jobs posted on KudiCircle. Create a free account to apply —
-          payment is held in escrow until the work is delivered (currently test mode).
+          payment is held in escrow until the work is delivered (currently ).
         </p>
         <div className="mt-4 flex flex-wrap gap-2">
           <button onClick={onSignup} className="min-h-11 rounded-full bg-amber-700 px-5 py-2.5 font-bold text-white transition hover:bg-amber-600 active:scale-[0.98]">Create free account</button>

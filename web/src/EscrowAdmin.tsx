@@ -7,7 +7,7 @@ import { StepUpPrompt, stepUpReady } from './Trust'
 // list (the dispute queue is the "Disputed" filter), a detail drawer
 // with parties/timeline/ledger references, and release / refund /
 // freeze / unfreeze actions behind confirm + step-up. All money is
-// test mode; amounts are kobo. The server is the authority — buttons
+// ; amounts are kobo. The server is the authority — buttons
 // follow the can* flags it returns and every action is re-checked
 // (admin, state machine, frozen, step-up, idempotency) server-side.
 
@@ -151,7 +151,7 @@ export function EscrowAdmin() {
       const a = document.createElement('a')
       a.href = url; a.download = 'kudicircle-escrow.csv'; a.click()
       URL.revokeObjectURL(url)
-      toast('Escrow CSV exported (test mode)', 'success')
+      toast('Escrow CSV exported ', 'success')
     } catch (e) { err(e) } finally { setExporting(false) }
   }
 
@@ -181,9 +181,9 @@ export function EscrowAdmin() {
           }),
         }, idem())
       toast(
-        action === 'release' ? `Escrow released for contract #${row.contractId}${res.reference ? ` · ${res.reference}` : ''} (test mode)`
-          : action === 'refund' ? `Escrow refunded for contract #${row.contractId}${res.reference ? ` · ${res.reference}` : ''} (test mode)`
-            : action === 'split' ? `Escrow split for contract #${row.contractId}${res.reference ? ` · ${res.reference}` : ''} (test mode)`
+        action === 'release' ? `Escrow released for contract #${row.contractId}${res.reference ? ` · ${res.reference}` : ''} `
+          : action === 'refund' ? `Escrow refunded for contract #${row.contractId}${res.reference ? ` · ${res.reference}` : ''} `
+            : action === 'split' ? `Escrow split for contract #${row.contractId}${res.reference ? ` · ${res.reference}` : ''} `
             : action === 'freeze' ? `Escrow frozen for contract #${row.contractId} — release is blocked`
               : `Escrow unfrozen for contract #${row.contractId}`,
         'success')
@@ -236,7 +236,7 @@ export function EscrowAdmin() {
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">Escrow</h2>
         <p className="text-sm text-slate-500">
-          🧪 Test mode — no real money.
+          🧪  — real payments via Paystack.
           {summary && <> Escrow account {naira(summary.escrowAccountKobo)} · platform {naira(summary.platformKobo)}.</>}
         </p>
         <span className="ml-auto flex gap-2">
@@ -491,7 +491,7 @@ export function EscrowAdmin() {
               {pending.action === 'freeze' && <>Release will be blocked until you unfreeze. Refund stays available.</>}
               {pending.action === 'unfreeze' && <>Release will be possible again.</>}
               {pending.action === 'split' && <>Part goes to the freelancer, the rest refunds to the client. This cannot be undone.</>}
-              {' '}Test mode.
+              {' '}.
             </p>
             {pending.action === 'split' && (
               <div className="mt-4 rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/60">

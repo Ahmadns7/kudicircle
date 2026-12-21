@@ -10,7 +10,7 @@ package app
 //
 // Money rules are unchanged: nothing here moves money except reading the
 // ledger. Savings goals (76) are tracking-only and payment requests (77)
-// are a clearly labelled test-mode simulation, because money.go forbids
+// are a clearly labelled  simulation, because money.go forbids
 // direct user-to-user transfers (money moves between users only through
 // contracts). No ledger entries are written by this file.
 
@@ -207,13 +207,13 @@ func (s *Server) registerSocial2Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/wallet/fee-calculator", s.requireAuth(s.s2FeeCalculator))
 	// 74 escrow explainer timeline
 	mux.HandleFunc("GET /api/contracts/{id}/escrow-timeline", s.requireAuth(s.s2EscrowTimeline))
-	// 76 savings goals (test-mode tracking, no ledger movement)
+	// 76 savings goals ( tracking, no ledger movement)
 	mux.HandleFunc("GET /api/me/savings-goals", s.requireAuth(s.s2ListGoals))
 	mux.HandleFunc("POST /api/me/savings-goals", s.requireAuth(s.s2CreateGoal))
 	mux.HandleFunc("PATCH /api/me/savings-goals/{id}", s.requireAuth(s.s2UpdateGoal))
 	mux.HandleFunc("DELETE /api/me/savings-goals/{id}", s.requireAuth(s.s2DeleteGoal))
 	mux.HandleFunc("POST /api/me/savings-goals/{id}/contribute", s.requireAuth(s.s2ContributeGoal))
-	// 77 payment request links (test-mode simulation, no ledger movement)
+	// 77 payment request links ( simulation, no ledger movement)
 	mux.HandleFunc("GET /api/me/payment-requests", s.requireAuth(s.s2ListPaymentRequests))
 	mux.HandleFunc("POST /api/me/payment-requests", s.requireAuth(s.s2CreatePaymentRequest))
 	mux.HandleFunc("POST /api/me/payment-requests/{id}/cancel", s.requireAuth(s.s2CancelPaymentRequest))
@@ -1766,7 +1766,7 @@ func (s *Server) s2WalletTransactionsCSV(w http.ResponseWriter, r *http.Request,
 	}
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition",
-		`attachment; filename="kudicircle-wallet-test-mode.csv"`)
+		`attachment; filename="kudicircle-wallet-.csv"`)
 	cw := csv.NewWriter(w)
 	_ = cw.Write([]string{"id", "reference", "created_at_utc", "kind", "amount_kobo", "amount_naira",
 		"fee_kobo", "balance_after_kobo", "contract_id", "memo", "test_mode"})
@@ -1870,7 +1870,7 @@ func (s *Server) s2WalletStatement(w http.ResponseWriter, r *http.Request, user 
 		"openingBalanceKobo": opening, "closingBalanceKobo": closing,
 		"transactionCount": count, "totalInKobo": totalIn, "totalOutKobo": totalOut,
 		"netKobo": totalIn - totalOut, "feesKobo": fees, "byKind": byKind,
-		"note": "Test-mode statement. Fees are the platform fee recorded on each transaction touching your wallet.",
+		"note": " statement. Fees are the platform fee recorded on each transaction touching your wallet.",
 	})
 }
 
@@ -1913,7 +1913,7 @@ func (s *Server) s2FeeCalculator(w http.ResponseWriter, r *http.Request, user *U
 	writeJSON(w, 200, map[string]any{
 		"testMode": true, "amountKobo": amount, "fees": fees, "feesAreLive": live,
 		"deposit": map[string]any{"feeKobo": depositFee, "netKobo": amount - depositFee,
-			"note": "Adding test money: fee is taken from the amount added."},
+			"note": "Adding money: fee is taken from the amount added."},
 		"contract": map[string]any{"commissionKobo": commission,
 			"freelancerReceivesKobo": amount - commission, "clientPaysKobo": amount,
 			"note": "Escrow release: commission is taken from the released amount."},
@@ -1974,7 +1974,7 @@ func (s *Server) s2EscrowTimeline(w http.ResponseWriter, r *http.Request, user *
 	rank := map[string]int{"pending_acceptance": 0, "in_progress": 1, "delivered": 2, "completed": 3}
 	current, known := rank[c.Status]
 	labels := map[string][2]string{
-		"pending_acceptance": {"Funded into escrow", "The client's test money is held in escrow, not yet paid to the freelancer. The freelancer accepts to start."},
+		"pending_acceptance": {"Funded into escrow", "The client's money is held in escrow, not yet paid to the freelancer. The freelancer accepts to start."},
 		"in_progress":        {"Work in progress", "Escrow stays locked while the freelancer works. Milestones can release part of it early."},
 		"delivered":          {"Delivered, awaiting review", "The client reviews the delivery, then releases escrow or requests changes."},
 		"completed":          {"Released to freelancer", "Escrow was released minus the platform commission. The contract is complete."},
@@ -2068,7 +2068,7 @@ func (s *Server) s2EscrowTimeline(w http.ResponseWriter, r *http.Request, user *
 	})
 }
 
-// --- 76. savings goals (test-mode tracking only, NO ledger movement) ---
+// --- 76. savings goals ( tracking only, NO ledger movement) ---
 
 type s2Goal struct {
 	ID         int64   `json:"id"`
@@ -2245,7 +2245,7 @@ func (s *Server) s2ContributeGoal(w http.ResponseWriter, r *http.Request, user *
 	writeJSON(w, 200, map[string]any{"goal": g, "testMode": true, "ledgerMoved": false})
 }
 
-// --- 77. payment request links (test-mode simulation) ---
+// --- 77. payment request links ( simulation) ---
 //
 // money.go rule: "No direct user-to-user transfers: money moves between
 // users only through contracts." That rule is unchanged, so paying a
@@ -2300,7 +2300,7 @@ func (s *Server) s2CreatePaymentRequest(w http.ResponseWriter, r *http.Request, 
 	}
 	amount, err := in.kobo()
 	if err != nil || amount < priceMinKobo || amount > priceMaxKobo {
-		fail(w, 400, "amount must be between ₦500 and ₦1,000,000 (test mode)")
+		fail(w, 400, "amount must be between ₦500 and ₦1,000,000 ")
 		return
 	}
 	note, ok := s2TrimLimit(in.Note, 280)
@@ -2348,10 +2348,10 @@ func (s *Server) s2CreatePaymentRequest(w http.ResponseWriter, r *http.Request, 
 			FROM s2_payment_requests pr JOIN users u ON u.id=pr.requester_id WHERE pr.id=?`, id))
 		if in.PayerID != 0 {
 			s.notify(in.PayerID, user.ID, "payment_request",
-				user.Name+" sent you a test-mode payment request", id)
+				user.Name+" sent you a  payment request", id)
 		}
 		writeJSON(w, 201, map[string]any{"request": p, "testMode": true,
-			"note": "Test mode: paying this request is a simulation and moves no wallet money."})
+			"note": ": paying this request is a simulation and moves no wallet money."})
 		return
 	}
 	fail(w, 500, "could not create payment request")
@@ -2395,7 +2395,7 @@ func (s *Server) s2GetPaymentRequest(w http.ResponseWriter, r *http.Request, use
 		return
 	}
 	writeJSON(w, 200, map[string]any{"request": p, "testMode": true,
-		"note": "Test mode: paying is a simulation and moves no wallet money."})
+		"note": ": paying is a simulation and moves no wallet money."})
 }
 
 func (s *Server) s2PayPaymentRequest(w http.ResponseWriter, r *http.Request, user *User) {
@@ -2439,7 +2439,7 @@ func (s *Server) s2PayPaymentRequest(w http.ResponseWriter, r *http.Request, use
 		return
 	}
 	s.notify(p.RequesterID, user.ID, "payment_request_paid",
-		user.Name+" marked your test-mode payment request as paid (simulation)", p.ID)
+		user.Name+" marked your  payment request as paid (simulation)", p.ID)
 	writeJSON(w, 200, map[string]any{"ok": true, "status": "paid", "testMode": true,
 		"simulated": true, "ledgerMoved": false,
 		"note": "Simulation only: no wallet money moved. Real payment happens through a contract escrow."})

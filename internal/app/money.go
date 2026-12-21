@@ -1,6 +1,6 @@
 package app
 
-// Test-mode wallet + double-entry ledger for KudiCircle freelancing.
+//  wallet + double-entry ledger for KudiCircle freelancing.
 //
 // Money rules enforced here:
 //   - Integer kobo only; amounts enter the API as decimal strings (max 2dp)
@@ -9,7 +9,7 @@ package app
 //     zero. Rows are never edited or deleted; corrections are reversals.
 //   - Accounts: user wallets, escrow, pending cash-outs, platform wallet,
 //     paid-out, and external test funding (the ONLY account allowed below
-//     zero, since test money is created from it).
+//     zero, since money is created from it).
 //   - Every money action runs in ONE transaction (BEGIN IMMEDIATE via
 //     _txlock=immediate), checks balances/state inside it, and changes
 //     status conditionally (WHERE status = expected) so nothing pays twice.
@@ -531,7 +531,7 @@ func (s *Server) deposit(w http.ResponseWriter, r *http.Request, user *User) {
 	}
 	amount, err := in.kobo()
 	if err != nil || amount < depositMinKobo || amount > depositMaxDay {
-		fail(w, 400, "add between ₦100 and ₦100,000 of test money")
+		fail(w, 400, "add between ₦100 and ₦100,000 of money")
 		return
 	}
 	ipHash, deviceHash := s.requestSignals(r)
@@ -551,7 +551,7 @@ func (s *Server) deposit(w http.ResponseWriter, r *http.Request, user *User) {
 				return nil, 500, "fee settings unavailable"
 			}
 			fee := feeFromBps(amount, fees.DepositBps)
-			txID, err := postLedger(tx, "deposit", user.ID, 0, amount, fee, "Test money added", []ledgerEntry{
+			txID, err := postLedger(tx, "deposit", user.ID, 0, amount, fee, "Money added", []ledgerEntry{
 				{acctExternal, -amount},
 				{userAccount(user.ID), amount - fee},
 				{acctPlatform, fee},
@@ -829,7 +829,7 @@ func (s *Server) adminReviewCashout(w http.ResponseWriter, r *http.Request, user
 			var txID int64
 			if in.Approve {
 				var err error
-				if txID, err = postLedger(tx, "cashout_approve", user.ID, 0, amount, fee, "Cash-out approved (test mode)",
+				if txID, err = postLedger(tx, "cashout_approve", user.ID, 0, amount, fee, "Cash-out approved ",
 					[]ledgerEntry{{acctPending, -amount}, {acctPlatform, fee}, {acctPaidOut, amount - fee}}); err != nil {
 					return nil, 500, "payout failed"
 				}
@@ -843,7 +843,7 @@ func (s *Server) adminReviewCashout(w http.ResponseWriter, r *http.Request, user
 				notifyTx(tx, ownerID, user.ID, "cashout_rejected", "Your cash-out was rejected: "+in.Reason, id)
 			}
 			recordAdminAuditTx(tx, user.ID, "cashout."+newStatus, "cashout", id,
-				fmt.Sprintf("₦%d.%02d (fee ₦%d.%02d, test mode) for user %d. %s",
+				fmt.Sprintf("₦%d.%02d (fee ₦%d.%02d, ) for user %d. %s",
 					amount/100, amount%100, fee/100, fee%100, ownerID, in.Reason))
 			return map[string]any{"ok": true, "id": id, "status": newStatus,
 				"reference": ledgerReferenceTx(tx, txID)}, 200, ""

@@ -523,7 +523,7 @@ func (s *Server) masterAnalytics(w http.ResponseWriter, r *http.Request, user *U
 	}
 	sort.Slice(featureCounts, func(i, j int) bool { return featureCounts[i].Count > featureCounts[j].Count })
 
-	// Work + escrow volume (test mode).
+	// Work + escrow volume .
 	escrowHeld := scalar(`SELECT COALESCE(SUM(MAX(amount_kobo-COALESCE(released_kobo,0)-COALESCE(refunded_kobo,0),0)),0)
 		FROM contracts WHERE status IN (` + escrowHeldStatuses + `)`)
 	work := map[string]int64{

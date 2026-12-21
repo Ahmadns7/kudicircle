@@ -1227,7 +1227,7 @@ function AppInner() {
               className="font-bold text-amber-700 underline-offset-2 hover:underline dark:text-amber-400">
               KudiCircle by MercuReal Tech Solutions
             </a>
-            {' '}· © {new Date().getFullYear()} · Test mode — practice funds only. · <a href="/verify" className="font-bold text-amber-700 underline-offset-2 hover:underline dark:text-amber-400">🔎 Verify a transaction</a>
+            {' '}· © {new Date().getFullYear()} ·  — practice funds only. · <a href="/verify" className="font-bold text-amber-700 underline-offset-2 hover:underline dark:text-amber-400">🔎 Verify a transaction</a>
           </p>
 
         </aside>
@@ -1295,12 +1295,12 @@ function moreCategories(me: User, isStaff: boolean, staffRole: string | null): M
     },
     {
       key: 'money', icon: '👛', title: 'Money',
-      desc: 'Wallet, escrow and fees — test mode',
+      desc: 'Wallet, escrow and fees — ',
       items: [
-        { id: 'wallet', icon: '👛', label: 'Wallet', desc: 'Balance, escrow, history (test mode)', keywords: 'balance cash out deposit', target: { kind: 'wallet' } },
+        { id: 'wallet', icon: '👛', label: 'Wallet', desc: 'Balance, escrow, history ', keywords: 'balance cash out deposit', target: { kind: 'wallet' } },
         { id: 'verify', icon: '🔎', label: 'Verify transaction', desc: 'Check a KC-TXN reference publicly', keywords: 'receipt proof txn invoice qr', href: '/verify' },
         { id: 'fees', icon: '🧾', label: 'Fees', desc: 'What KudiCircle charges, clearly', keywords: 'commission charges pricing', target: { kind: 'fees' } },
-        { id: 'referrals', icon: '🎁', label: 'Referrals', desc: 'Invite friends, earn ₦500 test credit', keywords: 'invite bonus earn', target: profile },
+        { id: 'referrals', icon: '🎁', label: 'Referrals', desc: 'Invite friends, earn ₦500 credit', keywords: 'invite bonus earn', target: profile },
         { id: 'tools-money', icon: '🧰', label: 'Money tools', desc: 'Fee, savings, budget calculators', keywords: 'calculator escrow savings budget loan', target: { kind: 'more', tab: 'tools-money' } },
       ],
     },
@@ -1323,7 +1323,7 @@ function moreCategories(me: User, isStaff: boolean, staffRole: string | null): M
       items: [
         { id: 'discover-hub', icon: '🧭', label: 'Discover hub', desc: 'People, skills & trending', keywords: 'explore search recommendations', target: { kind: 'more', tab: 'discover' } },
         { id: 'tools-discover', icon: '🧰', label: 'Notes, links & tools', desc: 'Private notes, reading list, text tools', keywords: 'notes tasks links timezone units colour', target: { kind: 'more', tab: 'tools-discover' } },
-        { id: 'about', icon: 'ℹ️', label: 'About KudiCircle', desc: 'Who builds it, test-mode note', keywords: 'mercureal founder info', target: { kind: 'more', tab: 'about' } },
+        { id: 'about', icon: 'ℹ️', label: 'About KudiCircle', desc: 'Who builds it,  note', keywords: 'mercureal founder info', target: { kind: 'more', tab: 'about' } },
       ],
     },
     {
@@ -1519,7 +1519,7 @@ function AboutKudiCircle() {
         deleted after 180 days.
       </p>
       <p className="mt-4 text-sm leading-relaxed">
-        KudiCircle is currently in test mode: wallet balances and escrow are
+        KudiCircle is currently in : wallet balances and escrow are
         practice funds until real payments launch through a licensed provider.
       </p>
       <p className="mt-6 border-t border-slate-200 pt-4 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
@@ -2441,9 +2441,9 @@ function MarketplaceView({ me, openChat, goProfile }: { me: User; openChat: (u: 
               {l.sellerId !== me.id && !l.sold && <>
                 <button onClick={() => openChat({ id: l.sellerId, name: l.seller, username: l.username, avatarUrl: l.sellerAvatar } as User)} className={chip}>Message seller</button>
                 {l.priceNaira > 0 && <button onClick={() => void act(async () => {
-                  if (!window.confirm(`Buy "${l.title}" for ₦${l.priceNaira.toLocaleString()}? Test mode — paid from your wallet/Kudi Credit, 3% marketplace commission (waived up to ₦1,000 on a referred seller's first sale).`)) return
+                  if (!window.confirm(`Buy "${l.title}" for ₦${l.priceNaira.toLocaleString()}?  — paid from your wallet/Kudi Credit, 3% marketplace commission (waived up to ₦1,000 on a referred seller's first sale).`)) return
                   await api(`/api/listings/${l.id}/buy`, { method: 'POST', body: JSON.stringify({ useCredit: true, idempotencyKey: crypto.randomUUID() }) })
-                  toast('Purchase complete (test mode)', 'success'); await load()
+                  toast('Purchase complete ', 'success'); await load()
                 }, 'Could not complete purchase')} className={`${btn} ml-auto`}>Buy now</button>}
               </>}
               <ReportBlockMenu targetType="listing" targetId={l.id} ownerId={l.sellerId} meId={me.id} ownerName={l.seller} onBlocked={() => void load()} />

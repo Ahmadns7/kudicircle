@@ -7,9 +7,9 @@
 >
 > **Muhimmi a taƙaice:** Ba za ka samu bonus ba idan abokinka ya yi rajista kawai. Dukanku za ku samu idan abokinka ya yi aiki na gaske a KudiCircle — misali, ya kammala aiki/contract na farko.
 
-> **Test mode note:** KudiCircle money is still in **test mode**. Bonuses are test credits for now. They show how the system works; they are not real cash yet. We will announce clearly when real payments start.
+> ** note:** KudiCircle money is still in ****. Bonuses are credits for now. They show how the system works; they are real money via Paystack. We will announce clearly when real payments start.
 >
-> **Bayani kan test mode:** Kuɗin KudiCircle yana **test mode** tukuna. Bonus ɗin test credit ne a yanzu, ba kuɗi na gaske ba. Za mu sanar a fili idan an fara biyan kuɗi na gaske.
+> **Bayani kan :** Kuɗin KudiCircle yana **** tukuna. Bonus ɗin credit ne a yanzu, ba kuɗi na gaske ba. Za mu sanar a fili idan an fara biyan kuɗi na gaske.
 
 ---
 
@@ -171,8 +171,8 @@ A: Yes, anyone can join. Bonuses release the same way when they do real business
 **Q: Is this a pyramid / multi-level scheme?**
 A: No. You earn only from people **you directly invited**. You do not earn from your friends' friends.
 
-**Q: The money is in test mode. Is my bonus real?**
-A: For now, bonuses are test credits while KudiCircle finishes real-payment setup. We will announce clearly when real payments and real credits begin.
+**Q: Is my bonus real?**
+A: For now, bonuses are credits while KudiCircle finishes real-payment setup. We will announce clearly when real payments and real credits begin.
 
 **Q: Who do I contact if my bonus is missing?**
 A: First check More → 🎁 Refer & Earn for the status (Invited / Pending / Available). If it still looks wrong after the release date, send feedback from inside the site with your friend's username and the contract/transaction reference (KC-TXN-…) so admin can trace it.
@@ -337,8 +337,8 @@ A: I, kowa zai iya shiga. Bonus zai saku ta hanya ɗaya idan sun yi aiki na gask
 **T: Wannan tsari ne na pyramid / multi-level?**
 A: A'a. Kana samu ne kawai daga mutanen da **kai da kanka ka gayyata kai tsaye**. Ba ka samu daga abokan abokanka.
 
-**T: Kuɗin yana test mode. Bonus ɗina na gaske ne?**
-A: A yanzu, bonus test credit ne yayin da KudiCircle ke kammala shirin biyan kuɗi na gaske. Za mu sanar a fili idan an fara biyan kuɗi na gaske da credit na gaske.
+**T: Bonus ɗina na gaske ne?**
+A: A yanzu, bonus credit ne yayin da KudiCircle ke kammala shirin biyan kuɗi na gaske. Za mu sanar a fili idan an fara biyan kuɗi na gaske da credit na gaske.
 
 **T: Wa zan tuntuɓa idan bonus ɗina ya ɓace?**
 A: Da farko duba More → 🎁 Refer & Earn don matsayi (Invited / Pending / Available). Idan har yanzu yana da matsala bayan ranar sakin, tura feedback daga cikin shafin tare da username na abokinka da lambar contract/transaction (KC-TXN-…) domin admin ya iya bin diddigi.

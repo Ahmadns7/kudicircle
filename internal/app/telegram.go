@@ -722,7 +722,7 @@ func (s *Server) telegramHelpText() string {
 🎡 /daily — check-in + quiz (linked)
 📣 /channel — follow @%s for job alerts (+%d pts once, optional)
 📤 /share — profile/job/verify share cards
-💸 /fees — current fees (test mode)
+💸 /fees — current fees 
 📱 Mini App button below opens KudiCircle in Telegram
 💬 In any chat, type @%s jobs — or paste a KC-TXN ID — to share inline
 🤖 /ask — ask Kudi anything (EN/Hausa), or just type
@@ -730,7 +730,7 @@ func (s *Server) telegramHelpText() string {
 👛 /balance · 🔐 /escrow · 🔗 /refer — linked accounts
 🔕 /stop — pause notifications
 
-Money on KudiCircle is currently <b>test mode</b> (test credits only).`+telegramSafetyLine, telegramJobsChannelUsername(), channelFollowPoints, s.telegramBotUsername(), s.telegramBotUsername())
+Money on KudiCircle is currently <b></b> (credits only).`+telegramSafetyLine, telegramJobsChannelUsername(), channelFollowPoints, s.telegramBotUsername(), s.telegramBotUsername())
 }
 
 func (s *Server) telegramStart(ctx context.Context, msg *tgMessage, arg string, link *telegramLink, private bool) {
@@ -742,7 +742,7 @@ func (s *Server) telegramStart(ctx context.Context, msg *tgMessage, arg string, 
 		code := strings.TrimSpace(strings.TrimPrefix(arg, "ref_"))
 		if len(code) >= 4 && len(code) <= 32 {
 			_ = s.telegramSend(ctx, msg.Chat.ID,
-				fmt.Sprintf("🎁 You were invited to KudiCircle! Join with this link and you + your inviter can each earn ₦500 test credit after your first completed contract:\n%s/?ref=%s",
+				fmt.Sprintf("🎁 You were invited to KudiCircle! Join with this link and you + your inviter can each earn ₦500 credit after your first completed contract:\n%s/?ref=%s",
 					telegramSiteBase(), tgEsc(code)),
 				tgButtons([]tgButton{tgURLBtn("🌐 Join KudiCircle", telegramSiteBase()+"/?ref="+code)}))
 			return
@@ -938,7 +938,7 @@ func (s *Server) telegramVerifyReply(ctx context.Context, msg *tgMessage, input 
 			date = date[:10]
 		}
 		_ = s.telegramSend(ctx, msg.Chat.ID, fmt.Sprintf(
-			"✅ <b>Genuine KudiCircle transaction</b>\n\n🧾 <code>%s</code>\nType: %s\nAmount: <b>%s</b>\nFee: %s\nStatus: completed\nDate: %s\n\n⚠️ Test mode — test credits only, not real money.",
+			"✅ <b>Genuine KudiCircle transaction</b>\n\n🧾 <code>%s</code>\nType: %s\nAmount: <b>%s</b>\nFee: %s\nStatus: completed\nDate: %s\n\n⚠️  — credits only, not real money.",
 			tgEsc(ref), tgEsc(strings.ReplaceAll(kind, "_", " ")),
 			tgEsc(formatNaira(gross)), tgEsc(formatNaira(fee)), tgEsc(date)),
 			tgButtons([]tgButton{tgURLBtn("🔎 Verify on site", telegramSiteBase()+"/verify")}))
@@ -968,7 +968,7 @@ func (s *Server) telegramVerifyReply(ctx context.Context, msg *tgMessage, input 
 						date = date[:10]
 					}
 					_ = s.telegramSend(ctx, msg.Chat.ID, fmt.Sprintf(
-						"✅ <b>Genuine KudiCircle invoice</b>\n\n🧾 <code>%s</code>\nTotal: <b>%s</b>\nStatus: %s\nDate: %s\n\n⚠️ Test mode — test credits only.",
+						"✅ <b>Genuine KudiCircle invoice</b>\n\n🧾 <code>%s</code>\nTotal: <b>%s</b>\nStatus: %s\nDate: %s\n\n⚠️  — credits only.",
 						tgEsc(invNumber), tgEsc(formatNaira(total)), tgEsc(status), tgEsc(date)), nil)
 					return
 				}
@@ -1006,7 +1006,7 @@ func (s *Server) telegramJobsReply(ctx context.Context, msg *tgMessage) {
 	if n == 0 {
 		b.WriteString("\nNo open jobs yet — be the first to post one!")
 	}
-	b.WriteString("\nApply safely with escrow on KudiCircle. ⚠️ Test mode.")
+	b.WriteString("\nApply safely with escrow on KudiCircle. ⚠️ .")
 	buttons = append(buttons, []tgButton{tgURLBtn("🌐 Browse all jobs", telegramSiteBase()),
 		tgURLBtn("📣 Job alerts channel", telegramJobsChannelURL())})
 	_ = s.telegramSend(ctx, msg.Chat.ID, b.String(), tgButtons(buttons...))
@@ -1041,7 +1041,7 @@ func (s *Server) telegramServicesReply(ctx context.Context, msg *tgMessage) {
 	if n == 0 {
 		b.WriteString("\nNo active services yet — offer yours on the site!")
 	}
-	b.WriteString("\nHire safely with escrow on KudiCircle. ⚠️ Test mode.")
+	b.WriteString("\nHire safely with escrow on KudiCircle. ⚠️ .")
 	buttons = append(buttons, []tgButton{tgURLBtn("🌐 Browse services", telegramSiteBase())})
 	_ = s.telegramSend(ctx, msg.Chat.ID, b.String(), tgButtons(buttons...))
 }
@@ -1059,7 +1059,7 @@ func (s *Server) telegramFeesText() string {
 • Cash-out fee: <b>%s</b> flat
 • Featured listing: <b>%s</b> for %d days
 
-⚠️ Money is currently <b>test mode</b> — test credits only, no real money, never enter card/bank details.`,
+⚠️ Money is currently <b></b> — credits only, real payments via Paystack, never enter card/bank details.`,
 		bpsPercent(f.CommissionBps), bpsPercent(f.DepositBps),
 		tgEsc(formatNaira(f.CashoutFlatKobo)), tgEsc(formatNaira(f.FeaturedFlatKobo)), f.FeaturedDays)
 }
@@ -1097,7 +1097,7 @@ func (s *Server) telegramAskReply(ctx context.Context, msg *tgMessage, question 
 	}
 	// Assistant markdown -> plain text for Telegram (escaped).
 	answer = strings.ReplaceAll(answer, "**", "")
-	_ = s.telegramSend(ctx, msg.Chat.ID, "🤖 "+tgEsc(answer)+"\n\n<i>Kudi can make mistakes. Money is test mode only.</i>",
+	_ = s.telegramSend(ctx, msg.Chat.ID, "🤖 "+tgEsc(answer)+"\n\n<i>Kudi can make mistakes. Money is  only.</i>",
 		s.mainKeyboard(s.telegramLinkFor(msg.From.ID) != nil))
 }
 
@@ -1111,7 +1111,7 @@ func (s *Server) telegramBalanceReply(ctx context.Context, msg *tgMessage, link 
 	_ = s.db.QueryRow(`SELECT COALESCE(SUM(amount_kobo),0) FROM cashout_requests
 		WHERE user_id=? AND status='pending'`, link.UserID).Scan(&pending)
 	_ = s.telegramSend(ctx, msg.Chat.ID, fmt.Sprintf(
-		"👛 <b>Wallet</b> (@%s)\n\nAvailable: <b>%s</b>\nIn escrow (you funded): %s\nIn escrow (owed to you): %s\nPending cash-out: %s\n\n⚠️ Test mode — test credits only. Money actions happen on the site with step-up security.",
+		"👛 <b>Wallet</b> (@%s)\n\nAvailable: <b>%s</b>\nIn escrow (you funded): %s\nIn escrow (owed to you): %s\nPending cash-out: %s\n\n⚠️  — credits only. Money actions happen on the site with step-up security.",
 		tgEsc(link.Username), tgEsc(formatNaira(available)), tgEsc(formatNaira(held)),
 		tgEsc(formatNaira(earning)), tgEsc(formatNaira(pending))),
 		tgButtons([]tgButton{tgURLBtn("🌐 Open wallet", telegramSiteBase())}))
@@ -1156,7 +1156,7 @@ func (s *Server) telegramEscrowReply(ctx context.Context, msg *tgMessage, link *
 	if n == 0 {
 		b.WriteString("\nNo active escrow contracts. Hire or offer a service to start one!")
 	}
-	b.WriteString("\n⚠️ Test mode. Release/refund actions happen on the site.")
+	b.WriteString("\n⚠️ . Release/refund actions happen on the site.")
 	_ = s.telegramSend(ctx, msg.Chat.ID, b.String(),
 		tgButtons([]tgButton{tgURLBtn("🌐 Open KudiCircle", telegramSiteBase())}))
 }
@@ -1170,7 +1170,7 @@ func (s *Server) telegramReferReply(ctx context.Context, msg *tgMessage, link *t
 	siteLink := telegramSiteBase() + "/?ref=" + code
 	botLink := "https://t.me/" + s.telegramBotUsername() + "?start=ref_" + code
 	_ = s.telegramSend(ctx, msg.Chat.ID, fmt.Sprintf(
-		"🔗 <b>Refer & earn</b>\n\nYour link:\n%s\n\nTelegram invite:\n%s\n\nShare text (copy & forward):\n<i>Join me on KudiCircle — Nigeria's social + freelancing marketplace with escrow. Sign up with my link and we can each earn ₦500 test credit after your first completed contract: %s</i>\n\n<i>Ku shiga KudiCircle tare da ni — kasuwar freelance ta Najeriya mai escrow: %s</i>",
+		"🔗 <b>Refer & earn</b>\n\nYour link:\n%s\n\nTelegram invite:\n%s\n\nShare text (copy & forward):\n<i>Join me on KudiCircle — Nigeria's social + freelancing marketplace with escrow. Sign up with my link and we can each earn ₦500 credit after your first completed contract: %s</i>\n\n<i>Ku shiga KudiCircle tare da ni — kasuwar freelance ta Najeriya mai escrow: %s</i>",
 		tgEsc(siteLink), tgEsc(botLink), tgEsc(siteLink), tgEsc(siteLink)),
 		tgButtons([]tgButton{tgURLBtn("🌐 My referrals", telegramSiteBase())}))
 }

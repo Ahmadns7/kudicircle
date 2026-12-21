@@ -15,7 +15,7 @@
    stars ≥ 4 with text, both parties public; landing + Grow & trust.
    Empty state is honest when none exist yet.
 5. **Payment provider plan** — `docs/payment-provider-plan.md` (plan
-   only; no keys, no real money; Paystack-first recommendation).
+   only; no keys, real payments via Paystack; Paystack-first recommendation).
 6. **Dispute evidence + timeline** — parties/admin upload note/link/
    file evidence (private storage, magic-byte checked, 10MB) on
    disputed contracts; merged chronological timeline; downloads are
@@ -47,4 +47,4 @@
     (`OFFVM_TARGET` in `~/mercureal-chat/backup.env`); private identity
     held by Lee in his password manager. See `deploy/BACKUP.md`.
 
-Money remains test mode throughout. Maintenance/test mode untouched.
+Money remains  throughout. Maintenance/ untouched.

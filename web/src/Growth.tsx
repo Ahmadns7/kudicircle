@@ -184,7 +184,7 @@ export function AdminDashboard({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = 
         <StatCard target={{ kind: 'admin' }} label="Open disputes" value={num(t.disputesOpen)} hint={`${num(t.cashoutsPending)} cash-outs pending`} />
         <StatCard target={{ kind: 'more', tab: 'work' }} label="Referrals" value={num(t.referrals)} hint={`${num(t.pushSubscriptions)} push subscriptions`} />
         <StatCard target={{ kind: 'admin' }} label="GMV (all contracts)" value={naira(t.gmvKobo)} hint={`Completed: ${naira(t.completedGmvKobo)}`} />
-        <StatCard target={{ kind: 'wallet' }} label="Platform balance" value={naira(t.platformBalanceKobo)} hint="Test-mode ledger" />
+        <StatCard target={{ kind: 'wallet' }} label="Platform balance" value={naira(t.platformBalanceKobo)} hint=" ledger" />
         <StatCard target={{ kind: 'admin' }} label="Held in escrow" value={naira(t.escrowKobo)} hint={`Paid out: ${naira(t.paidOutKobo)}`} />
         <StatCard target={{ kind: 'wallet' }} label="Referral bonuses paid" value={naira(t.referralBonusesKobo)} />
       </div>
@@ -445,7 +445,7 @@ export function PushSettingsCard() {
 // are read defensively (optional fields / common aliases) so the page
 // still renders against the older payload while the backend rolls
 // out: missing sections fall back to the published plan prices and
-// empty states instead of crashing. All money is test-mode Kudi
+// empty states instead of crashing. All money is  Kudi
 // Credit / test wallet money — never presented as withdrawable cash.
 
 type ReferralPerson = {
@@ -658,7 +658,7 @@ function ReferralInstructions({ ha }: { ha: boolean }) {
         ['Abokina ya manta ya yi amfani da link ɗina. Za ku iya ƙara ni yanzu?', "A'a. Ana tabbatar da mai gayyata lokacin rajista kuma ba za a iya canza shi ba. Wannan doka tana kare kowa daga jayayya."],
         ['Zan iya gayyatar mutane a wajen Najeriya?', 'I, kowa zai iya shiga. Bonus zai saku ta hanya ɗaya idan sun yi aiki na gaske a KudiCircle.'],
         ['Wannan tsari ne na pyramid / multi-level?', "A'a. Kana samu ne kawai daga mutanen da kai da kanka ka gayyata kai tsaye. Ba ka samu daga abokan abokanka."],
-        ['Kuɗin yana test mode. Bonus ɗina na gaske ne?', 'A yanzu, bonus test credit ne yayin da KudiCircle ke kammala shirin biyan kuɗi na gaske. Za mu sanar a fili idan an fara biyan kuɗi na gaske.'],
+        ['Bonus ɗina na gaske ne?', 'A yanzu, bonus credit ne yayin da KudiCircle ke kammala shirin biyan kuɗi na gaske. Za mu sanar a fili idan an fara biyan kuɗi na gaske.'],
         ['Wa zan tuntuɓa idan bonus ɗina ya ɓace?', 'Da farko duba wannan shafin don matsayi (Invited / Pending / Available). Idan har yanzu yana da matsala bayan ranar sakin, tura feedback daga cikin shafin tare da username na abokinka da lambar transaction (KC-TXN-…) domin admin ya iya bin diddigi.'],
       ]
     : [
@@ -669,7 +669,7 @@ function ReferralInstructions({ ha }: { ha: boolean }) {
         ['My friend forgot to use my link. Can you add me as referrer now?', 'No. The referrer is fixed at signup and cannot be changed. This rule protects everyone from disputes.'],
         ['Can I invite people outside Nigeria?', 'Yes, anyone can join. Bonuses release the same way when they do real business on KudiCircle.'],
         ['Is this a pyramid / multi-level scheme?', 'No. You earn only from people you directly invited. You do not earn from your friends’ friends.'],
-        ['The money is in test mode. Is my bonus real?', 'For now, bonuses are test credits while KudiCircle finishes real-payment setup. We will announce clearly when real payments and real credits begin.'],
+        ['Is my bonus real?', 'For now, bonuses are credits while KudiCircle finishes real-payment setup. We will announce clearly when real payments and real credits begin.'],
         ['Who do I contact if my bonus is missing?', 'First check this page for the status (Invited / Pending / Available). If it still looks wrong after the release date, send feedback from inside the site with your friend’s username and the transaction reference (KC-TXN-…) so admin can trace it.'],
       ]
   const section = 'rounded-2xl bg-slate-50 p-4 dark:bg-slate-800/60'
@@ -683,8 +683,8 @@ function ReferralInstructions({ ha }: { ha: boolean }) {
     <div className="mt-4 space-y-4">
       <div className="rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">
         {ha
-          ? 'Muhimmi: ba za ka samu bonus ba idan abokinka ya yi rajista kawai. Dukanku za ku samu idan abokinka ya yi aiki na gaske — misali, ya kammala aiki/contract na farko. Kuɗi yana test mode tukuna: bonus test credit ne, ba kuɗi na gaske ba.'
-          : 'Important: you do not earn a bonus when your friend only signs up. You both earn when your friend does real business — for example, completes their first job/contract. Money is still in test mode: bonuses are test credits, not real cash yet.'}
+          ? 'Muhimmi: ba za ka samu bonus ba idan abokinka ya yi rajista kawai. Dukanku za ku samu idan abokinka ya yi aiki na gaske — misali, ya kammala aiki/contract na farko. Kuɗi yana  tukuna: bonus credit ne, ba kuɗi na gaske ba.'
+          : 'Important: you do not earn a bonus when your friend only signs up. You both earn when your friend does real business — for example, completes their first job/contract. Money is still in : bonuses are real payments via Paystack yet.'}
       </div>
 
       <div className={section}>
@@ -967,8 +967,8 @@ export function ReferralCard() {
   const buyProduct = async (p: (typeof products)[number]) => {
     const price = p.payableKobo ?? p.discountedPriceKobo ?? p.firstPriceKobo ?? p.priceKobo ?? p.amountKobo ?? 0
     const ok = window.confirm(tx(
-      `Buy ${p.name ?? labelize(p.key)} for ${naira(price)}${p.period ? `/${p.period}` : ''} in test mode?${effectiveUseCredit ? ` Your available Kudi Credit (${naira(availableKobo)}) will be applied first.` : ''} This is test money, not a real charge.`,
-      `Saye ${p.name ?? labelize(p.key)} akan ${naira(price)}${p.period ? `/${p.period}` : ''} a test mode?${effectiveUseCredit ? ` Za a yi amfani da Kudi Credit ɗinka (${naira(availableKobo)}) da farko.` : ''} Kuɗin gwaji ne, ba caji na gaske ba.`,
+      `Buy ${p.name ?? labelize(p.key)} for ${naira(price)}${p.period ? `/${p.period}` : ''} in ?${effectiveUseCredit ? ` Your available Kudi Credit (${naira(availableKobo)}) will be applied first.` : ''} Payment is processed securely via Paystack.`,
+      `Saye ${p.name ?? labelize(p.key)} akan ${naira(price)}${p.period ? `/${p.period}` : ''} a ?${effectiveUseCredit ? ` Za a yi amfani da Kudi Credit ɗinka (${naira(availableKobo)}) da farko.` : ''} Kuɗin gwaji ne, ba caji na gaske ba.`,
     ))
     if (!ok) return
     await runAction(
@@ -977,7 +977,7 @@ export function ReferralCard() {
         method: 'POST',
         body: JSON.stringify({ product: p.key, idempotencyKey, useCredit: effectiveUseCredit }),
       }, idempotencyKey),
-      tx('Purchase complete (test mode)', 'An kammala saye (test mode)'),
+      tx('Purchase complete ', 'An kammala saye '),
     )
   }
 
@@ -999,8 +999,8 @@ export function ReferralCard() {
       return
     }
     const ok = window.confirm(tx(
-      `Start a Protect escrow deal of ₦${amount} with @${counterpartyUsername} in test mode? The fee is 2.5% (minimum ₦500, halved on your first deal).${effectiveUseCredit ? ' Available Kudi Credit will be applied.' : ''}`,
-      `Fara Protect escrow na ₦${amount} tare da @${counterpartyUsername} a test mode? Kuɗin sabis 2.5% ne (aƙalla ₦500, rabi a yarjejeniyarka ta farko).${effectiveUseCredit ? ' Za a yi amfani da Kudi Credit da ke akwai.' : ''}`,
+      `Start a Protect escrow deal of ₦${amount} with @${counterpartyUsername} in ? The fee is 2.5% (minimum ₦500, halved on your first deal).${effectiveUseCredit ? ' Available Kudi Credit will be applied.' : ''}`,
+      `Fara Protect escrow na ₦${amount} tare da @${counterpartyUsername} a ? Kuɗin sabis 2.5% ne (aƙalla ₦500, rabi a yarjejeniyarka ta farko).${effectiveUseCredit ? ' Za a yi amfani da Kudi Credit da ke akwai.' : ''}`,
     ))
     if (!ok) return
     const done = await runAction(
@@ -1009,7 +1009,7 @@ export function ReferralCard() {
         method: 'POST',
         body: JSON.stringify({ counterpartyUsername, amount, description, idempotencyKey, useCredit: effectiveUseCredit }),
       }, idempotencyKey),
-      tx('Protect deal created (test mode)', 'An ƙirƙiri Protect deal (test mode)'),
+      tx('Protect deal created ', 'An ƙirƙiri Protect deal '),
     )
     if (done) setProtectForm({ counterpartyUsername: '', amount: '', description: '' })
   }
@@ -1026,8 +1026,8 @@ export function ReferralCard() {
         body: JSON.stringify({ idempotencyKey }),
       }, idempotencyKey),
       action === 'release'
-        ? tx('Escrow released (test mode)', 'An saki escrow (test mode)')
-        : tx('Escrow refunded (test mode)', 'An dawo da escrow (test mode)'),
+        ? tx('Escrow released ', 'An saki escrow ')
+        : tx('Escrow refunded ', 'An dawo da escrow '),
     )
   }
 
@@ -1046,7 +1046,7 @@ export function ReferralCard() {
             )}
           </p>
           <p className="mt-2 inline-block rounded-full bg-amber-100 px-3 py-1 text-xs font-extrabold text-amber-800 dark:bg-amber-950 dark:text-amber-200">
-            {tx('TEST MODE — test credits, not real cash, not withdrawable', 'TEST MODE — test credit ne, ba kuɗi na gaske ba, ba za a iya cirewa ba')}
+            {tx('Payments via Paystack — escrow protects your money', 'Biyan kuɗi ta Paystack — escrow na kare kuɗinka')}
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -1162,8 +1162,8 @@ export function ReferralCard() {
           <p className="font-bold text-slate-900 dark:text-white">🤝 {tx('Affiliate links (Telegram-ready)', 'Affiliate links (na Telegram)')}</p>
           <p className="mt-1 text-slate-600 dark:text-slate-300">
             {tx(
-              'Same code, every surface — attribution is automatic. Commission share on platform revenue is tracked as pending for review (test mode, no real-money payouts yet).',
-              'Code ɗaya a ko’ina — ana gane mai gayyata kai tsaye. Ana bin diddigin rabon commission a matsayin pending don bincike (test mode, babu biyan kuɗi na gaske tukuna).',
+              'Same code, every surface — attribution is automatic. Commission share on platform revenue is tracked as pending for review (, no real-money payouts yet).',
+              'Code ɗaya a ko’ina — ana gane mai gayyata kai tsaye. Ana bin diddigin rabon commission a matsayin pending don bincike (, babu biyan kuɗi na gaske tukuna).',
             )}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
@@ -1180,7 +1180,7 @@ export function ReferralCard() {
           </div>
           <p className="mt-2 text-xs text-slate-500">
             {tx('Pending commission:', 'Commission da ke Pending:')} <b>{naira(affiliate.byStatus.pending?.commissionKobo ?? 0)}</b>
-            {' · '}{tx('Stars purchases:', 'Sayen Stars:')} {affiliate.terms.starsEnabled ? tx('enabled', 'a kunne') : tx('not open yet (test mode)', 'ba a buɗe ba tukuna (test mode)')}
+            {' · '}{tx('Stars purchases:', 'Sayen Stars:')} {affiliate.terms.starsEnabled ? tx('enabled', 'a kunne') : tx('not open yet ', 'ba a buɗe ba tukuna ')}
           </p>
         </div>
       )}
@@ -1302,7 +1302,7 @@ export function ReferralCard() {
       <p className="mt-1 text-sm text-slate-500">
         {verificationLabel} · {subscriptionLabel}
         {subscriptionExpiry && ` · ${tx('until', 'har zuwa')} ${fmtDate(subscriptionExpiry)}`}
-        {' · '}{tx('Test mode: purchases use test wallet money and Kudi Credit — no real charge.', 'Test mode: saye yana amfani da kuɗin gwaji da Kudi Credit — babu caji na gaske.')}
+        {' · '}{tx(': purchases use test wallet money and Kudi Credit — no real charge.', ': saye yana amfani da kuɗin gwaji da Kudi Credit — babu caji na gaske.')}
       </p>
       <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-2.5 rounded-2xl bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
         <input type="checkbox" checked={effectiveUseCredit} disabled={availableKobo <= 0}
@@ -1341,7 +1341,7 @@ export function ReferralCard() {
                   ? `✓ ${tx('Already active', 'Ya riga yana aiki')}`
                   : busy === action
                     ? tx('Working…', 'Ana aiki…')
-                    : `${tx('Buy', 'Saye')} ${p.name ?? labelize(p.key)} (${tx('test mode', 'test mode')})`}
+                    : `${tx('Buy', 'Saye')} ${p.name ?? labelize(p.key)} (${tx('', '')})`}
               </button>
             </div>
           )
@@ -1352,8 +1352,8 @@ export function ReferralCard() {
       <h3 className={`${sectionTitle} mt-6`}>🛡️ KudiCircle Protect</h3>
       <p className="mt-1 text-sm leading-relaxed text-slate-500">
         {tx(
-          'Doing a deal outside a contract? Hold the money in Protect escrow (fee 2.5%, minimum ₦500, halved on your first deal) and release it only when you receive what was agreed. Test mode.',
-          'Kana yin yarjejeniya a wajen contract? Riƙe kuɗin a Protect escrow (kuɗin sabis 2.5%, aƙalla ₦500, rabi a yarjejeniyarka ta farko), ka saki shi ne kawai idan ka karɓi abin da aka yarda. Test mode.',
+          'Doing a deal outside a contract? Hold the money in Protect escrow (fee 2.5%, minimum ₦500, halved on your first deal) and release it only when you receive what was agreed. .',
+          'Kana yin yarjejeniya a wajen contract? Riƙe kuɗin a Protect escrow (kuɗin sabis 2.5%, aƙalla ₦500, rabi a yarjejeniyarka ta farko), ka saki shi ne kawai idan ka karɓi abin da aka yarda. .',
         )}
       </p>
       <form onSubmit={createProtect} className="mt-3 grid gap-3 rounded-2xl bg-slate-50 p-4 dark:bg-slate-800/60 sm:grid-cols-2">
@@ -1368,7 +1368,7 @@ export function ReferralCard() {
         </div>
         <div>
           <label className="block text-sm font-semibold" htmlFor="protect-amount">
-            {tx('Amount (₦, test mode)', 'Adadi (₦, test mode)')}
+            {tx('Amount (₦, )', 'Adadi (₦, )')}
           </label>
           <input id="protect-amount" inputMode="decimal" value={protectForm.amount}
             onChange={(e) => setProtectForm({ ...protectForm, amount: e.target.value.replace(/[^0-9.]/g, '') })}

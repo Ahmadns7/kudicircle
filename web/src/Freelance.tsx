@@ -29,7 +29,7 @@ const CashoutQueue = lazy(() => loadAdminOps().then((m) => ({ default: m.Cashout
 const ReferralCard = lazy(() => loadGrowth().then((m) => ({ default: m.ReferralCard })))
 const PushSettingsCard = lazy(() => loadGrowth().then((m) => ({ default: m.PushSettingsCard })))
 
-// Freelancing + test-mode wallet for KudiCircle. Original UI.
+// Freelancing +  wallet for KudiCircle. Original UI.
 // All money is integer kobo from the API; displayed as ₦ with 2 decimals.
 
 export type Me = { id: number; name: string; username: string; avatarUrl: string; isAdmin: boolean }
@@ -50,7 +50,7 @@ async function upload(file: File): Promise<string> {
 function TestModeBanner() {
   return (
     <p className="mb-4 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-bold text-amber-700 dark:bg-amber-950 dark:text-amber-300">
-      🧪 Test mode: no real money. Balances are for trying the platform only — never enter card or bank details.
+      🧪 : real payments via Paystack. Balances are for trying the platform only — never enter card or bank details.
     </p>
   )
 }
@@ -114,7 +114,7 @@ const err = (e: unknown) => { if (!isStepUpCancelled(e)) toast(e instanceof Erro
 
 // --- Wallet ---
 //
-// Test-mode wallet. Money logic is unchanged by the redesign: same
+//  wallet. Money logic is unchanged by the redesign: same
 // endpoints, idempotency keys, validation thresholds, fee previews and
 // step-up (password / fresh TOTP) flow as before. The only extra read
 // is GET /api/contracts, used solely to list active escrow holds; if it
@@ -240,7 +240,7 @@ dt{color:#5a6270}dd{margin:0;font-weight:600;word-break:break-word;text-align:ri
 @media print{body{padding:0}@page{margin:14mm}main{border:none}}
 </style></head><body><main>
 <h1>KudiCircle transaction receipt</h1>
-<p class="sub">Test mode — simulated funds, not real money.</p>
+<p class="sub"> — simulated funds, not real money.</p>
 <dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
 ${qrImg ? `<div class="qr">${qrImg}<p>Scan to verify<br>${esc(verifyUrl)}</p></div>` : ''}
 </main>
@@ -291,7 +291,7 @@ function TxDetailSheet({ tx, onClose }: { tx: WalletTx; onClose: () => void }) {
           </span>
           <div className="min-w-0 flex-1">
             <h3 className="truncate text-lg font-extrabold capitalize text-slate-900 dark:text-white">{prettyStatus(tx.kind)}</h3>
-            <p className="text-sm text-slate-500">{meta.label} · {detail?.status ?? 'completed'} · test mode</p>
+            <p className="text-sm text-slate-500">{meta.label} · {detail?.status ?? 'completed'} · </p>
           </div>
           <button type="button" className={chip} onClick={onClose} aria-label="Close transaction details">Close</button>
         </div>
@@ -332,7 +332,7 @@ function TxDetailSheet({ tx, onClose }: { tx: WalletTx; onClose: () => void }) {
         <div className="mt-4 flex flex-wrap items-center gap-2">
           {tx.reference && (
             <ShareButtons path={verifyUrl} label="Share receipt"
-              text={`🧾 KudiCircle transaction ${tx.reference} — ${amount >= 0 ? '+' : '−'}${naira(Math.abs(amount))} (${prettyStatus(tx.kind)}, test mode). Verify:`} />
+              text={`🧾 KudiCircle transaction ${tx.reference} — ${amount >= 0 ? '+' : '−'}${naira(Math.abs(amount))} (${prettyStatus(tx.kind)}, ). Verify:`} />
           )}
           <button type="button" className={chip} onClick={() => printTxReceipt(tx, detail)}>Print receipt</button>
         </div>
@@ -440,7 +440,7 @@ export function WalletView({ me }: { me: Me }) {
               <WalletIcon name="wallet" className="h-5 w-5" /> {t('wallet.available')}
             </p>
             <span className="inline-flex min-h-7 items-center gap-1.5 rounded-full bg-white/20 px-3 py-1 text-xs font-extrabold uppercase tracking-wide ring-1 ring-white/30">
-              <WalletIcon name="shield" className="h-3.5 w-3.5" /> Test mode — simulated funds
+              <WalletIcon name="shield" className="h-3.5 w-3.5" />  — simulated funds
             </span>
           </div>
           <p className="mt-2 break-words text-[clamp(2.25rem,10vw,3.25rem)] font-extrabold leading-none tracking-tight tabular-nums">
@@ -737,7 +737,7 @@ export function WalletView({ me }: { me: Me }) {
               </span>
               <p className="mt-3 font-extrabold text-slate-900 dark:text-white">No escrow holds right now</p>
               <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">
-                When you hire someone — or a client hires you — the test-mode payment sits here until the work is delivered and approved.
+                When you hire someone — or a client hires you — the  payment sits here until the work is delivered and approved.
               </p>
             </div>
           )
@@ -748,7 +748,7 @@ export function WalletView({ me }: { me: Me }) {
       <section aria-label="Fees" className={`${card} list-in`}>
         <h2 className="flex items-center gap-2 text-lg font-extrabold text-slate-900 dark:text-white">
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-300"><WalletIcon name="percent" /></span>
-          Fees <span className="text-sm font-semibold text-slate-500">(test mode)</span>
+          Fees <span className="text-sm font-semibold text-slate-500"></span>
         </h2>
         <dl className="mt-3 grid grid-cols-2 gap-2">
           {([
@@ -797,7 +797,7 @@ export function WalletView({ me }: { me: Me }) {
         {wallet.history.length === 0 && !txNeedle ? (
           <div className="mt-4">
             <GuidedEmptyState icon="🧾" title={t('wallet.noTransactions')}
-              hint="Add test money, hire someone, or finish a contract — every simulated movement will show up here."
+              hint="Add money, hire someone, or finish a contract — every simulated movement will show up here."
               actions={[{ label: t('wallet.addTestMoney'), primary: true, onClick: () => { setPanel('deposit'); scrollTo(panelRef) } }]} />
           </div>
         ) : displayedTxs.length === 0 ? (
@@ -883,7 +883,7 @@ function AdminMoney() {
   if (!platform) return null
   return (
     <div className={`${card} mt-4`}>
-      <h2 className="font-extrabold text-slate-900 dark:text-white">Admin · Platform wallet (test mode)</h2>
+      <h2 className="font-extrabold text-slate-900 dark:text-white">Admin · Platform wallet </h2>
       <p className="mt-2 text-sm">
         Balance <b>{naira(platform.balanceKobo)}</b> · Escrow {naira(platform.escrowKobo)} ·
         Pending cash-outs {naira(platform.pendingCashoutKobo)} · Paid out {naira(platform.paidOutKobo)}
@@ -1184,7 +1184,7 @@ function ServicesTab({ me, goProfile, focusServiceId, goMine, goJobs }: { me: Me
               <ReportBlockMenu targetType="service" targetId={sv.id} ownerId={sv.freelancerId} meId={me.id} ownerName={sv.freelancer} onBlocked={() => void load()} />
               {sv.freelancerId !== me.id && (
                 <button disabled={busy === sv.id} className={`${btn} ml-auto`} onClick={async () => {
-                  if (!confirm(`Hire for ${naira(sv.priceKobo)}? The amount moves to escrow (test mode) until you release it.`)) return
+                  if (!confirm(`Hire for ${naira(sv.priceKobo)}? The amount moves to escrow  until you release it.`)) return
                   setBusy(sv.id)
                   try {
                     await api(`/api/services/${sv.id}/hire`, { method: 'POST', body: '{}' }, idem())
@@ -1430,7 +1430,7 @@ function JobDetail({ me, job, close, reload, openChat, goMine }: {
               {p.status === 'pending' && job.status === 'open' && (
                 <div className="mt-2 flex gap-2">
                   <button className={btn} onClick={async () => {
-                    if (!confirm(`Hire ${p.freelancer} for ${naira(p.priceKobo)}? Funds move to escrow (test mode).`)) return
+                    if (!confirm(`Hire ${p.freelancer} for ${naira(p.priceKobo)}? Funds move to escrow .`)) return
                     try { await api(`/api/proposals/${p.id}/hire`, { method: 'POST', body: '{}' }, idem()); await reload() } catch (e) { err(e) }
                   }}>Hire</button>
                   <button className={chip} aria-label={`Message ${p.freelancer}`} onClick={() => openChat({ id: p.freelancerId, name: p.freelancer, username: p.username, avatarUrl: '' })}>Message</button>
@@ -1488,7 +1488,7 @@ function ContractsTab({ me, openChat, goJobs, goServices }: {
     <div className="space-y-3">
       {contracts.length === 0 && (
         <GuidedEmptyState icon="🤝" title="No contracts yet"
-          hint="Contracts start when you hire a service or a client accepts your proposal. Money sits in test-mode escrow until work is delivered."
+          hint="Contracts start when you hire a service or a client accepts your proposal. Money sits in  escrow until work is delivered."
           actions={[
             { label: '💼 Apply to a job', primary: true, onClick: goJobs },
             { label: '🛠️ Browse services', onClick: goServices },

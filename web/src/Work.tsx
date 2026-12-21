@@ -355,7 +355,7 @@ function ContractsPanel({ user }: { user: any }) {
                   onChange={(e) => setTip({ ...tip, note: e.target.value })} />
                 <button className={btn} onClick={() => void act(
                   () => post(`/api/contracts/${id}/tip`, tip, newKey()),
-                  'Tip sent from your wallet (test mode)', refreshAll)}>Send tip</button>
+                  'Tip sent from your wallet ', refreshAll)}>Send tip</button>
               </div>
             )}
             {isClient && contract.status === 'delivered' &&

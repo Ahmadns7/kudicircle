@@ -1,7 +1,7 @@
 package app
 
-// Full referral plan (test mode): expiring non-withdrawable Kudi Credit,
-// cooling periods, tiers, caps, anti-fraud review/clawback, and test-mode
+// Full referral plan : expiring non-withdrawable Kudi Credit,
+// cooling periods, tiers, caps, anti-fraud review/clawback, and 
 // product triggers. Credit lives in lots + a separate ledger account
 // (credit:<user>) so it can never be cashed out or transferred.
 
@@ -222,7 +222,7 @@ func createReferralRewardTx(tx *sql.Tx, refereeID int64, trigger, sourceRef stri
 		}
 	}
 	// Monthly programme budget: ≤15% of previous month platform revenue.
-	// Test mode with no prior revenue: do not block measurement.
+	//  with no prior revenue: do not block measurement.
 	var prevRevenue int64
 	_ = tx.QueryRow(`SELECT COALESCE(SUM(fee_kobo),0) FROM ledger_transactions
 		WHERE created_at>=datetime('now','start of month','-1 month')
@@ -501,7 +501,7 @@ func processReferralRewardsTx(tx *sql.Tx) {
 			_, _ = tx.Exec(`UPDATE kudi_credit_lots SET status='available',available_at=datetime('now'),expires_at=? WHERE id=?`, expires, l.id)
 			if l.amt > 0 {
 				_, _ = postLedger(tx, "referral_credit", l.user, 0, l.amt, 0,
-					"Kudi Credit released ("+d.trigger+", test mode, expires in 90 days)",
+					"Kudi Credit released ("+d.trigger+", , expires in 90 days)",
 					[]ledgerEntry{{acctExternal, -l.amt}, {creditAccount(l.user), l.amt}})
 			}
 			actor := d.referee
@@ -603,7 +603,7 @@ func restoreCreditTx(tx *sql.Tx, userID, amount int64, source string) error {
 		return err
 	}
 	_, err := postLedger(tx, "kudi_credit_restore", userID, 0, amount, 0,
-		"Kudi Credit restored after refund (test mode)",
+		"Kudi Credit restored after refund ",
 		[]ledgerEntry{{acctPlatform, -amount}, {creditAccount(userID), amount}})
 	return err
 }
@@ -723,11 +723,11 @@ func (s *Server) referralPurchase(w http.ResponseWriter, r *http.Request, user *
 			}
 			walletDue := price - creditSpent
 			if balanceTx(tx, userAccount(user.ID)) < walletDue {
-				return nil, 400, "insufficient wallet balance (test mode) — deposit test funds or use Kudi Credit"
+				return nil, 400, "insufficient wallet balance  — deposit test funds or use Kudi Credit"
 			}
 			if walletDue > 0 {
 				if _, err := postLedger(tx, "referral_product_purchase", user.ID, 0, walletDue, walletDue,
-					p.Name+" (test mode)", []ledgerEntry{{userAccount(user.ID), -walletDue}, {acctPlatform, walletDue}}); err != nil {
+					p.Name+" ", []ledgerEntry{{userAccount(user.ID), -walletDue}, {acctPlatform, walletDue}}); err != nil {
 					return nil, 400, "insufficient balance"
 				}
 			}
@@ -829,7 +829,7 @@ func (s *Server) buyListing(w http.ResponseWriter, r *http.Request, user *User) 
 			}
 			walletDue := amount - creditSpent
 			if balanceTx(tx, userAccount(user.ID)) < walletDue {
-				return nil, 400, "insufficient wallet balance (test mode)"
+				return nil, 400, "insufficient wallet balance "
 			}
 			entries := []ledgerEntry{{userAccount(sellerID), amount - (commission - waived)}}
 			if walletDue > 0 {
@@ -844,7 +844,7 @@ func (s *Server) buyListing(w http.ResponseWriter, r *http.Request, user *User) 
 				entries = append(entries, ledgerEntry{acctPlatform, commission - waived})
 			}
 			if _, err := postLedger(tx, "marketplace_sale", user.ID, 0, amount, commission-waived,
-				"Marketplace sale (test mode)", entries); err != nil {
+				"Marketplace sale ", entries); err != nil {
 				return nil, 400, "payment failed"
 			}
 			res, err := tx.Exec(`INSERT INTO marketplace_orders(listing_id,buyer_id,seller_id,amount_kobo,commission_kobo,commission_waived_kobo,credit_kobo)
@@ -860,7 +860,7 @@ func (s *Server) buyListing(w http.ResponseWriter, r *http.Request, user *User) 
 					return nil, 500, "referral reward failed"
 				}
 			}
-			notifyTx(tx, sellerID, user.ID, "marketplace_sale", "Your marketplace listing sold (test mode).", orderID)
+			notifyTx(tx, sellerID, user.ID, "marketplace_sale", "Your marketplace listing sold .", orderID)
 			return map[string]any{"ok": true, "orderId": orderID, "amountKobo": amount,
 				"commissionKobo": commission - waived, "commissionWaivedKobo": waived,
 				"creditKobo": creditSpent, "testMode": true}, 200, ""
@@ -890,7 +890,7 @@ func (s *Server) refundMarketplaceOrder(w http.ResponseWriter, r *http.Request, 
 			if status != "completed" {
 				return nil, 409, "order is not completed"
 			}
-			if _, err := postLedger(tx, "marketplace_refund", user.ID, 0, amount, 0, "Marketplace refund (test mode)",
+			if _, err := postLedger(tx, "marketplace_refund", user.ID, 0, amount, 0, "Marketplace refund ",
 				[]ledgerEntry{{userAccount(sellerID), -(amount - commission)}, {acctPlatform, -commission + creditAmt}, {userAccount(buyerID), amount - creditAmt}}); err != nil {
 				return nil, 400, "refund failed — seller/platform balance insufficient"
 			}
@@ -925,7 +925,7 @@ func (s *Server) createProtectDeal(w http.ResponseWriter, r *http.Request, user 
 	}
 	amount, err := amountInput{Amount: in.Amount, AmountKobo: in.AmountKobo}.kobo()
 	if err != nil || amount < 10000 || amount > 100_000_000 {
-		fail(w, 400, "amount must be ₦100–₦1,000,000 (test mode)")
+		fail(w, 400, "amount must be ₦100–₦1,000,000 ")
 		return
 	}
 	s.runMoney(w, r, user, "protect_create", idempotencyKey(r, in.IdempotencyKey),
@@ -961,7 +961,7 @@ func (s *Server) createProtectDeal(w http.ResponseWriter, r *http.Request, user 
 			}
 			walletDue := total - creditSpent
 			if balanceTx(tx, userAccount(user.ID)) < walletDue {
-				return nil, 400, "insufficient wallet balance (test mode)"
+				return nil, 400, "insufficient wallet balance "
 			}
 			entries := []ledgerEntry{{acctEscrow, amount}, {acctPlatform, fee - discount}}
 			if walletDue > 0 {
@@ -971,7 +971,7 @@ func (s *Server) createProtectDeal(w http.ResponseWriter, r *http.Request, user 
 				entries = append(entries, ledgerEntry{acctPlatform, -creditSpent})
 			}
 			if _, err := postLedger(tx, "protect_escrow_fund", user.ID, 0, total, fee-discount,
-				"KudiCircle Protect escrow funded (test mode)", entries); err != nil {
+				"KudiCircle Protect escrow funded ", entries); err != nil {
 				return nil, 400, "funding failed"
 			}
 			desc := strings.TrimSpace(in.Description)
@@ -985,7 +985,7 @@ func (s *Server) createProtectDeal(w http.ResponseWriter, r *http.Request, user 
 			}
 			dealID, _ := res.LastInsertId()
 			notifyTx(tx, counterpartyID, user.ID, "protect_escrow",
-				fmt.Sprintf("A KudiCircle Protect escrow of %s was funded for you (test mode).", formatNaira(amount)), dealID)
+				fmt.Sprintf("A KudiCircle Protect escrow of %s was funded for you .", formatNaira(amount)), dealID)
 			return map[string]any{"ok": true, "dealId": dealID, "amountKobo": amount,
 				"feeKobo": fee - discount, "feeDiscountKobo": discount, "creditKobo": creditSpent,
 				"status": "funded", "testMode": true}, 201, ""
@@ -1018,7 +1018,7 @@ func (s *Server) settleProtectDeal(w http.ResponseWriter, r *http.Request, user 
 					return nil, 403, "only the creator or an admin can release"
 				}
 				if _, err := postLedger(tx, "protect_escrow_release", user.ID, 0, amount, 0,
-					"KudiCircle Protect released (test mode)",
+					"KudiCircle Protect released ",
 					[]ledgerEntry{{acctEscrow, -amount}, {userAccount(counterpartyID), amount}}); err != nil {
 					return nil, 500, "release failed"
 				}
@@ -1037,7 +1037,7 @@ func (s *Server) settleProtectDeal(w http.ResponseWriter, r *http.Request, user 
 				return nil, 403, "only the counterparty or an admin can refund"
 			}
 			if _, err := postLedger(tx, "protect_escrow_refund", user.ID, 0, amount+fee, 0,
-				"KudiCircle Protect refunded (test mode)",
+				"KudiCircle Protect refunded ",
 				[]ledgerEntry{{acctEscrow, -amount}, {acctPlatform, -fee + creditAmt}, {userAccount(creatorID), amount + fee - creditAmt}}); err != nil {
 				return nil, 500, "refund failed"
 			}
@@ -1222,7 +1222,7 @@ func (s *Server) adminReviewVerificationOrder(w http.ResponseWriter, r *http.Req
 			Scan(&walletAmt, &creditAmt, &sourceRef)
 		if walletAmt > 0 {
 			_, _ = postLedger(tx, "verification_refund", userID, 0, walletAmt, 0,
-				"Verification order rejected — refund (test mode)",
+				"Verification order rejected — refund ",
 				[]ledgerEntry{{acctPlatform, -walletAmt}, {userAccount(userID), walletAmt}})
 		}
 		_ = restoreCreditTx(tx, userID, creditAmt, "verification_refund")

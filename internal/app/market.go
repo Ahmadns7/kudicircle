@@ -13,7 +13,7 @@ package app
 //  8. Seller levels, success score, response stats  (Fiverr/Upwork)
 //  9. Earnings analytics dashboard                  (Upwork/Guru)
 // 10. Custom offers (direct hire / quotes)          (Fiverr/Contra)
-// Test-mode money only; all movement goes through the ledger in money.go.
+//  money only; all movement goes through the ledger in money.go.
 
 import (
 	"database/sql"
@@ -865,7 +865,7 @@ func (s *Server) createContest(w http.ResponseWriter, r *http.Request, user *Use
 	s.runMoney(w, r, user, "contest_create", idempotencyKey(r, in.IdempotencyKey),
 		func(tx *sql.Tx) (map[string]any, int, string) {
 			if balanceTx(tx, userAccount(user.ID)) < prize {
-				return nil, 400, "insufficient balance: add test money first"
+				return nil, 400, "insufficient balance: add money first"
 			}
 			fees, err := s.feeSettingsTx(tx)
 			if err != nil {
