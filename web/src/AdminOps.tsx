@@ -85,8 +85,8 @@ export function FeesPage({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = {}) {
       <section className={`${card} mt-4`} aria-label="Money limits">
         <h2 className="font-extrabold text-slate-900 dark:text-white">Safety limits </h2>
         <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-slate-600 dark:text-slate-300">
-          <li>Deposits: {naira(lim.depositMinKobo)}–{naira(lim.depositMaxDayKobo)} per day, at most {lim.depositMaxPerHour} deposits and {naira(lim.depositMaxHourKobo)} per hour.</li>
-          <li>Cash-outs: minimum {naira(lim.cashoutMinKobo)}, at most {lim.cashoutMaxPerDay} requests and {naira(lim.cashoutMaxDayKobo)} per 24 hours, one pending at a time.</li>
+          <li>Deposits: minimum {naira(lim.depositMinKobo)}, no daily or hourly limit.</li>
+          <li>Cash-outs: minimum {naira(lim.cashoutMinKobo)}, no daily limit, one pending at a time.</li>
           <li>Cash-outs need a verified email and an account at least {lim.cashoutMinAccountAgeHours} hours old, plus admin approval.</li>
           <li>Referral bonuses are capped (50 lifetime, 10 per 30 days) and held for review if accounts look duplicated.</li>
         </ul>

@@ -515,7 +515,6 @@ func (s *Server) getWallet(w http.ResponseWriter, r *http.Request, user *User) {
 
 const (
 	depositMinKobo = 100 * 100
-	depositMaxDay  = 100_000 * 100
 	cashoutMinKobo = 500 * 100
 	priceMinKobo   = 500 * 100
 	priceMaxKobo   = 1_000_000 * 100
@@ -534,8 +533,8 @@ func (s *Server) deposit(w http.ResponseWriter, r *http.Request, user *User) {
 		return
 	}
 	amount, err := in.kobo()
-	if err != nil || amount < depositMinKobo || amount > depositMaxDay {
-		fail(w, 400, "add between ₦100 and ₦100,000 of money")
+	if err != nil || amount < depositMinKobo {
+		fail(w, 400, "minimum deposit is ₦100")
 		return
 	}
 	if paystackEnabled() {
@@ -549,15 +548,6 @@ func (s *Server) deposit(w http.ResponseWriter, r *http.Request, user *User) {
 	ipHash, deviceHash := s.requestSignals(r)
 	s.runMoney(w, r, user, "deposit", idempotencyKey(r, in.IdempotencyKey),
 		func(tx *sql.Tx) (map[string]any, int, string) {
-			if status, msg := checkDepositVelocityTx(tx, user.ID, amount); msg != "" {
-				return nil, status, msg
-			}
-			var today int64
-			_ = tx.QueryRow(`SELECT COALESCE(SUM(gross_kobo),0) FROM ledger_transactions
-				WHERE kind='deposit' AND actor_id=? AND date(created_at)=date('now')`, user.ID).Scan(&today)
-			if today+amount > depositMaxDay {
-				return nil, 400, "daily deposit limit is ₦100,000"
-			}
 			fees, err := s.feeSettingsTx(tx)
 			if err != nil {
 				return nil, 500, "fee settings unavailable"

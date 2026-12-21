@@ -68,8 +68,6 @@ type Cashout = { id: number; userId: number; user?: string; amountKobo: number; 
 type BankAccount = { bankCode: string; bankName: string; accountName: string; maskedNumber: string; verified: boolean; updatedAt: string }
 type MoneyGates = {
   emailVerified: boolean; accountAgeHours: number; cashoutEligible: boolean; cashoutBlockers: string[]
-  depositHourCount: number; depositHourMax: number; depositHourKobo: number; depositHourMaxKobo: number
-  cashoutDayCount: number; cashoutDayMax: number; cashoutDayKobo: number; cashoutDayMaxKobo: number
   pendingCashout: boolean
 }
 type Wallet = {
@@ -518,21 +516,8 @@ export function WalletView({ me }: { me: Me }) {
                 {t('wallet.addTestMoney')}
               </h2>
               <p className="mt-2 text-sm text-slate-500">
-                Fee {(wallet.fees.depositBps / 100).toFixed(2)}% · min ₦100 · max ₦100,000/day · at most 5 deposits and ₦50,000 per hour.
+                Fee {(wallet.fees.depositBps / 100).toFixed(2)}% · min ₦100 · no daily deposit limit.
               </p>
-              {wallet.gates && (
-                <div className="mt-3">
-                  <p className="text-xs font-semibold text-slate-500">
-                    Used this hour: {wallet.gates.depositHourCount}/{wallet.gates.depositHourMax} deposits, {naira(wallet.gates.depositHourKobo)}.
-                  </p>
-                  <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800" role="progressbar"
-                    aria-label="Deposits used this hour" aria-valuemin={0}
-                    aria-valuemax={wallet.gates.depositHourMax} aria-valuenow={wallet.gates.depositHourCount}>
-                    <div className="h-full rounded-full bg-gradient-to-r from-amber-400 to-orange-600 transition-[width] duration-500"
-                      style={{ width: `${wallet.gates.depositHourMax > 0 ? Math.min(100, wallet.gates.depositHourCount / wallet.gates.depositHourMax * 100) : 0}%` }} />
-                  </div>
-                </div>
-              )}
               <label className="mt-4 block text-sm font-semibold text-slate-700 dark:text-slate-200">
                 {t('wallet.amount')}
                 <span className="relative mt-1.5 block">
@@ -595,15 +580,6 @@ export function WalletView({ me }: { me: Me }) {
                       </li>
                     ))}
                   </ul>
-                  <p className="mt-3 text-xs font-semibold text-slate-500">
-                    Today: {wallet.gates.cashoutDayCount}/{wallet.gates.cashoutDayMax} requests · {naira(wallet.gates.cashoutDayKobo)} of {naira(wallet.gates.cashoutDayMaxKobo)} per 24h
-                  </p>
-                  <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-200/70 dark:bg-slate-700" role="progressbar"
-                    aria-label="Cash-out amount used in the last 24 hours" aria-valuemin={0}
-                    aria-valuemax={wallet.gates.cashoutDayMaxKobo} aria-valuenow={wallet.gates.cashoutDayKobo}>
-                    <div className="h-full rounded-full bg-gradient-to-r from-amber-400 to-orange-600 transition-[width] duration-500"
-                      style={{ width: `${wallet.gates.cashoutDayMaxKobo > 0 ? Math.min(100, wallet.gates.cashoutDayKobo / wallet.gates.cashoutDayMaxKobo * 100) : 0}%` }} />
-                  </div>
                   {!wallet.gates.cashoutEligible && wallet.gates.cashoutBlockers.length > 0 && (
                     <ul className="mt-3 space-y-1.5">
                       {wallet.gates.cashoutBlockers.map((b) => (

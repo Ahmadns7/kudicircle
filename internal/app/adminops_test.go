@@ -23,29 +23,23 @@ func cashoutPayload(amount string) map[string]any {
 	return map[string]any{"amount": amount, "password": "mango-tractor-42"}
 }
 
-func TestDepositVelocityLimits(t *testing.T) {
+func TestDepositsHaveNoVelocityOrDailyLimits(t *testing.T) {
 	_, ts := newTestServer(t)
 	_ = signup(t, ts, "admin@test.chat", "Admin")
 	user := signup(t, ts, "dep@test.chat", "Depositor")
-	for i := 0; i < depositMaxPerHour; i++ {
+	// More than the old 5/hour cap, then amounts over the old
+	// ₦50,000/hour and ₦100,000/day caps: all succeed.
+	for i := 0; i < 7; i++ {
 		if status, body := user.do("POST", "/api/wallet/deposit",
 			map[string]any{"amount": "100"}, fmt.Sprintf("dep-v-%d", i)); status != 201 {
 			t.Fatalf("deposit %d: %d %v", i, status, body)
 		}
 	}
-	if status, body := user.do("POST", "/api/wallet/deposit",
-		map[string]any{"amount": "100"}, "dep-v-over"); status != 429 {
-		t.Fatalf("6th deposit in an hour = %d %v, want 429", status, body)
-	}
-	// Hourly amount cap: one ₦50,000 deposit fills the hour.
-	big := signup(t, ts, "big@test.chat", "Big Depositor")
-	if status, body := big.do("POST", "/api/wallet/deposit",
-		map[string]any{"amount": "50000"}, "dep-big-1"); status != 201 {
-		t.Fatalf("big deposit: %d %v", status, body)
-	}
-	if status, body := big.do("POST", "/api/wallet/deposit",
-		map[string]any{"amount": "100"}, "dep-big-2"); status != 429 {
-		t.Fatalf("deposit over hourly amount cap = %d %v, want 429", status, body)
+	for i, amt := range []string{"50000", "100000", "250000"} {
+		if status, body := user.do("POST", "/api/wallet/deposit",
+			map[string]any{"amount": amt}, fmt.Sprintf("dep-big-%d", i)); status != 201 {
+			t.Fatalf("large deposit %s: %d %v", amt, status, body)
+		}
 	}
 }
 
@@ -82,8 +76,8 @@ func TestCashoutGates(t *testing.T) {
 	if status, body := user.do("POST", "/api/wallet/cashout", cashoutPayload("1000"), "cash-g3"); status != 403 && status != 409 {
 		t.Fatalf("second pending cashout = %d %v, want 403/409", status, body)
 	}
-	// Daily velocity: reject, repeat to the 3/day cap, then blocked.
-	for i := 0; i < cashoutMaxPerDay; i++ {
+	// No daily cap: reject and repeat past the old 3/day cap.
+	for i := 0; i < 4; i++ {
 		if i > 0 {
 			st, b := user.do("POST", "/api/wallet/cashout", cashoutPayload("1000"), fmt.Sprintf("cash-gx-%d", i))
 			if st != 201 {
@@ -96,8 +90,12 @@ func TestCashoutGates(t *testing.T) {
 			t.Fatalf("reject %d: %d %v", i, status, body)
 		}
 	}
-	if status, body := user.do("POST", "/api/wallet/cashout", cashoutPayload("1000"), "cash-g-over"); status != 403 && status != 429 {
-		t.Fatalf("cashout over daily cap = %d %v, want 403/429", status, body)
+	// A further cash-out (5th in 24h, over the old ₦50,000/day total
+	// once combined with a large one below) is still allowed.
+	if status, body := user.do("POST", "/api/wallet/cashout", cashoutPayload("60000"), "cash-g-over"); status != 400 {
+		// ₦60,000 exceeds the ₦10,000 balance, so insufficient-balance
+		// (400) proves no daily-cap 403/429 gate fired first.
+		t.Fatalf("cashout past old daily cap = %d %v, want 400 insufficient balance", status, body)
 	}
 }
 
