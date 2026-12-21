@@ -1,6 +1,6 @@
 package app
 
-// Items 13–16: money gates, referral farming limits, cash-out queue,
+// Items 13–16: money gates (no deposit/cash-out caps), referral limits, cash-out queue,
 // public fees, admin dashboard. Test-mode money only.
 
 import (
