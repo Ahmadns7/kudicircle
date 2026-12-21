@@ -393,6 +393,18 @@ export function WalletView({ me }: { me: Me }) {
     setWallet(await api<Wallet>(`/api/wallet?page=${page}`))
   }, [page])
   useEffect(() => { load().catch(() => setWallet(null)) }, [load])
+  useEffect(() => {
+    const ref = new URLSearchParams(window.location.search).get('reference')
+      ?? new URLSearchParams(window.location.search).get('trxref')
+    if (!ref) return
+    api<{ status: string }>(`/api/payments/verify/${encodeURIComponent(ref)}`)
+      .then((r) => {
+        toast(r.status === 'credited' || r.status === 'funded' ? 'Payment confirmed ✅' : `Payment status: ${r.status}`, 'success')
+        window.history.replaceState(null, '', window.location.pathname)
+        return load()
+      })
+      .catch((e) => err(e))
+  }, [load])
   const scrollTo = (ref: { current: HTMLElement | null }) => {
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     ref.current?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
@@ -539,10 +551,11 @@ export function WalletView({ me }: { me: Me }) {
               <button disabled={busy || dep < 100} className={`${btn} mt-4 min-h-12 w-full sm:w-auto`} onClick={async () => {
                 setBusy(true)
                 try {
-                  await api('/api/wallet/deposit', { method: 'POST', body: JSON.stringify({ amount: depositAmt }) }, idem())
+                  const r = await api<{ authorizationUrl?: string }>('/api/wallet/deposit', { method: 'POST', body: JSON.stringify({ amount: depositAmt }) }, idem())
+                  if (r.authorizationUrl) { window.location.assign(r.authorizationUrl); return }
                   setDepositAmt(''); await load()
                 } catch (e) { err(e) } finally { setBusy(false) }
-              }}>{busy ? 'Adding…' : t('wallet.addTestMoney')}</button>
+              }}>{busy ? 'Opening Paystack…' : 'Deposit with Paystack'}</button>
             </>
           ) : (
             <>
@@ -765,7 +778,7 @@ export function WalletView({ me }: { me: Me }) {
             </div>
           ))}
         </dl>
-        <p className="mt-3 text-xs text-slate-500">Commission is taken from the contract amount when escrow is released to the freelancer. All fees are simulated.</p>
+        <p className="mt-3 text-xs text-slate-500">Commission is taken from the contract amount when escrow is released to the freelancer.</p>
       </section>
 
       {/* Transaction history / statement */}
@@ -797,7 +810,7 @@ export function WalletView({ me }: { me: Me }) {
         {wallet.history.length === 0 && !txNeedle ? (
           <div className="mt-4">
             <GuidedEmptyState icon="🧾" title={t('wallet.noTransactions')}
-              hint="Add money, hire someone, or finish a contract — every simulated movement will show up here."
+              hint="Add money, hire someone, or finish a contract — every movement will show up here."
               actions={[{ label: t('wallet.addTestMoney'), primary: true, onClick: () => { setPanel('deposit'); scrollTo(panelRef) } }]} />
           </div>
         ) : displayedTxs.length === 0 ? (
@@ -1559,6 +1572,13 @@ function ContractDetail({ me, contract: c, refresh, openChat }: {
 
       <div className="mt-4 flex flex-wrap gap-2">
         <button className={chip} onClick={() => openChat(other)}>💬 Message {other.name}</button>
+        {isClient && (c.status === 'pending_acceptance' || c.status === 'in_progress') && (
+          <button className={btn} onClick={() => act(async () => {
+            const r = await api<{ authorizationUrl?: string; alreadyFunded?: boolean }>(`/api/contracts/${c.id}/paystack/fund`, { method: 'POST', body: '{}' }, idem())
+            if (r.authorizationUrl) { window.location.assign(r.authorizationUrl); return }
+            if (r.alreadyFunded) toast('Escrow already funded ✅', 'success')
+          })}>💳 Fund with Paystack</button>
+        )}
         {!isClient && c.status === 'pending_acceptance' && <>
           <button className={btn} onClick={() => act(() => api(`/api/contracts/${c.id}/accept`, { method: 'POST', body: '{}' }))}>Accept order</button>
           <button className={chip} onClick={() => act(() => api(`/api/contracts/${c.id}/decline`, { method: 'POST', body: '{}' }, idem()))}>Decline (refund)</button>
