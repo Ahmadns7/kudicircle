@@ -1,5 +1,7 @@
 # KudiCircle
 
+**English** | [Hausa](README.ha.md)
+
 **Live: https://kudicircle.qd.je** (fallback: https://kudicircle.duckdns.org)
 
 A modern social-network core built from scratch by Ahmad Nasir Sadiq of
