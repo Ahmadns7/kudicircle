@@ -284,9 +284,10 @@ func TestStaticAssetCachingAndGzip(t *testing.T) {
 			t.Fatal(err)
 		}
 		plain, _ := io.ReadAll(zr)
-		// "/" goes through share-meta injection (OG tags), so its body
-		// is index.html plus injected meta; other paths are exact.
-		if path == "/" {
+		// "/" and "/jobs" go through share-meta injection (OG tags),
+		// so their bodies are index.html plus injected meta;
+		// "/index.html" is exact.
+		if path == "/" || path == "/jobs" {
 			if !strings.Contains(string(plain), "og:title") {
 				t.Errorf("%s body missing injected og:title", path)
 			}
