@@ -4,7 +4,7 @@ import { Skeleton, api, btn, card, chip, input, responsiveImg, toast } from './u
 
 // Marketplace upgrades UI: milestones, packages, hourly diary, contests,
 // invites/shortlists, saved-search alerts, skill tests/badges/levels,
-// analytics, custom offers. Original MercuReal UI, test-mode money.
+// analytics, custom offers. Original MercuReal UI, Paystack payments.
 
 const small = 'min-h-11 w-full min-w-0 flex-1 basis-36 rounded-2xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800'
 
@@ -79,7 +79,7 @@ export function ServiceExtrasView({ serviceId, isOwner, canHire, basePrice }: {
       )}
       {canHire && (extras.packages.length > 0 || extras.addons.length > 0) && (
         <button className={`${btn} mt-3`} onClick={async () => {
-          if (!confirm(`Hire for ${nairaFmt(total)}? Funds move to escrow (test mode).`)) return
+          if (!confirm(`Hire for ${nairaFmt(total)}? Funds move to escrow .`)) return
           try {
             await post(`/api/services/${serviceId}/hire`, { packageId: pkgId, addonIds }, true)
             toast('Hired! Funds are in escrow. See My contracts.', 'success')
@@ -251,7 +251,7 @@ export function ContestsTab({ me }: { me: Me }) {
     <div>
       <div className={`${card} mb-5`}>
         <h2 className="font-extrabold text-slate-900 dark:text-white">🏆 Start a contest</h2>
-        <p className="text-sm text-slate-500">Prize is held in escrow (test mode) and paid to the winner minus commission.</p>
+        <p className="text-sm text-slate-500">Prize is held in escrow  and paid to the winner minus commission.</p>
         <input aria-label="Contest title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Contest title" className={`${input} mt-3`} />
         <textarea aria-label="Contest brief" value={form.brief} onChange={(e) => setForm({ ...form, brief: e.target.value })} placeholder="Brief…" rows={3} className={`${input} mt-2`} />
         <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -340,7 +340,7 @@ export function OffersTab({ me }: { me: Me }) {
   useEffect(() => { load().catch(() => {}) }, [load])
   return (
     <div className="space-y-3">
-      <p className="text-sm text-slate-500">Custom offers & rehires. Accepting funds escrow from the client (test mode). Send offers from a freelancer's profile card in the Freelancers tab, or rehire from a completed contract.</p>
+      <p className="text-sm text-slate-500">Custom offers & rehires. Accepting funds escrow from the client . Send offers from a freelancer's profile card in the Freelancers tab, or rehire from a completed contract.</p>
       {offers.length === 0 && <p className="rounded-3xl border border-dashed border-slate-300 p-10 text-center dark:border-slate-700">No offers yet.</p>}
       {offers.map((o) => (
         <article key={o.id} className={card}>
@@ -466,7 +466,7 @@ export function MarketMoreTab({ me }: { me: Me }) {
   return (
     <div className="space-y-5">
       <section className={card}>
-        <h2 className="font-extrabold text-slate-900 dark:text-white">📊 Earnings analytics (test mode)</h2>
+        <h2 className="font-extrabold text-slate-900 dark:text-white">📊 Earnings analytics </h2>
         {analytics && (
           <>
             <p className="mt-1 text-sm text-slate-500">
@@ -579,7 +579,7 @@ export function MarketMoreTab({ me }: { me: Me }) {
           </details>
         ))}
       </section>
-      <p className="text-xs text-slate-500">Signed in as {me.name}. Test mode: no real money.</p>
+      <p className="text-xs text-slate-500">Signed in as {me.name}. Payments via Paystack escrow.</p>
     </div>
   )
 }

@@ -5,7 +5,7 @@ package app
 //
 // Points ("Kudi Points") are a closed, non-withdrawable score: there
 // is deliberately NO endpoint that converts, transfers or spends them,
-// and they never touch the wallet/ledger money tables (test-mode money
+// and they never touch the wallet/ledger money tables (Paystack payments
 // stays exactly as it was). Every award is decided server-side and
 // written once to kudi_points_ledger, whose UNIQUE(user_id, kind, ref)
 // constraint is the idempotency key (ref = WAT day for daily actions,

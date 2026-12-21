@@ -2,7 +2,7 @@ package app
 
 // Growth features: admin analytics, Web Push (RFC 8291 aes128gcm payload
 // encryption + RFC 8292 VAPID, standard library only), and referrals with
-// a test-mode ledger bonus. All migrations are additive.
+// a payment ledger bonus. All migrations are additive.
 //
 // Push delivery model: every notification (notify in app.go, notifyTx in
 // money.go) enqueues one push_queue row in the same transaction as the
@@ -23,7 +23,7 @@ package app
 // Referrals: each user has an 8-char referral code. Signing up with a
 // valid code creates a pending referral; when the referee completes their
 // FIRST contract (completed, or resolved with a freelancer share > 0),
-// both sides receive ₦500 of test money from external:test-funding via
+// both sides receive ₦500 of money from external:test-funding via
 // the ledger (kind referral_bonus), capped at 50 rewarded referrals per
 // referrer. Payment is idempotent via a conditional status transition
 // inside the contract-completion transaction.

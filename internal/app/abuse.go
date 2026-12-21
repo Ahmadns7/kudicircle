@@ -33,7 +33,7 @@ package app
 //        Blocks record abuse signals; the user sees a generic message.
 //
 // Migrations are additive only (new tables + indexes). Money stays
-// test-mode; nothing here touches payment paths.
+// ; nothing here touches payment paths.
 
 import (
 	"bytes"

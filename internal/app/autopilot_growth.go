@@ -606,7 +606,7 @@ func agSEOPage(w http.ResponseWriter, status int, title, description, canonical,
 	}
 	b.WriteString("</head>\n<body>\n<main>\n")
 	b.WriteString(bodyHTML)
-	b.WriteString("\n</main>\n<footer><p>KudiCircle by MercuReal Tech Solutions — social, freelancing, wallet &amp; escrow (test mode). " +
+	b.WriteString("\n</main>\n<footer><p>KudiCircle by MercuReal Tech Solutions — social, freelancing, wallet &amp; escrow . " +
 		`<a href="/">Open KudiCircle</a></p></footer>` + "\n</body>\n</html>\n")
 
 	h := w.Header()

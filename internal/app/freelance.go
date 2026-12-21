@@ -3,7 +3,7 @@ package app
 // Freelancing for KudiCircle: freelancer profiles, services, jobs,
 // proposals, escrow contracts, disputes, featured listings, ratings, and
 // recommended freelancers. All money movement goes through the ledger in
-// money.go (test mode only). Original code and UI.
+// money.go (live Paystack escrow; see paystack.go). Original code and UI.
 
 import (
 	"crypto/rand"
@@ -217,6 +217,7 @@ INSERT OR IGNORE INTO ledger_accounts(id,kind) VALUES
 }
 
 func (s *Server) registerFreelanceRoutes(mux *http.ServeMux) {
+	s.registerPaystackRoutes(mux)
 	// wallet
 	mux.HandleFunc("GET /api/wallet", s.requireAuth(s.getWallet))
 	mux.HandleFunc("POST /api/wallet/deposit", s.requireAuth(s.deposit))
@@ -800,7 +801,7 @@ func (s *Server) updateService(w http.ResponseWriter, r *http.Request, user *Use
 func fundContract(tx *sql.Tx, source string, serviceID, jobID, proposalID int64,
 	client, freelancer *User, freelancerID int64, title string, amount int64, deliveryDays int, status string) (int64, string) {
 	if balanceTx(tx, userAccount(client.ID)) < amount {
-		return 0, "insufficient balance: add test money to your wallet first"
+		return 0, "insufficient balance: add money to your wallet first"
 	}
 	var fees FeeSettings
 	if err := tx.QueryRow(`SELECT commission_bps,deposit_bps,cashout_flat_kobo,featured_flat_kobo,featured_days
@@ -830,7 +831,7 @@ func fundContract(tx *sql.Tx, source string, serviceID, jobID, proposalID int64,
 			{userAccount(client.ID), -amount},
 			{acctEscrow, amount},
 		}); err != nil {
-		return 0, "insufficient balance: add test money to your wallet first"
+		return 0, "insufficient balance: add money to your wallet first"
 	}
 	return contractID, ""
 }

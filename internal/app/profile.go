@@ -31,7 +31,7 @@ package app
 //   - Another user's email is never included; the owner's own profile
 //     includes it, matching GET /api/me.
 //
-// Money/test-mode code is untouched; priceKobo/budgetKobo are read-only
+// Money/ code is untouched; priceKobo/budgetKobo are read-only
 // copies of the existing service/job rows.
 
 import (

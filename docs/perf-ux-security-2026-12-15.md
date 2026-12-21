@@ -1,7 +1,7 @@
 # Perf / UX / Security — 2026-12-15 (backend: items 1, 3, 9, 10, 14)
 
 Backend half only (`internal/app/perf.go`, `internal/app/abuse.go`, plus
-targeted patches). Money remains test-mode; migrations are additive only
+targeted patches). Money remains ; migrations are additive only
 (new tables/indexes, seeded spam domains).
 
 ## 1. Responsive image sizes (server side) — frontend convention

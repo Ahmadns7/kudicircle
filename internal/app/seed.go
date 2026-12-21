@@ -15,7 +15,7 @@ package app
 //     so demo accounts cannot be signed into.
 //   - freelancer profiles, services, open jobs, and feed posts, all with
 //     "(Demo)" in their titles/headlines.
-//   - test-mode wallet balances, credited ONLY through postLedger with
+//   -  wallet balances, credited ONLY through postLedger with
 //     kind 'demo_seed_deposit' (external -> user net + platform fee, the
 //     same shape as the deposit handler), memo carrying a stable seed key
 //     "seed:v1:<username>".

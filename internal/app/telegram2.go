@@ -96,7 +96,7 @@ func (s *Server) telegramPostJobToChannel(jobID int64) {
 			tags += " #" + tgEsc(tag)
 		}
 	}
-	text := fmt.Sprintf("💼 <b>New job on KudiCircle</b>\n\n<b>%s</b>\nBudget: <b>%s</b> · by %s (%s)%s\n\nApply safely with escrow. ⚠️ Test mode — test credits only.\nVerify any transaction: @%s /verify",
+	text := fmt.Sprintf("💼 <b>New job on KudiCircle</b>\n\n<b>%s</b>\nBudget: <b>%s</b> · by %s (%s)%s\n\nApply safely with escrow. ⚠️ Verify on KudiCircle.\nVerify any transaction: @%s /verify",
 		tgEsc(title), tgEsc(formatNaira(budget)), tgEsc(name), s.tgUserLinkHTML(clientID, username), tags, s.telegramBotUsername())
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -206,7 +206,7 @@ func (s *Server) telegramMarketReply(ctx context.Context, msg *tgMessage, arg st
 	if n == 0 {
 		b.WriteString("\nNothing listed here yet — sell something on the site!")
 	}
-	b.WriteString("\nMeet in public, never pay strangers upfront — use escrow for services. ⚠️ Test mode.")
+	b.WriteString("\nMeet in public, never pay strangers upfront — use escrow for services. ⚠️ .")
 	_ = s.telegramSend(ctx, msg.Chat.ID, b.String(),
 		tgButtons([]tgButton{tgURLBtn("🌐 Browse marketplace", telegramSiteBase())}))
 }
@@ -381,7 +381,7 @@ func (s *Server) telegramProfileCardText(username string) (string, bool) {
 	if s.db.QueryRow(`SELECT tg_username FROM telegram_links WHERE user_id=? AND public_link=1`, id).Scan(&tgUsername) == nil && tgUsernameRe.MatchString(tgUsername) {
 		text += fmt.Sprintf("\n✈️ Telegram: <a href=\"https://t.me/%s\">@%s</a>", tgUsername, tgUsername)
 	}
-	text += fmt.Sprintf("\n%s/@%s\n⚠️ Money is test mode. Verify transactions with @%s", telegramSiteBase(), tgEsc(uname), s.telegramBotUsername())
+	text += fmt.Sprintf("\n%s/@%s\n⚠️ Payments via Paystack escrow. Verify transactions with @%s", telegramSiteBase(), tgEsc(uname), s.telegramBotUsername())
 	return text, true
 }
 
@@ -394,7 +394,7 @@ func (s *Server) telegramJobCardText(jobID int64) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	return fmt.Sprintf("💼 <b>%s</b>\nBudget: <b>%s</b> · by %s (%s)\nApply safely with escrow on KudiCircle:\n%s/share/jobs/%d\n⚠️ Test mode — test credits only.",
+	return fmt.Sprintf("💼 <b>%s</b>\nBudget: <b>%s</b> · by %s (%s)\nApply safely with escrow on KudiCircle:\n%s/share/jobs/%d\n⚠️ Verify on KudiCircle.",
 		tgEsc(title), tgEsc(formatNaira(budget)), tgEsc(name), s.tgUserLinkHTML(clientID, username), telegramSiteBase(), jobID), true
 }
 
@@ -487,7 +487,7 @@ func (s *Server) telegramVerifyCardText(input string) (string, bool) {
 	if len(date) >= 10 {
 		date = date[:10]
 	}
-	return fmt.Sprintf("✅ <b>Genuine KudiCircle transaction</b>\n🧾 <code>%s</code>\nType: %s · Amount: <b>%s</b> · Fee: %s\nStatus: completed · %s\n⚠️ Test mode — test credits only. Verify yourself: @%s",
+	return fmt.Sprintf("✅ <b>Genuine KudiCircle transaction</b>\n🧾 <code>%s</code>\nType: %s · Amount: <b>%s</b> · Fee: %s\nStatus: completed · %s\n⚠️ Verify on KudiCircle. Verify yourself: @%s",
 		tgEsc(ref), tgEsc(strings.ReplaceAll(kind, "_", " ")), tgEsc(formatNaira(gross)), tgEsc(formatNaira(fee)), tgEsc(date), s.telegramBotUsername()), true
 }
 
@@ -557,13 +557,13 @@ func (s *Server) handleTelegramInline(ctx context.Context, iq *tgInlineQuery) {
 				tgArticle("verify-help", "🔎 Verify a transaction", "Paste a KC-TXN ID after my name",
 					"🔎 <b>Don't trust screenshots — verify the ID.</b>\nCheck any KudiCircle transaction free: @"+s.telegramBotUsername()+" /verify KC-TXN-… or "+telegramSiteBase()+"/verify", siteBtn),
 				tgArticle("market", "🛍️ Marketplace", "Browse listings on KudiCircle",
-					"🛍️ <b>KudiCircle Marketplace</b>\nBuy & sell safely — meet in public, use escrow for services.\n"+telegramSiteBase()+"\n⚠️ Test mode.", siteBtn),
+					"🛍️ <b>KudiCircle Marketplace</b>\nBuy & sell safely — meet in public, use escrow for services.\n"+telegramSiteBase()+"\n⚠️ .", siteBtn),
 				tgArticle("leaderboard", "🏆 Leaderboard", "This week's Kudi Points",
 					"🏆 <b>KudiCircle leaderboard</b>\nDaily check-in + quiz earns Kudi Points (score only, never money).\nPlay: @"+s.telegramBotUsername()+" /daily", siteBtn))
 		}
 	case strings.HasPrefix(lower, "market"):
 		results = append(results, tgArticle("market", "🛍️ Marketplace", "Browse listings on KudiCircle",
-			"🛍️ <b>KudiCircle Marketplace</b>\nBuy & sell safely — meet in public, use escrow for services.\n"+telegramSiteBase()+"\n⚠️ Test mode.", siteBtn))
+			"🛍️ <b>KudiCircle Marketplace</b>\nBuy & sell safely — meet in public, use escrow for services.\n"+telegramSiteBase()+"\n⚠️ .", siteBtn))
 	default:
 		results = append(results, tgArticle("help", "👋 KudiCircle bot", "verify · jobs · market · profile @name",
 			"👋 <b>KudiCircle</b> — social + freelancing marketplace for Nigeria.\nVerify transactions, browse jobs, earn points: @"+s.telegramBotUsername()+"\n"+telegramSiteBase(), siteBtn))

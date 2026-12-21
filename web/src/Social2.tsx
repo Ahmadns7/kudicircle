@@ -9,7 +9,7 @@ import { EmptyState, UserPicker, api, btn, card, chip, input, smallBtn, toast, t
 //   73 monthly statement   74 escrow timeline       75 fee calculator
 //   76 savings goals       77 payment requests      78 invoices (print)
 //   79 trust score         80 scam-pattern detector
-// Money is test-mode throughout: savings goals only track progress and
+// Savings goals track progress and
 // payment requests are a labelled simulation — neither moves wallet
 // money (real payment goes through contract escrow).
 
@@ -65,7 +65,7 @@ function invoiceVerifyUrl(inv: any): string {
 function TestModeNote({ children }: { children: React.ReactNode }) {
   return (
     <p className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
-      Test mode: {children}
+      : {children}
     </p>
   )
 }
@@ -883,7 +883,7 @@ function WalletTools({ user, initialPayCode }: { user: any; initialPayCode: stri
       <header class="brand">
         <span class="mark" aria-hidden="true">K</span>
         <span><span class="name">KudiCircle</span><br><span class="by">by MercuReal Tech Solutions</span></span>
-        <span class="test">TEST MODE</span>
+        <span class="test"></span>
       </header>
       <h1>Invoice ${esc(inv.number)}</h1>
       <p class="meta">From: <strong>${esc(user.name)}</strong> (@${esc(user.username)})<br>
@@ -908,7 +908,7 @@ function WalletTools({ user, initialPayCode }: { user: any; initialPayCode: stri
           <p>Invoice: <strong>${esc(inv.number)}</strong>${inv.reference ? `<br>Reference: <span class="vurl">${esc(inv.reference)}</span>` : ''}</p>
         </div>
       </section>
-      <p class="note">Generated with KudiCircle by MercuReal Tech Solutions (test mode). This invoice is a document only and does not move wallet money.</p>
+      <p class="note">Generated with KudiCircle by MercuReal Tech Solutions . This invoice is a document only and does not move wallet money.</p>
       </main>
       <script>
         // Wait briefly for the QR image so it is not blank on paper,
@@ -922,7 +922,7 @@ function WalletTools({ user, initialPayCode }: { user: any; initialPayCode: stri
   return (
     <div className="space-y-4">
       <TestModeNote>
-        wallet tools below read your test-mode ledger. Savings goals only track
+        wallet tools below read your payment ledger. Savings goals only track
         progress and payment requests are a simulation — neither moves money.
       </TestModeNote>
 
@@ -966,7 +966,7 @@ function WalletTools({ user, initialPayCode }: { user: any; initialPayCode: stri
             } catch (e) { toast(errText(e), 'error') }
           }}>Search</button>
           <a className={chip} href={`/api/wallet/transactions.csv?${txQuery()}`}
-            download="kudicircle-wallet-test-mode.csv">Download CSV (test mode)</a>
+            download="kudicircle-wallet-.csv">Download CSV </a>
         </div>
         {txs.length === 0
           ? <p className="mt-3 text-sm text-slate-500">No transactions match.</p>
@@ -987,7 +987,7 @@ function WalletTools({ user, initialPayCode }: { user: any; initialPayCode: stri
       </section>
 
       <section className={card} aria-label="Monthly statement">
-        <h3 className="font-extrabold">Monthly statement (test mode)</h3>
+        <h3 className="font-extrabold">Monthly statement </h3>
         <div className="mt-3 flex flex-wrap gap-2">
           <label className="sr-only" htmlFor="s2-month">Month</label>
           <input id="s2-month" type="month" className={input + ' max-w-48'} value={month}
@@ -1080,7 +1080,7 @@ function WalletTools({ user, initialPayCode }: { user: any; initialPayCode: stri
       </section>
 
       <section className={card} aria-label="Payment requests">
-        <h3 className="font-extrabold">Payment request links (test-mode simulation)</h3>
+        <h3 className="font-extrabold">Payment request links ( simulation)</h3>
         <p className="mt-1 text-sm text-slate-500">
           Paying a request only marks it paid in a simulation. Real payment happens
           through a contract escrow — direct transfers are not allowed.
@@ -1467,7 +1467,7 @@ export default function SocialHub({ user, onCreateGroup }: { user: any; onCreate
         <h2 className="text-xl font-extrabold">Social, wallet &amp; trust</h2>
         <p className="text-sm text-slate-500">
           Hashtags, bookmarks, drafts, group tools, wallet tools and safety checks.
-          Money features are test-mode.
+          Use KudiCircle escrow contracts for services.
         </p>
       </div>
       <nav className="flex flex-wrap gap-2" aria-label="Social hub sections">

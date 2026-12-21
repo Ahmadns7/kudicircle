@@ -181,7 +181,7 @@ var notifCategories = []notifCategory{
 	{"social", "Social", "Likes, comments, reactions, follows, mentions, groups and events", false},
 	{"messages", "Messages", "New direct messages", false},
 	{"marketplace", "Marketplace & contracts", "Proposals, hires, deliveries, milestones, contests and disputes", false},
-	{"wallet", "Wallet & payments", "Escrow releases, refunds, cashouts and referral bonuses (test-mode)", false},
+	{"wallet", "Wallet & payments", "Escrow releases, refunds, cashouts and referral bonuses ", false},
 	{"security", "Security & account", "Sign-in and account-safety alerts. Always on.", true},
 }
 
@@ -910,7 +910,7 @@ func (s *Server) maintenanceState() maintenanceState {
 	}
 	if st.Message == "" {
 		if st.Mode == "test" {
-			st.Message = "KudiCircle is in test mode — things may change or break while we test. No real money is involved."
+			st.Message = "KudiCircle is in  — things may change or break while we test. No real money is involved."
 		} else {
 			st.Message = "KudiCircle is briefly down for maintenance. Please try again soon."
 		}
@@ -931,7 +931,7 @@ func (s *Server) maintenanceState() maintenanceState {
 }
 
 // maintenanceMode is the enforcement hook: only effective maintenance
-// mode blocks non-admin writes; test mode never blocks.
+// mode blocks non-admin writes;  never blocks.
 func (s *Server) maintenanceMode() (bool, string) {
 	st := s.maintenanceState()
 	return st.Enabled && st.Mode == "maintenance", st.Message
@@ -1287,9 +1287,9 @@ type helpArticle struct {
 
 var helpArticles = []helpArticle{
 	{"escrow-how", "Contracts & escrow", "How does escrow work on KudiCircle?",
-		"When a contract starts, the client's payment is held in escrow (test-mode). The freelancer delivers the work, the client reviews it, and only then is the money released, minus the platform fee shown before you confirm. If something goes wrong, either side can open a dispute and an admin reviews the contract statements before deciding."},
-	{"test-mode-wallet", "Wallet", "Is the wallet real money?",
-		"Not yet. KudiCircle's wallet, escrow and cashouts currently run in test mode so you can learn the flows safely. Balances are clearly labelled test-mode and are not bank deposits. Never send real money to anyone who asks you to pay outside the platform."},
+		"When a contract starts, the client's payment is held in escrow . The freelancer delivers the work, the client reviews it, and only then is the money released, minus the platform fee shown before you confirm. If something goes wrong, either side can open a dispute and an admin reviews the contract statements before deciding."},
+	{"-wallet", "Wallet", "Is the wallet real money?",
+		"Not yet. KudiCircle's wallet, escrow and cashouts currently run in  so you can learn the flows safely. Balances are clearly labelled  and are not bank deposits. Never send real money to anyone who asks you to pay outside the platform."},
 	{"hire-freelancer", "Contracts & escrow", "How do I hire a freelancer?",
 		"Browse services or post a job, compare proposals, then start a contract. Agree the scope, price and delivery time in writing first, use milestones for larger work, and keep all communication and payment inside KudiCircle so escrow can protect you."},
 	{"get-hired", "Freelancing", "How do I get my first client?",
@@ -1387,7 +1387,7 @@ func (s *Server) publicTransparency(w http.ResponseWriter, r *http.Request) {
 	sort.Strings(keys)
 	writeJSON(w, 200, map[string]any{
 		"stats": stats, "keys": keys,
-		"note": "Aggregate counts only. Wallet and escrow currently run in test mode.",
+		"note": "Aggregate counts only. Wallet and escrow currently run in .",
 		"asOf": time.Now().UTC().Format("2006-01-02"),
 	})
 }

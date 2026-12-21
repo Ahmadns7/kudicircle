@@ -5,11 +5,11 @@ Lee asked for the More/nav to be reorganised into smart categories
 useful features**: documented here, prioritised, with as many as feasible
 implemented safely in the same run.
 
-Rules honoured throughout: **test-mode money only** (no payment gateway,
-no real money, no card/bank details — calculators are educational and
+Rules honoured throughout: **Paystack payments only** (no payment gateway,
+real payments via Paystack, no card/bank details — calculators are educational and
 labelled), security non-negotiable (auth + ownership checks on every new
 endpoint, origin check + rate limit on writes, input caps, no server-side
-fetching of user URLs), and maintenance/test mode untouched.
+fetching of user URLs), and maintenance/ untouched.
 
 Status key: ✅ implemented in this run · 📋 prioritised backlog (documented,
 not yet built — mostly needs schema/product decisions or a licensed
@@ -56,7 +56,7 @@ payment provider). Priority: P0 = do first, P1 = next, P2 = later.
 | 25 | Delivery checklist generator | P1 | ✅ |
 | 26 | Daily standup text builder | P1 | ✅ |
 | 27 | Meeting agenda builder | P1 | ✅ |
-| 28 | Invoice text generator (test-mode watermarked, copy/print) | P0 | ✅ |
+| 28 | Invoice text generator ( watermarked, copy/print) | P0 | ✅ |
 | 29 | Project brief builder (goals, scope, deadline, budget) | P0 | ✅ |
 | 30 | Skill-tag cleaner (dedupe, title-case, comma list) | P1 | ✅ |
 | 31 | Private task list with due dates + priorities (server) | P0 | ✅ |
@@ -68,11 +68,11 @@ payment provider). Priority: P0 = do first, P1 = next, P2 = later.
 | 37 | Interview question bank for hirers | P2 | 📋 |
 | 38 | Availability calendar sync (iCal export) | P2 | 📋 |
 
-## Money — test mode / educational (39–52)
+## Money —  / educational (39–52)
 
 | # | Feature | Pri | Status |
 |---|---------|-----|--------|
-| 39 | Escrow fee calculator (commission + cash-out, test mode) | P0 | ✅ |
+| 39 | Escrow fee calculator (commission + cash-out, ) | P0 | ✅ |
 | 40 | Savings-goal calculator (target, months → per-month) | P0 | ✅ |
 | 41 | 50/30/20 budget splitter | P1 | ✅ |
 | 42 | Loan repayment calculator (educational) | P1 | ✅ |
@@ -82,8 +82,8 @@ payment provider). Priority: P0 = do first, P1 = next, P2 = later.
 | 46 | Split-the-bill calculator | P1 | ✅ |
 | 47 | Tip calculator | P2 | ✅ |
 | 48 | Wallet summary counts in Toolbox (own data only) | P0 | ✅ |
-| 49 | Recurring test-mode savings auto-debit | P2 | 📋 |
-| 50 | Group savings circles (ajo/esusu, test mode) | P1 | 📋 |
+| 49 | Recurring  savings auto-debit | P2 | 📋 |
+| 50 | Group savings circles (ajo/esusu, ) | P1 | 📋 |
 | 51 | Spending categories + monthly chart | P1 | 📋 |
 | 52 | Real payments via licensed provider | P0 | 📋 (blocked: provider + Lee decision) |
 

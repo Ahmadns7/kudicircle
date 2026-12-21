@@ -8,7 +8,7 @@ import { EscrowAdmin } from './EscrowAdmin'
 // Items 13–16 UI: public fee transparency page (15), admin cash-out
 // queue with filters/totals/audit (14), and the extended admin
 // dashboard — users/search/ban, disputes, moderation, abuse/referral
-// flags, analytics (16). All money is test mode; amounts are kobo.
+// flags, analytics (16). All money is ; amounts are kobo.
 
 const naira = (kobo: number) =>
   '₦' + (kobo / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -76,14 +76,14 @@ export function FeesPage({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = {}) {
         <h2 className="font-extrabold text-slate-900 dark:text-white">Worked example — {naira(ex.amountKobo)}</h2>
         <ul className="mt-3 space-y-2 text-sm">
           <li>💼 <b>Contract:</b> client funds {naira(ex.amountKobo)} in escrow → commission {naira(ex.contract.commissionKobo)} → freelancer receives <b>{naira(ex.contract.freelancerReceivesKobo)}</b>.</li>
-          <li>⬇️ <b>Deposit:</b> add {naira(ex.amountKobo)} test money → fee {naira(ex.deposit.feeKobo)} → wallet credited <b>{naira(ex.deposit.netKobo)}</b>.</li>
+          <li>⬇️ <b>Deposit:</b> add {naira(ex.amountKobo)} money → fee {naira(ex.deposit.feeKobo)} → wallet credited <b>{naira(ex.deposit.netKobo)}</b>.</li>
           <li>⬆️ <b>Cash-out:</b> request {naira(ex.amountKobo)} → flat fee {naira(ex.cashout.feeKobo)} → you receive <b>{naira(ex.cashout.netKobo)}</b> if an admin approves.</li>
           <li>⭐ <b>Featured:</b> {naira(ex.featured.feeKobo)} promotes a service or job for {ex.featured.days} days.</li>
         </ul>
       </section>
 
       <section className={`${card} mt-4`} aria-label="Money limits">
-        <h2 className="font-extrabold text-slate-900 dark:text-white">Safety limits (test mode)</h2>
+        <h2 className="font-extrabold text-slate-900 dark:text-white">Safety limits </h2>
         <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-slate-600 dark:text-slate-300">
           <li>Deposits: {naira(lim.depositMinKobo)}–{naira(lim.depositMaxDayKobo)} per day, at most {lim.depositMaxPerHour} deposits and {naira(lim.depositMaxHourKobo)} per hour.</li>
           <li>Cash-outs: minimum {naira(lim.cashoutMinKobo)}, at most {lim.cashoutMaxPerDay} requests and {naira(lim.cashoutMaxDayKobo)} per 24 hours, one pending at a time.</li>
@@ -134,7 +134,7 @@ export function CashoutQueue() {
 
   const review = async (c: Cashout, approve: boolean) => {
     if (!approve && !reason.trim()) { toast('A reason is required to reject a cash-out', 'error'); return }
-    if (!window.confirm(`${approve ? 'Approve' : 'Reject'} ${naira(c.amountKobo)} cash-out for ${c.user}? (test mode)`)) return
+    if (!window.confirm(`${approve ? 'Approve' : 'Reject'} ${naira(c.amountKobo)} cash-out for ${c.user}? `)) return
     setBusy(true)
     const key = idem() // same key on the step-up retry
     try {
@@ -149,7 +149,7 @@ export function CashoutQueue() {
   const totals = rows.reduce((a, c) => ({ amount: a.amount + c.amountKobo, fee: a.fee + c.feeKobo, net: a.net + c.netKobo }), { amount: 0, fee: 0, net: 0 })
   return (
     <section className={card} aria-label="Admin cash-out queue">
-      <h2 className="font-extrabold text-slate-900 dark:text-white">Cash-out queue (test mode)</h2>
+      <h2 className="font-extrabold text-slate-900 dark:text-white">Cash-out queue </h2>
       {summary && (
         <ul className="mt-3 grid grid-cols-2 gap-2 text-sm lg:grid-cols-4">
           {(['pending', 'approved', 'rejected', 'cancelled'] as const).map((s) => (
@@ -522,7 +522,7 @@ function FlagsTab() {
       {stepUpSheet}
       <section className={card} aria-label="Flagged referrals">
         <h2 className="font-extrabold text-slate-900 dark:text-white">Flagged referrals ({referrals.length})</h2>
-        <p className="mt-1 text-sm text-slate-500">Held rewards stay pending. Clear the flag if it looks like a shared household, then release the first-contract Kudi Credit (test mode, non-withdrawable).</p>
+        <p className="mt-1 text-sm text-slate-500">Held rewards stay pending. Clear the flag if it looks like a shared household, then release the first-contract Kudi Credit (, non-withdrawable).</p>
         {referrals.length === 0 ? <div className="mt-4"><EmptyState title="No flagged referrals." /></div> : (
           <ul className="mt-4 space-y-3">
             {referrals.map((r) => (
@@ -539,7 +539,7 @@ function FlagsTab() {
                         () => withStepUp('release this referral bonus', (creds) =>
                           api(`/api/admin/referrals/${r.id}/release-reward`,
                             { method: 'POST', body: JSON.stringify({ ...creds }) }, key)),
-                        'Referral bonus released (test mode)')
+                        'Referral bonus released ')
                     }}>Release bonus</button>
                   )}
                 </div>
@@ -550,7 +550,7 @@ function FlagsTab() {
       </section>
       <section className={card} aria-label="Referral rewards review">
         <h2 className="font-extrabold text-slate-900 dark:text-white">Referral rewards ({rewards.length})</h2>
-        <p className="mt-1 text-sm text-slate-500">Kudi Credit rewards by trigger. Release held rewards after review, or reject/claw back fraudulent ones. Test mode only.</p>
+        <p className="mt-1 text-sm text-slate-500">Kudi Credit rewards by trigger. Release held rewards after review, or reject/claw back fraudulent ones.</p>
         {rewards.length === 0 ? <div className="mt-4"><EmptyState title="No referral rewards yet." /></div> : (
           <ul className="mt-4 space-y-3">
             {rewards.slice(0, 50).map((r) => (
@@ -879,8 +879,8 @@ export function AdminOpsDashboard() {
                 Contracts by state: {Object.entries(data.contractsByState).map(([k, v]) => `${pretty(k)} ${num(v)}`).join(' · ') || 'none yet'}
               </p>
             </section>
-            <section className={card} aria-label="Test-mode volume">
-              <h2 className="font-extrabold text-slate-900 dark:text-white">Volume (test mode — no real money)</h2>
+            <section className={card} aria-label=" volume">
+              <h2 className="font-extrabold text-slate-900 dark:text-white">Volume (Paystack payments)</h2>
               <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-3">
                 <Stat label="Deposits (all time)" value={naira(data.volumeKobo.deposits ?? 0)} hint={`${naira(data.volumeKobo.deposits30d ?? 0)} in 30 days`} />
                 <Stat label="Contract GMV" value={naira(data.volumeKobo.gmv ?? 0)} />

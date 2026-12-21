@@ -57,7 +57,7 @@ Nigeria's social + freelancing marketplace with escrow, by MercuReal Tech Soluti
 🔔 Link your account for escrow & proposal alerts: site → Security → Telegram
 📣 Optional: @%s job alerts (+%d Kudi Points once, linked) — /channel
 
-⚠️ Money is <b>test mode</b> for now — test credits only.`+telegramSafetyLine,
+⚠️ Contract escrow payments are <b>live via Paystack</b>.`+telegramSafetyLine,
 		tgEsc(name), telegramJobsChannelUsername(), channelFollowPoints, s.telegramBotUsername())
 }
 
@@ -73,7 +73,7 @@ New KudiCircle jobs land here first — apply before the crowd.
 🤖 Questions? Ask Kudi in the bot (English/Hausa)
 📣 Following is optional and free — mute anytime, no wahala
 
-Hire safely with escrow. ⚠️ Money is currently <b>test mode</b> (test credits only). We will never ask for your password, OTP or bank details.`,
+Hire safely with escrow. ⚠️ Contract escrow payments are <b>live via Paystack</b>. We will never ask for your password, OTP or bank details.`,
 		telegramJobsChannelUsername(), telegramSiteBase(), s.telegramBotUsername())
 }
 

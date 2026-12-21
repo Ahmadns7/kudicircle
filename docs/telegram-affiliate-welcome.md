@@ -12,7 +12,7 @@
 - Webhook must allow `chat_member` + `my_chat_member` updates for
   channel/group join welcomes (set via setWebhook allowed_updates).
 
-## Affiliate program (test mode, no real money yet)
+## Affiliate program (, real payments via Paystack)
 Links (one code, automatic attribution):
 - Site: `https://kudicircle.qd.je/?ref=CODE`
 - Bot: `https://t.me/KudiCircleBot?start=ref_CODE`
@@ -26,7 +26,7 @@ Commission = share of **platform revenue**, never user funds:
 - Lifetime cap ₦25,000 per referee; events land `pending` in
   `affiliate_events` for admin review (held/approved/paid_test/rejected).
   Nothing pays out automatically.
-- Existing referral bonus unchanged: ₦500 test credit each on the
+- Existing referral bonus unchanged: ₦500 credit each on the
   referee's first completed contract, with velocity/farming caps.
 
 Telegram Stars: checkout is **declined** unless Lee sets

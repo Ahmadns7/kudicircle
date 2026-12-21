@@ -131,7 +131,7 @@ export function AnalyticsTab() {
             {d} days
           </button>
         ))}
-        <span className="text-xs text-slate-500">Times in {data.timezone} · test-mode money</span>
+        <span className="text-xs text-slate-500">Times in {data.timezone} · Paystack payments</span>
         {loading && <span className="text-xs font-semibold text-amber-700 dark:text-amber-400">Refreshing…</span>}
       </div>
 
@@ -268,7 +268,7 @@ export function AnalyticsTab() {
       </div>
 
       <div className="grid min-w-0 gap-4 lg:grid-cols-2">
-        <Section title="💼 Jobs, contracts & escrow" hint="Test mode — practice funds">
+        <Section title="💼 Jobs, contracts & escrow" hint="Paystack escrow">
           <div className="grid grid-cols-2 gap-2.5">
             <Kpi label="Jobs posted" value={String(data.work.jobsPosted ?? 0)} hint={`${data.work.jobsOpen ?? 0} open now`} />
             <Kpi label="Proposals" value={String(data.work.proposals ?? 0)} />

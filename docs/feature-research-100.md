@@ -12,7 +12,7 @@ Key findings:
   endorsements/recommendations, availability + response-time signals.
 - Trust is the product in Nigeria: visible escrow states, fee transparency
   before confirm, anti-scam warnings at moment of risk, report/block/mute,
-  moderation queue with appeals, tiered verification UX (test-mode labelled,
+  moderation queue with appeals, tiered verification UX ( labelled,
   no CBN/NDIC claims).
 - Security baseline: TOTP 2FA + recovery codes, step-up auth, security
   activity log, login alerts, data export, account deactivation, privacy
@@ -110,8 +110,8 @@ landing/demo/PWA/backups, admin analytics, push, referrals.
 73. Monthly wallet statement summary — ✅
 74. Escrow state explainer timeline — ✅
 75. Fee calculator — ✅
-76. Savings goals (test-mode tracking) — ✅
-77. Payment request links (test-mode) — ✅
+76. Savings goals ( tracking) — ✅
+77. Payment request links  — ✅
 78. Invoice generator (print view) — ✅
 79. Trust score breakdown — ✅
 80. Scam-pattern detector warnings — ✅
@@ -143,7 +143,7 @@ All 100 implemented across security2.go, discovery.go, work2.go, social2.go,
 platform.go (+ matching React hubs under Discover/Work/Social/Security/
 Settings). Login enforces TOTP/recovery codes + deactivation; notification
 prefs gate in-app notifications; maintenance mode blocks non-admin
-mutations. Caveats: payment-request pay + savings goals are test-mode
+mutations. Caveats: payment-request pay + savings goals are 
 simulations (no ledger movement, direct transfers remain forbidden);
 auto-approval is countdown info only (escrow never auto-releases);
 scheduled posts publish on poll; digest is an in-app preview (no SMTP yet);

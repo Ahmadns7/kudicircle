@@ -1,9 +1,9 @@
 # KudiCircle Referral System Plan — "Always Benefits the Site"
 
 **Prepared:** 16 Dec 2026 · **Owner:** Ahmad Nasir Sadiq / MercuReal Tech Solutions
-**Status:** Plan only. No implementation yet (except existing system below). All rewards stay test credits until real-payments gates in the revenue plan pass.
+**Status:** Plan only. No implementation yet (except existing system below). All rewards stay credits until real-payments gates in the revenue plan pass.
 
-> **Existing system (live):** every user has a referral code/link (`https://kudicircle.qd.je/?ref=CODE`); when a referee completes their **first contract**, both sides get **₦500 test credits** via the ledger (`referral_bonus`), capped at **50 rewarded referrals per referrer**. This plan builds on that foundation — it does not replace it.
+> **Existing system (live):** every user has a referral code/link (`https://kudicircle.qd.je/?ref=CODE`); when a referee completes their **first contract**, both sides get **₦500 credits** via the ledger (`referral_bonus`), capped at **50 rewarded referrals per referrer**. This plan builds on that foundation — it does not replace it.
 
 > **Core rule:** *The site never pays for a signup. The site only shares money it has already earned from that referee.* Every reward is a fraction of revenue the referee generated, paid as locked platform credit, never cash. If the referee never earns/spends, the site pays ₦0 and still gained a user.
 
@@ -113,7 +113,7 @@ Each loop ends in a §2 money event or costs nothing. No loop pays for vanity si
 - Dashboard: referrals → activation → money-event conversion, cost per acquired paying user vs LTV, credit issued/redeemed/expired, fraud flags. Kill-switch per trigger.
 - Break-even is trivially met: a referee who does *nothing* costs ₦0; a referee who does *anything* pays the site first.
 
-**Test-mode now:** run the whole table in test credits to measure conversion (invite → signup → first contract) before real money exists. Data decides final rates.
+** now:** run the whole table in credits to measure conversion (invite → signup → first contract) before real money exists. Data decides final rates.
 
 ---
 
@@ -133,9 +133,9 @@ Each loop ends in a §2 money event or costs nothing. No loop pays for vanity si
 
 | Phase | What | Gate |
 |---|---|---|
-| 0 — now | Existing ₦500 first-contract system; add referrals page stats + WhatsApp share + QR (test credits) | None — buildable today |
-| 1 | Tier badges + leaderboard + quests; invoice/verify-page referral footer | Test-mode measurement |
-| 2 | Verification/subscription/boost triggers in test credits; anti-fraud signals (device/phone/ID match); master-admin P&L dashboard + caps | Revenue features in test mode |
+| 0 — now | Existing ₦500 first-contract system; add referrals page stats + WhatsApp share + QR (credits) | None — buildable today |
+| 1 | Tier badges + leaderboard + quests; invoice/verify-page referral footer |  measurement |
+| 2 | Verification/subscription/boost triggers in credits; anti-fraud signals (device/phone/ID match); master-admin P&L dashboard + caps | Revenue features in  |
 | 3 | Real-money credits (still non-withdrawable) | Revenue-plan Phase 1 gates: provider, KYC, legal, NDPC |
 | 4 | Campus ambassadors, group-owner programme, seasonal Hausa campaigns | Programme ROI proven ≤15% cost |
 
