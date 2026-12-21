@@ -50,7 +50,7 @@ async function upload(file: File): Promise<string> {
 function TestModeBanner() {
   return (
     <p className="mb-4 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-bold text-amber-700 dark:bg-amber-950 dark:text-amber-300">
-      💳 Contract escrow payments via Paystack — never enter card or bank details on KudiCircle.
+      💳 Contract escrow payments via Paystack. Card details go only on Paystack checkout; payout bank details go only in Wallet → Cash out.
     </p>
   )
 }
@@ -469,7 +469,7 @@ export function WalletView({ me }: { me: Me }) {
           <p className="mt-2 break-words text-[clamp(2.25rem,10vw,3.25rem)] font-extrabold leading-none tracking-tight tabular-nums">
             {naira(wallet.availableKobo)}
           </p>
-          <p className="mt-2 text-sm text-amber-50/90">Never enter card or bank details on KudiCircle.</p>
+          <p className="mt-2 text-sm text-amber-50/90">Card details go only on Paystack checkout. Payout bank details go only in Wallet → Cash out.</p>
           <dl className="mt-5 grid gap-2 sm:grid-cols-3">
             {([
               [t('wallet.heldEscrow'), wallet.escrowHeldKobo, 'lock'],

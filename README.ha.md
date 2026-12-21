@@ -95,10 +95,10 @@ Go API + React frontend, adana bayanai a SQLite, turawa da binary guda ɗaya.
 - Shigar da abun ciki na demo (`SEED_DEMO=true` ko `-seed`; duba "Shigar
   demo" a ƙasa) tare da tsohon admin na demo guda ɗaya (`DEMO_MODE=true`)
 
-## Aikin freelance, walat & escrow (yanayin gwaji)
+## Aikin freelance, walat & escrow (biya na gaske ta Paystack)
 
-**Yanayin gwaji kaɗai — babu kuɗi na gaske, babu ƙofar biyan kuɗi, kada a
-taɓa shigar da bayanan kati ko banki.** Adadin kobo ne cikakku a cikin
+**Biya na gaske ne ta Paystack. Bayanan kati a Paystack checkout kaɗai;
+bayanan bankin fitar kuɗi a Wallet → Cash out kaɗai.** Adadin kobo ne cikakku a cikin
 littafin lissafi na double-entry, na ƙarawa kaɗai (entries suna jimillar
 sifili; gyare-gyare juyawa ne). Kowane aikin kuɗi mu'amala ɗaya ce ta
 `BEGIN IMMEDIATE` tare da canje-canjen matsayi masu sharadi da maɓallin
@@ -107,7 +107,7 @@ idempotency da ake buƙata; hanyoyin kuɗi suna duba Origin kuma ana takaita
 canja wuri kai tsaye.
 
 - Walat: ma'aunin da ke samuwa, escrow da aka riƙe/da ake samu, fitar kuɗi
-  masu jiran aiki, tarihin da aka raba shafuka. Ƙara kuɗin gwaji
+  masu jiran aiki, tarihin da aka raba shafuka. Ƙara kuɗi ta Paystack
   daga ₦100, babu iyakar ajiya ko fitar kuɗi ta rana (kuɗin ajiya 1%). Fitar kuɗi daga ₦500 (kuɗi ₦100
   tsayayye, amincewar admin, sokewa yayin jiran aiki, ƙi tare da dalili yana
   maido cikakke)
@@ -186,8 +186,8 @@ Guru, Contra, 99designs, FlexJobs, da Truelancer — aiwatarwa na asali:
 
 - **Dashboard na admin** (admins kaɗai, `GET /api/admin/analytics`):
   jimilla (masu amfani, freelancers, services, jobs, jayayya da ke buɗe,
-  fitar kuɗi masu jiran aiki, ma'aunin dandali/escrow/da aka biya, GMV na
-  gwaji + GMV da aka kammala, referrals, biyan kuɗin push), kwangiloli ta
+  fitar kuɗi masu jiran aiki, ma'aunin dandali/escrow/da aka biya, GMV +
+  GMV da aka kammala, referrals, biyan kuɗin push), kwangiloli ta
   yanayi, samun dandali ta nau'in kuɗi, jadawalin rajista/kwangila na kwana
   30, rajista na kwanan nan, da ƙididdigar layi (jayayya, fitar kuɗi, sake
   saita kalmar sirri). Ayyukan fitar kuɗi/jayayya suna kasancewa a sashe na
@@ -210,9 +210,9 @@ Guru, Contra, 99designs, FlexJobs, da Truelancer — aiwatarwa na asali:
   (`/?ref=CODE`, ana nunawa a bayanan martaba da walat tare da kwafi/rabawa
   da ƙididdiga). Rajista ta hanyar haɗi yana yin rikodin referral; lokacin
   da wanda aka gayyata ya kammala kwangilarsa **ta farko**, mai gayyata da
-  wanda aka gayyata kowannensu yana karɓar bonus na yanayin gwaji na ₦500
-  ta littafin lissafi (`referral_bonus`, an ba da kuɗi daga ba da kuɗin
-  gwaji na waje). Biya idempotent ne (canjin matsayi mai sharadi a cikin
+  wanda aka gayyata kowannensu yana karɓar bonus na Kudi Credit na ₦500
+  ta littafin lissafi (`referral_bonus` Kudi Credit, ana kashe shi a
+  cikin KudiCircle kaɗai). Biya idempotent ne (canjin matsayi mai sharadi a cikin
   mu'amalar kammala kwangila), an iyakance zuwa referrals 50 da aka ba da
   lada ga kowane mai gayyata, kuma lambobin kai/mara inganci ana yin watsi
   da su ba tare da toshe rajista ba.
@@ -235,7 +235,7 @@ pins/bincike, amsoshi masu sauri, hirarraki); zamantakewa/walat (hashtags,
 alamun shafi, posts da aka pin/quote/drafts/da aka tsara, dokokin group/
 matsayi, tunatarwar events, martanin sharhi/gyara, binciken walat/CSV/
 bayani, mai bayyana escrow, mai lissafin kuɗi, manufofin ajiya + buƙatun
-biya + invoices a yanayin gwaji, maki na amana, mai gano zamba);
+biya + invoices, maki na amana, mai gano zamba);
 dandali/zane (abubuwan sanarwa/awannin shiru/haɗawa/taƙaitawa, masu amfani
 na admin/bincike/sanarwa/kulawa/tutoci, ra'ayi, taimako/dokoki/gaskiya,
 jigon haske/duhu/tsarin, girman rubutu, rage motsi, mai ajiye bayanai,
@@ -255,7 +255,7 @@ gajerun hanyoyin madannai, drafts na offline). Hubs suna ƙarƙashin Discover
   amsawa (babu ambaliyar a kwance, maƙasudin taɓawa 44px, tebur suna zama
   katuna a wayoyi)
 
-Abubuwan kuɗi suna kasancewa yanayin gwaji kaɗai — duba a sama.
+Abubuwan kuɗi na gaske ne ta Paystack — duba a sama.
 
 ## Ƙarin kwanan nan (Disamba 2026)
 
@@ -286,7 +286,7 @@ ma'aikata), Work, Money, Social, Discover, Fun da Admin (ma'aikata kaɗai)
 sashe masu naɗewa. Ƙarin abubuwa masu amfani 100 an rubuta kuma an ba su
 fifiko a `docs/features-100-more.md`; 68 sun fito a wancan gudu, ciki har
 da Toolbox (masu gina bio/shawara/invoice, masu lissafin ƙima/escrow/
-ajiya/kasafin kuɗi — tsarin yanayin gwaji kaɗai, masu gina caption/
+ajiya/kasafin kuɗi — masu lissafi kaɗai, masu gina caption/
 shoutout, notes na sirri, jerin ayyuka da jerin karatu da `/api/extras/*`
 ke tallafawa, kayan aikin rubutu/yankin lokaci/naúra, kalmar Hausa da
 karin magana na rana, masu ƙidayar pomodoro/numfashi, da samfuran
@@ -325,7 +325,7 @@ rayuwa a `deploy/` — duba "Backups & sa ido" a ƙasa.
 ## Shafin sauka & PWA
 
 Baƙi da ba su shiga ba suna samun shafin sauka na jama'a da ke bayyana
-KudiCircle (zamantakewa + aikin freelance + walat/escrow na yanayin gwaji)
+KudiCircle (zamantakewa + aikin freelance + walat/escrow ta Paystack)
 tare da kiran aiki na rajista / shiga; masu amfani da suka shiga suna zuwa
 cikin app kai tsaye. Shafin sauka shi ne fuskar jama'a mai iya yin index na
 shafin (duba "SEO").
@@ -363,8 +363,8 @@ ADDR=127.0.0.1:8080 DATA_DIR=./data WEB_DIR=./web/dist ./circle-server -seed
 - Asusun demo ana iya gane su: sunayen masu amfani suna farawa da `demo_`
   kuma adireshin imel suna kan domain `@demo.kudicircle.local`, tare da
   abun cikin zamantakewa/aikin freelance na samfuri da aka haɗa da su.
-- Duk kuɗin demo kuɗin **yanayin gwaji** ɗaya ne kamar sauran walat — babu
-  kuɗi na gaske, babu ƙofar biyan kuɗi.
+- Kuɗin demo na cikin littafin lissafi ne kawai; kada a yi seed a
+  samarwa da masu amfani na gaske.
 - Shigar da misali sabo/na demo, ba bayanan bayanai na samarwa tare da masu
   amfani na gaske ba, kuma kashe `SEED_DEMO` (sauke `-seed`) da zarar an
   shigar don sake farawa kada su sake shigarwa.
@@ -398,7 +398,7 @@ WHERE user_id IN (SELECT id FROM users
 Gudanar da wancan tare da uwar garke a tsaye, ko yi amfani da UI na admin.
 Ana iya goge/dakatar da posts, services da jobs na demo ta sarrafawar admin
 da mai shi na yau da kullun idan kana son su fita daga gani; duk ma'aunin
-yanayin gwaji suna kasancewa a littafin lissafi a matsayin tarihi. Idan
+demo suna kasancewa a littafin lissafi a matsayin tarihi. Idan
 kana buƙatar farawa mai tsafta da gaske, maido backup na kafin shigarwa
 (duba a ƙasa) ko fara daga `DATA_DIR` sabo — wancan shi ne hanya ɗaya da
 aka tallafa don sa kuɗin demo ya ɓace.

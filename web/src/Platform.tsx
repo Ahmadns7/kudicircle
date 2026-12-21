@@ -269,7 +269,7 @@ export function MaintenanceNotice() {
   const test = state.mode === 'test'
   return (
     <div role="alert" className={`px-4 py-2.5 text-center text-sm font-bold text-white ${test ? 'bg-violet-600' : 'bg-red-600'}`}>
-      {test ? '🧪 : ' : '🛠️ Maintenance: '}
+      {test ? '🧪 Test mode: ' : '🛠️ Maintenance: '}
       {state.message}
       {state.endsAt && <span className="font-semibold"> (until {new Date(state.endsAt).toLocaleString()})</span>}
     </div>
@@ -314,7 +314,7 @@ export function MaintenanceCard() {
     } catch (e) { if (!isStepUpCancelled(e)) toast(errText(e), 'error') } finally { setBusy(false) }
   }
   const status = !state ? 'Loading…'
-    : state.enabled ? (state.mode === 'test' ? '🧪  ON — banner showing, site usable' : '🛠️ MAINTENANCE ON — non-admin writes blocked')
+    : state.enabled ? (state.mode === 'test' ? '🧪 TEST MODE ON — banner showing, site usable, payments live' : '🛠️ MAINTENANCE ON — non-admin writes blocked')
     : state.configured ? `⏰ Scheduled (${state.mode})${state.startsAt ? ` from ${new Date(state.startsAt).toLocaleString()}` : ''}`
     : '✅ Off — site running normally'
   return (
@@ -327,7 +327,7 @@ export function MaintenanceCard() {
       </div>
       <p className="mt-1 text-sm text-slate-500">
         You decide: <b>Maintenance</b> blocks non-admin posting/changes (reads still work, admins unaffected).
-        <b> Test</b> only shows the banner. Changes are saved on the server and audit-logged.
+        <b>Test</b> only shows the banner (payments stay live via Paystack). Changes are saved on the server and audit-logged.
         {state?.updatedBy && <> Last changed by {state.updatedBy}{state.updatedAt ? ` · ${new Date(state.updatedAt).toLocaleString()}` : ''}.</>}
       </p>
       <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Mode">
@@ -356,7 +356,7 @@ export function MaintenanceCard() {
       </div>
       <div className="mt-4 flex flex-wrap gap-2">
         <button type="button" disabled={busy} className={btn} onClick={() => void save(true)}>
-          {form.mode === 'test' ? '🧪 Turn  on' : '🛠️ Turn maintenance on'}
+          {form.mode === 'test' ? '🧪 Turn test mode on' : '🛠️ Turn maintenance on'}
         </button>
         <button type="button" disabled={busy || !state?.configured} className={chip} onClick={() => void save(false)}>
           Turn off

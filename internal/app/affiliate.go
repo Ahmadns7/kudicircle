@@ -216,7 +216,7 @@ func (s *Server) myAffiliate(w http.ResponseWriter, r *http.Request, user *User)
 			"contractShareBps":  affiliateContractShareBps,
 			"purchaseShareBps":  affiliatePurchaseShareBps,
 			"capPerRefereeKobo": affiliateCapPerRefereeKobo,
-			"testMode":          true,
+			"testMode":          false,
 			"starsEnabled":      telegramStarsEnabled(),
 			"note":              "Commission is a share of KudiCircle revenue (never user funds), tracked as pending for admin review. : real payments via Paystack or Stars payouts yet.",
 		},

@@ -910,7 +910,7 @@ func (s *Server) maintenanceState() maintenanceState {
 	}
 	if st.Message == "" {
 		if st.Mode == "test" {
-			st.Message = "KudiCircle is in  — things may change or break while we test. No real money is involved."
+			st.Message = "KudiCircle is in test mode — features may change or break. Payments are live via Paystack, so take care with real money."
 		} else {
 			st.Message = "KudiCircle is briefly down for maintenance. Please try again soon."
 		}

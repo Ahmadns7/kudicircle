@@ -315,7 +315,7 @@ function WorkTools({ refreshSummary }: { refreshSummary: () => void }) {
   const [invTo, setInvTo] = useState('')
   const [invItem, setInvItem] = useState('')
   const [invAmount, setInvAmount] = useState('')
-  const invoice = (invTo || invItem) ? `INVOICE (KudiCircle  — practice only, not a payment demand)\nTo: ${invTo || '…'}\nItem: ${invItem || '…'}\nAmount: ${invAmount ? naira(num(invAmount)) : '…'}\nDate: ${new Date().toISOString().slice(0, 10)}\nThank you for your business!` : ''
+  const invoice = (invTo || invItem) ? `INVOICE (KudiCircle — record only, not a payment demand)\nTo: ${invTo || '…'}\nItem: ${invItem || '…'}\nAmount: ${invAmount ? naira(num(invAmount)) : '…'}\nDate: ${new Date().toISOString().slice(0, 10)}\nThank you for your business!` : ''
   const [briefGoal, setBriefGoal] = useState('')
   const [briefScope, setBriefScope] = useState('')
   const [briefBudget, setBriefBudget] = useState('')
@@ -352,7 +352,7 @@ function WorkTools({ refreshSummary }: { refreshSummary: () => void }) {
         </div>
         <Output text={brief} label="Copy brief" />
       </Tool>
-      <Tool icon="🧾" title="Invoice text generator" hint="For practice/ records. Real KudiCircle payments happen through escrow contracts.">
+      <Tool icon="🧾" title="Invoice text generator" hint="For your records. Real KudiCircle payments happen through Paystack escrow contracts.">
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label="Billed to"><input className={input} value={invTo} onChange={(e) => setInvTo(e.target.value)} /></Field>
           <Field label="Item / service"><input className={input} value={invItem} onChange={(e) => setInvItem(e.target.value)} /></Field>
@@ -436,10 +436,9 @@ function MoneyTools() {
   return (
     <div className="space-y-4">
       <p className="rounded-3xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
-        🧪 : these are planning calculators only. No real money moves here,
-        and never enter card or bank details anywhere on KudiCircle.
+        🧮 Planning calculators only — no money moves on this page. Card details go only on Paystack checkout; payout bank details go only in Wallet → Cash out.
       </p>
-      <Tool icon="🔐" title="Escrow fee calculator" hint="Default KudiCircle  fees: 5% commission on release, ₦100 flat cash-out.">
+      <Tool icon="🔐" title="Escrow fee calculator" hint="Default KudiCircle fees: 5% commission on release, ₦100 flat cash-out.">
         <Field label="Contract amount (₦)"><input className={input} inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
         <Result>Commission (5%): {naira(commission)} · Freelancer receives: {naira(amt - commission)} · After ₦100 cash-out fee: {naira(Math.max(0, amt - commission - 100))}</Result>
         <Result>In words: {nairaInWords(amt)}</Result>

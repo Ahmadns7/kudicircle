@@ -1059,7 +1059,7 @@ func (s *Server) telegramFeesText() string {
 • Cash-out fee: <b>%s</b> flat
 • Featured listing: <b>%s</b> for %d days
 
-⚠️ Contract payments are processed via <b>Paystack escrow</b> — never enter card/bank details on KudiCircle.`,
+⚠️ Contract payments are processed via <b>Paystack escrow</b>. Card details go only on Paystack checkout; payout bank details go only in Wallet → Cash out.`,
 		bpsPercent(f.CommissionBps), bpsPercent(f.DepositBps),
 		tgEsc(formatNaira(f.CashoutFlatKobo)), tgEsc(formatNaira(f.FeaturedFlatKobo)), f.FeaturedDays)
 }

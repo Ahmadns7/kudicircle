@@ -109,12 +109,12 @@ func (s *Server) publicVerifyLookup(w http.ResponseWriter, r *http.Request) {
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	if err := dec.Decode(&body); err != nil {
-		writeJSON(w, 200, publicVerifyResult{TestMode: true,
+		writeJSON(w, 200, publicVerifyResult{TestMode: false,
 			Message: "That reference could not be verified. Check it and try again."})
 		return
 	}
 	ref, invNumber, invToken := parseVerifyInput(body.Reference)
-	notFound := publicVerifyResult{TestMode: true,
+	notFound := publicVerifyResult{TestMode: false,
 		Message: "That reference could not be verified. Check it and try again."}
 
 	if ref != "" {
@@ -136,7 +136,7 @@ func (s *Server) publicVerifyLookup(w http.ResponseWriter, r *http.Request) {
 			Type:       strings.ReplaceAll(kind, "_", " "),
 			AmountKobo: gross, Amount: formatNaira(gross),
 			FeeKobo: fee, Fee: formatNaira(fee),
-			Status: "completed", Date: date, TestMode: true,
+			Status: "completed", Date: date, TestMode: false,
 		})
 		return
 	}
@@ -144,7 +144,7 @@ func (s *Server) publicVerifyLookup(w http.ResponseWriter, r *http.Request) {
 	if invNumber != "" && invToken == "" {
 		// Generic whether or not the invoice exists (numbers are
 		// sequential and must not be enumerable).
-		writeJSON(w, 200, publicVerifyResult{TestMode: true, NeedsCode: true,
+		writeJSON(w, 200, publicVerifyResult{TestMode: false, NeedsCode: true,
 			Message: "For an invoice, also add its verification code — " +
 				"scan the QR code on the invoice or paste its full verification link."})
 		return
@@ -170,7 +170,7 @@ func (s *Server) publicVerifyLookup(w http.ResponseWriter, r *http.Request) {
 					writeJSON(w, 200, publicVerifyResult{
 						Found: true, Kind: "invoice", Reference: invNumber,
 						Type: "invoice", AmountKobo: total, Amount: formatNaira(total),
-						Status: status, Date: date, TestMode: true,
+						Status: status, Date: date, TestMode: false,
 					})
 					return
 				}

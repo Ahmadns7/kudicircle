@@ -2,7 +2,7 @@ package app
 
 // Items 13–16: money gates + referral-farming limits, admin cash-out
 // queue polish, public fee transparency, and the extended admin
-// dashboard. TEST-MODE money only — nothing here touches a real payment
+// dashboard. Live Paystack money — admin actions are audit-logged.
 // gateway, card, or bank account. All migrations are additive.
 //
 // 13 Gates (enforced in money.go / growth.go via the helpers below):
@@ -234,7 +234,7 @@ type moneyGatesView struct {
 }
 
 func (s *Server) moneyGates(userID int64) moneyGatesView {
-	v := moneyGatesView{TestMode: true, CashoutBlockers: []string{}}
+	v := moneyGatesView{TestMode: false, CashoutBlockers: []string{}}
 	var verified, pending int
 	var createdAt string
 	_ = s.db.QueryRow(`SELECT email_verified,created_at FROM users WHERE id=?`, userID).Scan(&verified, &createdAt)
@@ -357,17 +357,17 @@ func (s *Server) publicFees(w http.ResponseWriter, r *http.Request) {
 	commission := feeFromBps(example, fees.CommissionBps)
 	depositFee := feeFromBps(example, fees.DepositBps)
 	writeJSON(w, 200, map[string]any{
-		"testMode":  true,
+		"testMode":  false,
 		"updatedAt": updatedAt,
-		"note": "KudiCircle money is currently  — these are the live fee settings " +
-			"that will apply, shown so there are no surprises. No real money moves yet.",
+		"note": "KudiCircle payments are live via Paystack — these are the fees " +
+			"that apply, shown so there are no surprises.",
 		"fees": fees,
 		"items": []map[string]any{
 			{"key": "commission", "label": "Contract commission",
 				"detail": "Taken from the freelancer's share when escrow is released.",
 				"bps":    fees.CommissionBps, "percent": pct(fees.CommissionBps)},
 			{"key": "deposit", "label": "Deposit fee",
-				"detail": "Taken from each test-money deposit.",
+				"detail": "Taken from each wallet deposit.",
 				"bps":    fees.DepositBps, "percent": pct(fees.DepositBps)},
 			{"key": "cashout", "label": "Cash-out fee",
 				"detail":   "Flat fee per approved cash-out. Admin approval required; verified email and a 24-hour-old account.",
@@ -437,7 +437,7 @@ func (s *Server) adminCashoutSummary(w http.ResponseWriter, r *http.Request, use
 		rows.Close()
 	}
 	writeJSON(w, 200, map[string]any{
-		"testMode": true, "byStatus": byStatus,
+		"testMode": false, "byStatus": byStatus,
 		"pendingRiskFlagged": scalar(`SELECT COUNT(*) FROM cashout_requests WHERE status='pending' AND risk_flags<>''`),
 		"approvedTodayKobo": scalar(`SELECT COALESCE(SUM(amount_kobo),0) FROM cashout_requests
 			WHERE status='approved' AND date(updated_at)=date('now')`),
@@ -472,7 +472,7 @@ func (s *Server) adminDashboard(w http.ResponseWriter, r *http.Request, user *Us
 		rows.Close()
 	}
 	writeJSON(w, 200, map[string]any{
-		"testMode": true,
+		"testMode": false,
 		"queues": map[string]int64{
 			"disputesOpen":     scalar(`SELECT COUNT(*) FROM contracts WHERE status='disputed'`),
 			"cashoutsPending":  scalar(`SELECT COUNT(*) FROM cashout_requests WHERE status='pending'`),
@@ -717,6 +717,6 @@ func (s *Server) adminReleaseReferralReward(w http.ResponseWriter, r *http.Reque
 			recordAdminAuditTx(tx, user.ID, "referral.reward_released", "referral", id,
 				fmt.Sprintf("first-contract Kudi Credit released after admin review for referrer %d and referee %d ", referrerID, refereeID))
 			return map[string]any{"ok": true, "id": id, "status": newStatus,
-				"bonusKobo": referralBonusKobo, "testMode": true}, 200, ""
+				"bonusKobo": referralBonusKobo, "testMode": false}, 200, ""
 		})
 }

@@ -97,7 +97,7 @@ type demoUser struct {
 	Jobs         []demoJob
 	PostTitle    string
 	PostBody     string
-	// Gross test-money deposit in kobo; the deposit fee is taken from
+	// Gross demo deposit in kobo; the deposit fee is taken from
 	// fee_settings exactly like a normal deposit, so the wallet receives
 	// gross-fee and the platform receives the fee.
 	WalletGrossKobo int64

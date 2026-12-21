@@ -1742,7 +1742,7 @@ func (s *Server) s2WalletTransactions(w http.ResponseWriter, r *http.Request, us
 		txs = txs[:limit]
 	}
 	writeJSON(w, 200, map[string]any{"transactions": txs, "hasMore": hasMore,
-		"limit": limit, "offset": offset, "testMode": true})
+		"limit": limit, "offset": offset, "testMode": false})
 }
 
 // s2CSVCell neutralizes spreadsheet formula injection in exported text.
@@ -1766,7 +1766,7 @@ func (s *Server) s2WalletTransactionsCSV(w http.ResponseWriter, r *http.Request,
 	}
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition",
-		`attachment; filename="kudicircle-wallet-.csv"`)
+		`attachment; filename="kudicircle-wallet.csv"`)
 	cw := csv.NewWriter(w)
 	_ = cw.Write([]string{"id", "reference", "created_at_utc", "kind", "amount_kobo", "amount_naira",
 		"fee_kobo", "balance_after_kobo", "contract_id", "memo", "test_mode"})
@@ -1777,7 +1777,7 @@ func (s *Server) s2WalletTransactionsCSV(w http.ResponseWriter, r *http.Request,
 			fmt.Sprintf("%.2f", float64(t.AmountKobo)/100),
 			strconv.FormatInt(t.FeeKobo, 10),
 			strconv.FormatInt(t.BalanceAfter, 10),
-			strconv.FormatInt(t.ContractID, 10), s2CSVCell(t.Memo), "true",
+			strconv.FormatInt(t.ContractID, 10), s2CSVCell(t.Memo), "false",
 		})
 	}
 	cw.Flush()
@@ -1865,7 +1865,7 @@ func (s *Server) s2WalletStatement(w http.ResponseWriter, r *http.Request, user 
 		statementTxs = statementTxs[:500]
 	}
 	writeJSON(w, 200, map[string]any{
-		"month": month, "testMode": true, "currency": "NGN",
+		"month": month, "testMode": false, "currency": "NGN",
 		"transactions": statementTxs, "transactionsTruncated": statementTruncated,
 		"openingBalanceKobo": opening, "closingBalanceKobo": closing,
 		"transactionCount": count, "totalInKobo": totalIn, "totalOutKobo": totalOut,
@@ -1911,7 +1911,7 @@ func (s *Server) s2FeeCalculator(w http.ResponseWriter, r *http.Request, user *U
 	depositFee := feeFromBps(amount, fees.DepositBps)
 	commission := feeFromBps(amount, fees.CommissionBps)
 	writeJSON(w, 200, map[string]any{
-		"testMode": true, "amountKobo": amount, "fees": fees, "feesAreLive": live,
+		"testMode": false, "amountKobo": amount, "fees": fees, "feesAreLive": live,
 		"deposit": map[string]any{"feeKobo": depositFee, "netKobo": amount - depositFee,
 			"note": "Adding money: fee is taken from the amount added."},
 		"contract": map[string]any{"commissionKobo": commission,
@@ -2054,7 +2054,7 @@ func (s *Server) s2EscrowTimeline(w http.ResponseWriter, r *http.Request, user *
 	_ = s.db.QueryRow(`SELECT name FROM users WHERE id=?`, c.ClientID).Scan(&clientName)
 	_ = s.db.QueryRow(`SELECT name FROM users WHERE id=?`, c.FreelancerID).Scan(&freelancerName)
 	writeJSON(w, 200, map[string]any{
-		"testMode": true, "contractId": c.ID, "title": c.Title, "status": c.Status,
+		"testMode": false, "contractId": c.ID, "title": c.Title, "status": c.Status,
 		"yourRole": role, "clientName": clientName, "freelancerName": freelancerName,
 		"amountKobo": c.AmountKobo, "releasedKobo": c.ReleasedKobo,
 		"refundedKobo": c.RefundedKobo, "remainingInEscrowKobo": remaining,
@@ -2245,7 +2245,7 @@ func (s *Server) s2ContributeGoal(w http.ResponseWriter, r *http.Request, user *
 	writeJSON(w, 200, map[string]any{"goal": g, "testMode": true, "ledgerMoved": false})
 }
 
-// --- 77. payment request links ( simulation) ---
+// --- 77. payment request links (simulation) ---
 //
 // money.go rule: "No direct user-to-user transfers: money moves between
 // users only through contracts." That rule is unchanged, so paying a
@@ -2348,7 +2348,7 @@ func (s *Server) s2CreatePaymentRequest(w http.ResponseWriter, r *http.Request, 
 			FROM s2_payment_requests pr JOIN users u ON u.id=pr.requester_id WHERE pr.id=?`, id))
 		if in.PayerID != 0 {
 			s.notify(in.PayerID, user.ID, "payment_request",
-				user.Name+" sent you a  payment request", id)
+				user.Name+" sent you a payment request", id)
 		}
 		writeJSON(w, 201, map[string]any{"request": p, "testMode": true,
 			"note": ": paying this request is a simulation and moves no wallet money."})
@@ -2439,8 +2439,8 @@ func (s *Server) s2PayPaymentRequest(w http.ResponseWriter, r *http.Request, use
 		return
 	}
 	s.notify(p.RequesterID, user.ID, "payment_request_paid",
-		user.Name+" marked your  payment request as paid (simulation)", p.ID)
-	writeJSON(w, 200, map[string]any{"ok": true, "status": "paid", "testMode": true,
+		user.Name+" marked your payment request as paid (simulation)", p.ID)
+	writeJSON(w, 200, map[string]any{"ok": true, "status": "paid", "testMode": false,
 		"simulated": true, "ledgerMoved": false,
 		"note": "Simulation only: no wallet money moved. Real payment happens through a contract escrow."})
 }
@@ -2603,7 +2603,7 @@ func (s *Server) s2ListInvoices(w http.ResponseWriter, r *http.Request, user *Us
 	for i := range out {
 		s.decorateInvoice(r, &out[i])
 	}
-	writeJSON(w, 200, map[string]any{"invoices": out, "testMode": true,
+	writeJSON(w, 200, map[string]any{"invoices": out, "testMode": false,
 		"note": "Invoices are documents only; they do not move wallet money."})
 }
 

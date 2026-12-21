@@ -438,7 +438,7 @@ export default function Landing({ onSignup, onLogin, onJobs }: { onSignup: () =>
                 <Logo size="h-10 w-10 shrink-0" />
                 <p className="text-sm">
                   <span className="block font-extrabold text-slate-900 dark:text-white">Wallet balance</span>
-                  <span className="text-slate-500 dark:text-slate-400">Test funds · every movement recorded</span>
+                  <span className="text-slate-500 dark:text-slate-400">Live via Paystack · every movement recorded</span>
                 </p>
                 <span className="ml-auto font-extrabold text-slate-900 dark:text-white">₦80,500</span>
               </div>

@@ -1770,7 +1770,7 @@ func (s *Server) myAnalytics(w http.ResponseWriter, r *http.Request, user *User)
 		"months": months, "proposals": proposals, "hired": hired,
 		"proposalConversionPct": conversion, "jobsPosted": jobsPosted,
 		"contractsAsClient": contractsAsClient, "contractsAsFreelancer": contractsAsFreelancer,
-		"stats": s.computeStats(user.ID), "testMode": true,
+		"stats": s.computeStats(user.ID), "testMode": false,
 	})
 }
 

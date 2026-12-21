@@ -77,7 +77,7 @@ func TestPublicVerifySection(t *testing.T) {
 		"https://kudicircle.qd.je/verify/transaction/" + ref} {
 		status, out, raw := publicVerify(t, ts.URL, in)
 		if status != 200 || out["found"] != true || out["reference"] != ref ||
-			out["status"] != "completed" || out["testMode"] != true {
+			out["status"] != "completed" || out["testMode"] != false {
 			t.Fatalf("verify %q = %d %v", in, status, out)
 		}
 		for _, leak := range []string{"Verify Owner", "verify.owner", "memo", "balance", "actor"} {

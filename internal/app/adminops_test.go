@@ -1,7 +1,7 @@
 package app
 
 // Items 13–16: money gates (no deposit/cash-out caps), referral limits, cash-out queue,
-// public fees, admin dashboard. Test-mode money only.
+// public fees, admin dashboard. Live Paystack money.
 
 import (
 	"fmt"
@@ -104,7 +104,7 @@ func TestPublicFeesTransparency(t *testing.T) {
 	admin := signup(t, ts, "admin@test.chat", "Admin")
 	anon := &testClient{t: t, server: ts}
 	status, body := anon.do("GET", "/api/public/fees", nil, "")
-	if status != 200 || body["testMode"] != true {
+	if status != 200 || body["testMode"] != false {
 		t.Fatalf("public fees anon: %d %v", status, body)
 	}
 	items := body["items"].([]any)
@@ -185,7 +185,7 @@ func TestAdminCashoutQueueAndDashboard(t *testing.T) {
 	}
 	// Dashboard aggregate.
 	status, dash := admin.do("GET", "/api/admin/dashboard", nil, "")
-	if status != 200 || dash["testMode"] != true {
+	if status != 200 || dash["testMode"] != false {
 		t.Fatalf("dashboard: %d %v", status, dash)
 	}
 	queues := dash["queues"].(map[string]any)

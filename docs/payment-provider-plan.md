@@ -1,7 +1,7 @@
 # KudiCircle payment provider plan (PLAN ONLY — real payments via Paystack)
 
 Status: draft for Lee's approval, 16 Dec 2026. Nothing in this document is
-implemented. KudiCircle money stays **** (simulated wallet/escrow)
+implemented — live via Paystack since 21 Dec 2026 (deposits, contract escrow, cash-out transfers).
 until Lee explicitly approves a provider, pricing, and go-live checklist.
 No API keys are stored in this repo; when approved, keys go only into a
 mode-0600 env file on the VM (same pattern as smtp.env / oauth.env).
