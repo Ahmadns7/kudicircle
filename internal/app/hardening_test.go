@@ -92,8 +92,10 @@ func TestSecurityHeaders(t *testing.T) {
 		}
 		for _, directive := range []string{
 			"default-src 'self'", "img-src 'self' data: blob:",
-			"style-src 'self' 'unsafe-inline'", "script-src 'self'",
-			"connect-src 'self'", "frame-ancestors 'none'",
+			"style-src 'self' 'unsafe-inline'",
+			"script-src 'self' https://www.googletagmanager.com",
+			"connect-src 'self' https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com",
+			"frame-ancestors 'none'",
 			"base-uri 'self'", "form-action 'self'", "object-src 'none'",
 		} {
 			if !strings.Contains(h.Get("Content-Security-Policy"), directive) {
@@ -282,9 +284,10 @@ func TestStaticAssetCachingAndGzip(t *testing.T) {
 			t.Fatal(err)
 		}
 		plain, _ := io.ReadAll(zr)
-		// "/" goes through share-meta injection (OG tags), so its body
-		// is index.html plus injected meta; other paths are exact.
-		if path == "/" {
+		// "/" and "/jobs" go through share-meta injection (OG tags),
+		// so their bodies are index.html plus injected meta;
+		// "/index.html" is exact.
+		if path == "/" || path == "/jobs" {
 			if !strings.Contains(string(plain), "og:title") {
 				t.Errorf("%s body missing injected og:title", path)
 			}
