@@ -108,7 +108,7 @@ canja wuri kai tsaye.
 
 - Walat: ma'aunin da ke samuwa, escrow da aka riƙe/da ake samu, fitar kuɗi
   masu jiran aiki, tarihin da aka raba shafuka. Ƙara kuɗin gwaji
-  ₦100–₦100,000/rana (kuɗin ajiya 1%). Fitar kuɗi daga ₦500 (kuɗi ₦100
+  daga ₦100, babu iyakar ajiya ko fitar kuɗi ta rana (kuɗin ajiya 1%). Fitar kuɗi daga ₦500 (kuɗi ₦100
   tsayayye, amincewar admin, sokewa yayin jiran aiki, ƙi tare da dalili yana
   maido cikakke)
 - Bayanan martaba na freelancer: take, game da, har zuwa ƙwarewa 10,

@@ -547,20 +547,6 @@ func (s *Server) paystackWalletDeposit(w http.ResponseWriter, r *http.Request, u
 		fail(w, 500, "payments unavailable")
 		return
 	}
-	// Velocity + daily caps count credited deposits and pending checkouts.
-	var hourCount, hourSum, daySum int64
-	_ = s.db.QueryRow(`SELECT COUNT(*),COALESCE(SUM(amount_kobo),0) FROM paystack_deposits
-		WHERE user_id=? AND status IN ('pending','credited') AND created_at >= datetime('now','-1 hour')`, user.ID).Scan(&hourCount, &hourSum)
-	if hourCount >= depositMaxPerHour || hourSum+amount > depositMaxHourKobo {
-		fail(w, 429, "hourly deposit limit reached — please wait a bit")
-		return
-	}
-	_ = s.db.QueryRow(`SELECT COALESCE(SUM(amount_kobo),0) FROM paystack_deposits
-		WHERE user_id=? AND status IN ('pending','credited') AND date(created_at)=date('now')`, user.ID).Scan(&daySum)
-	if daySum+amount > depositMaxDay {
-		fail(w, 400, "daily deposit limit is ₦100,000")
-		return
-	}
 	fees := s.feeSettings()
 	fee := feeFromBps(amount, fees.DepositBps)
 	b := make([]byte, 8)

@@ -6,10 +6,9 @@ package app
 // gateway, card, or bank account. All migrations are additive.
 //
 // 13 Gates (enforced in money.go / growth.go via the helpers below):
-//   - Deposit velocity: ≤5 deposits/hour and ≤₦50,000/hour (on top of the
-//     existing ₦100–₦100,000/day rule).
+//   - Deposits and cash-outs have no velocity/daily amount caps.
 //   - Cash-out: verified email, account ≥24h old, one pending request at
-//     a time, ≤3 requests/24h and ≤₦50,000/24h. Risk signals (shared
+//     a time. Risk signals (shared
 //     IP/device cluster, young account, first/large cash-out) are stored
 //     on the request for the admin queue; they flag, they do not block.
 //   - Referrals: ≤10 new referrals/referrer/24h; rewards capped at the
@@ -37,11 +36,7 @@ import (
 )
 
 const (
-	depositMaxPerHour     = 5
-	depositMaxHourKobo    = 50_000 * 100
 	cashoutMinAccountAgeH = 24
-	cashoutMaxPerDay      = 3
-	cashoutMaxDayKobo     = 50_000 * 100
 	cashoutLargeKobo      = 20_000 * 100
 
 	referralMaxNewPerDay      = 10
@@ -181,22 +176,6 @@ func (s *Server) recordAccountSignals(userID int64, r *http.Request) {
 
 // --- 13: deposit / cash-out gates (called inside the money tx) ---
 
-// checkDepositVelocityTx returns (httpStatus, message); message "" = ok.
-func checkDepositVelocityTx(tx *sql.Tx, userID, amountKobo int64) (int, string) {
-	var count int
-	var sum int64
-	_ = tx.QueryRow(`SELECT COUNT(*),COALESCE(SUM(gross_kobo),0) FROM ledger_transactions
-		WHERE kind='deposit' AND actor_id=? AND created_at >= datetime('now','-1 hour')`,
-		userID).Scan(&count, &sum)
-	if count >= depositMaxPerHour {
-		return 429, "too many deposits in the last hour — please wait a bit ( velocity limit)"
-	}
-	if sum+amountKobo > depositMaxHourKobo {
-		return 429, "hourly test-money deposit limit is ₦50,000 — please wait a bit"
-	}
-	return 0, ""
-}
-
 // checkCashoutGateTx enforces eligibility + velocity and returns the
 // risk flags to store on the request. (status, message, riskFlags)
 func checkCashoutGateTx(tx *sql.Tx, user *User, amountKobo int64, ipHash, deviceHash string) (int, string, string) {
@@ -214,21 +193,11 @@ func checkCashoutGateTx(tx *sql.Tx, user *User, amountKobo int64, ipHash, device
 	if ageHours < cashoutMinAccountAgeH {
 		return 403, "cash-outs unlock 24 hours after signup ( safety gate)", ""
 	}
-	var pending, todayCount int
-	var todaySum int64
+	var pending int
 	_ = tx.QueryRow(`SELECT COUNT(*) FROM cashout_requests WHERE user_id=? AND status='pending'`,
 		user.ID).Scan(&pending)
 	if pending > 0 {
 		return 409, "you already have a cash-out waiting for admin review — wait for it or cancel it first", ""
-	}
-	_ = tx.QueryRow(`SELECT COUNT(*),COALESCE(SUM(amount_kobo),0) FROM cashout_requests
-		WHERE user_id=? AND status<>'cancelled' AND created_at >= datetime('now','-24 hours')`,
-		user.ID).Scan(&todayCount, &todaySum)
-	if todayCount >= cashoutMaxPerDay {
-		return 429, "cash-out limit reached: at most 3 requests per 24 hours ", ""
-	}
-	if todaySum+amountKobo > cashoutMaxDayKobo {
-		return 429, "cash-out limit reached: at most ₦50,000 per 24 hours ", ""
 	}
 	// Risk flags for the admin queue — flag, don't block.
 	flags := []string{}
@@ -261,32 +230,16 @@ type moneyGatesView struct {
 	AccountAgeHours    float64  `json:"accountAgeHours"`
 	CashoutEligible    bool     `json:"cashoutEligible"`
 	CashoutBlockers    []string `json:"cashoutBlockers"`
-	DepositHourCount   int      `json:"depositHourCount"`
-	DepositHourMax     int      `json:"depositHourMax"`
-	DepositHourKobo    int64    `json:"depositHourKobo"`
-	DepositHourMaxKobo int64    `json:"depositHourMaxKobo"`
-	CashoutDayCount    int      `json:"cashoutDayCount"`
-	CashoutDayMax      int      `json:"cashoutDayMax"`
-	CashoutDayKobo     int64    `json:"cashoutDayKobo"`
-	CashoutDayMaxKobo  int64    `json:"cashoutDayMaxKobo"`
 	PendingCashout     bool     `json:"pendingCashout"`
 }
 
 func (s *Server) moneyGates(userID int64) moneyGatesView {
-	v := moneyGatesView{TestMode: true, CashoutBlockers: []string{},
-		DepositHourMax: depositMaxPerHour, DepositHourMaxKobo: depositMaxHourKobo,
-		CashoutDayMax: cashoutMaxPerDay, CashoutDayMaxKobo: cashoutMaxDayKobo}
+	v := moneyGatesView{TestMode: true, CashoutBlockers: []string{}}
 	var verified, pending int
 	var createdAt string
 	_ = s.db.QueryRow(`SELECT email_verified,created_at FROM users WHERE id=?`, userID).Scan(&verified, &createdAt)
 	v.EmailVerified = verified == 1
 	_ = s.db.QueryRow(`SELECT (julianday('now')-julianday(?))*24`, createdAt).Scan(&v.AccountAgeHours)
-	_ = s.db.QueryRow(`SELECT COUNT(*),COALESCE(SUM(gross_kobo),0) FROM ledger_transactions
-		WHERE kind='deposit' AND actor_id=? AND created_at >= datetime('now','-1 hour')`,
-		userID).Scan(&v.DepositHourCount, &v.DepositHourKobo)
-	_ = s.db.QueryRow(`SELECT COUNT(*),COALESCE(SUM(amount_kobo),0) FROM cashout_requests
-		WHERE user_id=? AND status<>'cancelled' AND created_at >= datetime('now','-24 hours')`,
-		userID).Scan(&v.CashoutDayCount, &v.CashoutDayKobo)
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM cashout_requests WHERE user_id=? AND status='pending'`,
 		userID).Scan(&pending)
 	v.PendingCashout = pending > 0
@@ -298,9 +251,6 @@ func (s *Server) moneyGates(userID int64) moneyGatesView {
 	}
 	if v.PendingCashout {
 		v.CashoutBlockers = append(v.CashoutBlockers, "A cash-out is already waiting for admin review")
-	}
-	if v.CashoutDayCount >= cashoutMaxPerDay || v.CashoutDayKobo >= cashoutMaxDayKobo {
-		v.CashoutBlockers = append(v.CashoutBlockers, "Daily cash-out limit reached (3 requests / ₦50,000 per 24h)")
 	}
 	v.CashoutEligible = len(v.CashoutBlockers) == 0
 	return v
@@ -430,10 +380,8 @@ func (s *Server) publicFees(w http.ResponseWriter, r *http.Request) {
 				"flatKobo": int64(referralBonusKobo)},
 		},
 		"limits": map[string]any{
-			"depositMinKobo": depositMinKobo, "depositMaxDayKobo": depositMaxDay,
-			"depositMaxHourKobo": depositMaxHourKobo, "depositMaxPerHour": depositMaxPerHour,
-			"cashoutMinKobo": cashoutMinKobo, "cashoutMaxDayKobo": cashoutMaxDayKobo,
-			"cashoutMaxPerDay": cashoutMaxPerDay, "cashoutMinAccountAgeHours": cashoutMinAccountAgeH,
+			"depositMinKobo": depositMinKobo,
+			"cashoutMinKobo": cashoutMinKobo, "cashoutMinAccountAgeHours": cashoutMinAccountAgeH,
 		},
 		"workedExample": map[string]any{
 			"amountKobo": example,

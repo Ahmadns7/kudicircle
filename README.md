@@ -100,7 +100,7 @@ required idempotency key; money routes check Origin and are rate-limited.
 Money moves between users only through contracts — no direct transfers.
 
 - Wallet: available balance, escrow held/earning, pending cash-outs,
-  paginated history. Add money ₦100–₦100,000/day (1% deposit fee).
+  paginated history. Add money from ₦100, no daily deposit or cash-out limit (1% deposit fee).
   Cash out from ₦500 (₦100 flat fee, admin approval, cancel while pending,
   reject with reason refunds in full)
 - Freelancer profiles: headline, about, up to 10 skills, availability,
