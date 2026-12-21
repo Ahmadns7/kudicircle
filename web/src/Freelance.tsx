@@ -64,7 +64,8 @@ function Stars({ avg, count }: { avg: number; count: number }) {
 
 type Fees = { commissionBps: number; depositBps: number; cashoutFlatKobo: number; featuredFlatKobo: number; featuredDays: number }
 type WalletTx = { id: number; kind: string; amountKobo: number; feeKobo: number; balanceAfterKobo: number; contractId: number; memo: string; createdAt: string; reference?: string }
-type Cashout = { id: number; userId: number; user?: string; amountKobo: number; feeKobo: number; status: string; reason: string; createdAt: string }
+type Cashout = { id: number; userId: number; user?: string; amountKobo: number; feeKobo: number; status: string; reason: string; createdAt: string; bankName?: string; accountLast4?: string; transferStatus?: string }
+type BankAccount = { bankCode: string; bankName: string; accountName: string; maskedNumber: string; verified: boolean; updatedAt: string }
 type MoneyGates = {
   emailVerified: boolean; accountAgeHours: number; cashoutEligible: boolean; cashoutBlockers: string[]
   depositHourCount: number; depositHourMax: number; depositHourKobo: number; depositHourMaxKobo: number
@@ -362,6 +363,18 @@ export function WalletView({ me }: { me: Me }) {
   const [selectedTx, setSelectedTx] = useState<WalletTx | null>(null)
   const [searchTxs, setSearchTxs] = useState<WalletTx[] | null>(null)
   const [searchingTxs, setSearchingTxs] = useState(false)
+  const [bankAccount, setBankAccount] = useState<BankAccount | null>(null)
+  const [banks, setBanks] = useState<{ name: string; code: string }[]>([])
+  const [bankCode, setBankCode] = useState('')
+  const [bankAcctName, setBankAcctName] = useState('')
+  const [bankAcctNum, setBankAcctNum] = useState('')
+  const [editingBank, setEditingBank] = useState(false)
+  useEffect(() => {
+    api<{ bankAccount: BankAccount | null }>('/api/wallet/bank-account')
+      .then((d) => setBankAccount(d.bankAccount)).catch(() => {})
+    api<{ banks: { name: string; code: string }[] }>('/api/wallet/banks')
+      .then((d) => setBanks(d.banks ?? [])).catch(() => {})
+  }, [])
   useEffect(() => {
     if (!txQuery.trim()) { setSearchTxs(null); setSearchingTxs(false); return }
     setSearchingTxs(true)
@@ -602,6 +615,46 @@ export function WalletView({ me }: { me: Me }) {
                   )}
                 </div>
               )}
+              <div className="mt-4 rounded-2xl border border-slate-200 p-4 dark:border-slate-800">
+                <p className="text-sm font-extrabold text-slate-900 dark:text-white">🏦 Payout bank account</p>
+                {bankAccount && !editingBank ? (
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                    <span className="font-semibold">{bankAccount.bankName} {bankAccount.maskedNumber}</span>
+                    <span className="text-slate-500">{bankAccount.accountName}{bankAccount.verified ? ' · verified ✓' : ''}</span>
+                    <button type="button" className={chip} onClick={() => setEditingBank(true)}>Change</button>
+                  </div>
+                ) : (
+                  <div className="mt-3 space-y-3">
+                    <select aria-label="Bank" value={bankCode} onChange={(e) => setBankCode(e.target.value)} className={`${input} w-full`}>
+                      <option value="">Select your bank…</option>
+                      {banks.map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}
+                    </select>
+                    <input aria-label="Account name" value={bankAcctName} onChange={(e) => setBankAcctName(e.target.value)}
+                      placeholder="Account name" className={`${input} w-full`} />
+                    <input aria-label="Account number" inputMode="numeric" maxLength={10} value={bankAcctNum}
+                      onChange={(e) => setBankAcctNum(e.target.value.replace(/\D/g, ''))}
+                      placeholder="10-digit account number" className={`${input} w-full`} />
+                    <p className="text-xs text-slate-500">We verify the account name with your bank. Confirm it&apos;s you below, then save.</p>
+                    <button type="button" disabled={busy || !bankCode || bankAcctNum.length !== 10 || !bankAcctName.trim() || !stepUpReady(totpEnabled, stepPassword, stepCode)}
+                      className={`${btn} min-h-11 w-full sm:w-auto`} onClick={async () => {
+                        setBusy(true)
+                        try {
+                          const r = await api<{ bankAccount: BankAccount }>('/api/wallet/bank-account', {
+                            method: 'PUT',
+                            body: JSON.stringify({
+                              bankCode, bankName: banks.find((b) => b.code === bankCode)?.name ?? '',
+                              accountName: bankAcctName, accountNumber: bankAcctNum,
+                              password: totpEnabled ? undefined : stepPassword,
+                              twoFactorCode: totpEnabled ? stepCode : undefined,
+                            }),
+                          })
+                          setBankAccount(r.bankAccount); setEditingBank(false); setBankAcctNum('')
+                          setStepPassword(''); setStepCode(''); toast('Bank account saved ✅', 'success')
+                        } catch (e) { err(e) } finally { setBusy(false) }
+                      }}>Verify &amp; save bank account</button>
+                  </div>
+                )}
+              </div>
               <label className="mt-4 block text-sm font-semibold text-slate-700 dark:text-slate-200">
                 {t('wallet.amount')}
                 <span className="relative mt-1.5 block">
@@ -637,7 +690,7 @@ export function WalletView({ me }: { me: Me }) {
                 <StepUpPrompt totpEnabled={totpEnabled} password={stepPassword} setPassword={setStepPassword}
                   code={stepCode} setCode={setStepCode} actionLabel="this cash-out" />
               </div>
-              <button disabled={busy || cash < 500 || !stepUpReady(totpEnabled, stepPassword, stepCode)} className={`${btn} mt-4 min-h-12 w-full sm:w-auto`} onClick={async () => {
+              <button disabled={busy || cash < 500 || !bankAccount || !stepUpReady(totpEnabled, stepPassword, stepCode)} className={`${btn} mt-4 min-h-12 w-full sm:w-auto`} onClick={async () => {
                 setBusy(true)
                 try {
                   await api('/api/wallet/cashout', {
