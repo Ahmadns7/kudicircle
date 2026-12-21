@@ -112,7 +112,7 @@ func TestOnboardingChecklistRealState(t *testing.T) {
 // --- share meta pages ---
 
 const testIndexHTML = `<!doctype html><html><head>
-<title>KudiCircle — Social, Freelancing, Wallet &amp; Escrow</title>
+<title>KudiCircle — Freelance Jobs, Hire Freelancers &amp; Escrow in Nigeria</title>
 <meta name="description" content="static description" />
 <link rel="canonical" href="https://kudicircle.example/" />
 <meta property="og:title" content="static og title" />
@@ -201,14 +201,14 @@ func TestShareMetaJobServiceProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, page, _ = getPage(t, ts.URL+"/share/profile/"+itoa(freelancer.userID))
-	if strings.Contains(page, "Web designer") || !strings.Contains(page, "Wallet &amp; Escrow") {
+	if strings.Contains(page, "Web designer") || !strings.Contains(page, "Escrow in Nigeria") {
 		t.Fatalf("private profile leaked into card:\n%s", page)
 	}
 	if _, err := s.db.Exec(`UPDATE jobs SET status='closed' WHERE id=?`, jobID); err != nil {
 		t.Fatal(err)
 	}
 	_, page, _ = getPage(t, ts.URL+"/share/jobs/"+itoa(jobID))
-	if strings.Contains(page, "landing") || !strings.Contains(page, "Wallet &amp; Escrow") {
+	if strings.Contains(page, "landing") || !strings.Contains(page, "Escrow in Nigeria") {
 		t.Fatalf("closed job leaked into card:\n%s", page)
 	}
 	if _, err := s.db.Exec(`UPDATE services SET status='paused' WHERE id=?`, serviceID); err != nil {
@@ -219,7 +219,7 @@ func TestShareMetaJobServiceProfile(t *testing.T) {
 		t.Fatalf("paused service leaked into card:\n%s", page)
 	}
 	status, page, _ = getPage(t, ts.URL+"/share/jobs/999999")
-	if status != 200 || !strings.Contains(page, "Wallet &amp; Escrow") {
+	if status != 200 || !strings.Contains(page, "Escrow in Nigeria") {
 		t.Fatalf("missing job should be generic 200, got %d:\n%s", status, page)
 	}
 }
@@ -246,7 +246,7 @@ func TestShareMetaReferralRoot(t *testing.T) {
 	// Unknown code and plain root both serve the generic shell.
 	for _, path := range []string{"/?ref=NOPE1234", "/"} {
 		status, page, _ := getPage(t, ts.URL+path)
-		if status != 200 || !strings.Contains(page, "Wallet &amp; Escrow") ||
+		if status != 200 || !strings.Contains(page, "Escrow in Nigeria") ||
 			strings.Contains(page, "invited you") {
 			t.Fatalf("root %s wrong: %d\n%s", path, status, page)
 		}

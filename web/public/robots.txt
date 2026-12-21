@@ -2,5 +2,9 @@ User-agent: *
 Allow: /
 Disallow: /api/
 Disallow: /uploads/
+Disallow: /admin
+Disallow: /wallet
+Disallow: /messages
+Disallow: /settings
 
 Sitemap: https://kudicircle.qd.je/sitemap.xml

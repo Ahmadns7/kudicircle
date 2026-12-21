@@ -45,6 +45,21 @@ func (s *Server) registerShareRoutes(mux *http.ServeMux) {
 	// Root goes through here so ?ref=CODE invite links get a personalised
 	// card; without a (valid, public) ref it serves the plain shell.
 	mux.HandleFunc("GET /{$}", s.shareRootPage)
+	for path, meta := range seoPages {
+		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
+			m := s.defaultShareMeta(r, r.URL.Path)
+			m.Title, m.Description = meta[0], meta[1]
+			s.serveIndexWithMeta(w, r, m)
+		})
+	}
+}
+
+var seoPages = map[string][2]string{
+	"/jobs":        {"Freelance Jobs in Nigeria — KudiCircle", "Find freelance jobs in Nigeria and get paid safely with escrow. Nemi aikin freelance a Najeriya, karbi kudinka cikin aminci da escrow a KudiCircle."},
+	"/freelancers": {"Hire Freelancers in Nigeria — KudiCircle", "Hire trusted Nigerian freelancers — designers, developers, writers and more — with escrow protection. Dauki ma'aikatan freelance na Hausa da Najeriya a KudiCircle."},
+	"/services":    {"Freelance Services in Nigeria — KudiCircle", "Buy freelance services in Nigeria with escrow-protected payment via Paystack. Sayi ayyukan freelance cikin aminci a KudiCircle."},
+	"/signup":      {"Join KudiCircle — Free Freelancing Marketplace", "Create a free KudiCircle account to find jobs, hire freelancers and use an escrow wallet. Bude asusu kyauta a KudiCircle."},
+	"/login":       {"Log in — KudiCircle", "Log in to KudiCircle: freelance jobs, marketplace, social feed and escrow wallet."},
 }
 
 type shareMeta struct {
@@ -55,8 +70,8 @@ type shareMeta struct {
 }
 
 const (
-	shareDefaultTitle = "KudiCircle — Social, Freelancing, Wallet & Escrow"
-	shareDefaultDesc  = "Your circle. Your hustle. One KudiCircle: social feed and groups, a freelancing marketplace, and a wallet with escrow. Currently in ."
+	shareDefaultTitle = "KudiCircle — Freelance Jobs, Hire Freelancers & Escrow in Nigeria"
+	shareDefaultDesc  = "KudiCircle is Nigeria's social + freelancing marketplace: find freelance jobs, hire freelancers, sell services and get paid safely with escrow wallet via Paystack. Dandalin aikin freelance na Hausa — nemi aiki, dauki ma'aikaci, karbi kudi cikin aminci."
 )
 
 func (s *Server) defaultShareMeta(r *http.Request, path string) shareMeta {
@@ -94,7 +109,7 @@ WHERE referral_code=? AND is_banned=0 AND deactivated_at=''
 	return shareMeta{
 		Title: truncateRunes(name, 60) + " invited you to KudiCircle 🎁",
 		Description: "Join KudiCircle with " + truncateRunes(name, 60) +
-			"'s link and you both earn ₦500 after your first completed contract . " +
+			"'s link and you both earn ₦500 after your first completed contract. " +
 			"Social feed, freelancing marketplace and escrow wallet in one place.",
 		Image: s.shareImageURL(r, avatar),
 		URL:   base + "/?ref=" + url.QueryEscape(code),
@@ -116,7 +131,7 @@ WHERE j.id=? AND j.status='open' AND u.is_banned=0 AND u.deactivated_at=''`, id)
 			meta.Title = truncateRunes(title, 80) + " · " + formatNairaOG(budgetKobo) + " — KudiCircle Jobs"
 			meta.Description = shareDescription(desc,
 				"Budget "+formatNairaOG(budgetKobo)+" · posted by "+client+
-					skillsSuffix(skillsJSON)+" · Apply on KudiCircle ( escrow).")
+					skillsSuffix(skillsJSON)+" · Apply on KudiCircle (escrow-protected).")
 			meta.Image = s.shareImageURL(r, avatar)
 		}
 	}
@@ -147,7 +162,7 @@ WHERE sv.id=? AND sv.status='active' AND u.is_banned=0 AND u.deactivated_at=''`,
 			meta.Title = truncateRunes(title, 80) + " · " + formatNairaOG(priceKobo) + " — KudiCircle Services"
 			meta.Description = shareDescription(desc,
 				formatNairaOG(priceKobo)+" · "+strconv.Itoa(deliveryDays)+"-day delivery · by "+freelancer+
-					skillsSuffix(skillsJSON)+" · Hire on KudiCircle ( escrow).")
+					skillsSuffix(skillsJSON)+" · Hire on KudiCircle (escrow-protected).")
 			meta.Image = s.shareImageURL(r, image)
 		}
 	}
@@ -187,7 +202,7 @@ WHERE u.is_banned=0 AND u.deactivated_at='' AND u.privacy_visibility='public' AN
 			about = strings.TrimSpace(bio)
 		}
 		meta.Description = shareDescription(about,
-			"Find "+truncateRunes(name, 60)+" on KudiCircle — social circle, freelancing marketplace and escrow wallet .")
+			"Find "+truncateRunes(name, 60)+" on KudiCircle — social circle, freelancing marketplace and escrow wallet.")
 		meta.Image = s.shareImageURL(r, avatar)
 	}
 	s.serveIndexWithMeta(w, r, meta)
@@ -302,6 +317,7 @@ func injectShareMeta(index string, meta shareMeta) string {
 	b.WriteString(`<meta property="og:type" content="website" />` + "\n")
 	b.WriteString(`<meta property="og:site_name" content="KudiCircle by MercuReal Tech Solutions" />` + "\n")
 	b.WriteString(`<meta property="og:locale" content="en_NG" />` + "\n")
+	b.WriteString(`<meta property="og:locale:alternate" content="ha_NG" />` + "\n")
 	b.WriteString(`<meta property="og:title" content="` + esc(meta.Title) + `" />` + "\n")
 	b.WriteString(`<meta property="og:description" content="` + esc(meta.Description) + `" />` + "\n")
 	b.WriteString(`<meta property="og:url" content="` + esc(meta.URL) + `" />` + "\n")
@@ -312,7 +328,9 @@ func injectShareMeta(index string, meta shareMeta) string {
 	b.WriteString(`<meta name="twitter:description" content="` + esc(meta.Description) + `" />` + "\n")
 	b.WriteString(`<meta name="twitter:image" content="` + esc(meta.Image) + `" />` + "\n")
 
+	b.WriteString(`<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"KudiCircle","url":"https://kudicircle.qd.je/","inLanguage":["en-NG","ha"],"publisher":{"@type":"Organization","name":"MercuReal Tech Solutions","sameAs":["https://t.me/KudiCircleJobs","https://github.com/Ahmadns7/kudicircle"]}}</script>` + "\n")
 	stripped := shareStripTitle.ReplaceAllString(index, "")
+	stripped = regexp.MustCompile(`(?is)<script type="application/ld\+json">.*?</script>`).ReplaceAllString(stripped, "")
 	stripped = shareStripMeta.ReplaceAllString(stripped, "")
 	stripped = shareStripCanonical.ReplaceAllString(stripped, "")
 	headEnd = strings.Index(strings.ToLower(stripped), "</head>")
