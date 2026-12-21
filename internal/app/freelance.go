@@ -218,6 +218,7 @@ INSERT OR IGNORE INTO ledger_accounts(id,kind) VALUES
 
 func (s *Server) registerFreelanceRoutes(mux *http.ServeMux) {
 	s.registerPaystackRoutes(mux)
+	s.registerBankRoutes(mux)
 	// wallet
 	mux.HandleFunc("GET /api/wallet", s.requireAuth(s.getWallet))
 	mux.HandleFunc("POST /api/wallet/deposit", s.requireAuth(s.deposit))

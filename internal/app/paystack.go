@@ -375,6 +375,9 @@ func (s *Server) paystackWebhook(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if strings.HasPrefix(event.Event, "transfer.") {
+		s.handleTransferWebhook(event.Event, event.Data)
+	}
 	if event.Event == "charge.success" && reference != "" {
 		if _, err := s.confirmPaystackFunding(reference); err != nil {
 			_, _ = s.confirmPaystackDeposit(reference)
@@ -536,7 +539,6 @@ func (s *Server) paystackAdminRefund(w http.ResponseWriter, r *http.Request, use
 	s.recordAdminAudit(user.ID, "paystack.refund", "paystack_payment", contractID, reference, r)
 	writeJSON(w, 200, map[string]any{"ok": true, "reference": reference, "status": "refunded"})
 }
-
 
 // --- wallet deposit via Paystack ---
 

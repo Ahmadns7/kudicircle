@@ -20,13 +20,13 @@ package app
 //     through contracts (see freelance.go).
 
 import (
-	"os"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -451,6 +451,9 @@ type cashout struct {
 	Reason         string  `json:"reason"`
 	RiskFlags      string  `json:"riskFlags,omitempty"`
 	ReviewedBy     string  `json:"reviewedBy,omitempty"`
+	BankName       string  `json:"bankName,omitempty"`
+	AccountLast4   string  `json:"accountLast4,omitempty"`
+	TransferStatus string  `json:"transferStatus,omitempty"`
 	EmailVerified  bool    `json:"emailVerified"`
 	AccountAgeDays float64 `json:"accountAgeDays"`
 	CreatedAt      string  `json:"createdAt"`
@@ -576,6 +579,7 @@ func (s *Server) deposit(w http.ResponseWriter, r *http.Request, user *User) {
 }
 
 func (s *Server) createCashout(w http.ResponseWriter, r *http.Request, user *User) {
+	_ = s.migrateBank()
 	if !s.moneyGuard(w, r, user, "cashout") {
 		return
 	}
@@ -611,6 +615,12 @@ func (s *Server) createCashout(w http.ResponseWriter, r *http.Request, user *Use
 			fail(w, 403, gates.CashoutBlockers[0])
 			return
 		}
+		if paystackEnabled() {
+			if bv, _, berr := s.bankAccountFor(user.ID); berr != nil || bv == nil {
+				fail(w, 400, "add your bank account first so we can pay your cash-out")
+				return
+			}
+		}
 		// Balance pre-check so a doomed request does not burn a TOTP
 		// time-step; the authoritative check stays inside runMoney's tx.
 		if s.balance(userAccount(user.ID)) < amount {
@@ -643,8 +653,12 @@ func (s *Server) createCashout(w http.ResponseWriter, r *http.Request, user *Use
 			if balanceTx(tx, userAccount(user.ID)) < amount {
 				return nil, 400, "insufficient balance"
 			}
-			res, err := tx.Exec(`INSERT INTO cashout_requests(user_id,amount_kobo,fee_kobo,risk_flags) VALUES(?,?,?,?)`,
-				user.ID, amount, fees.CashoutFlatKobo, riskFlags)
+			var bankID int64
+			var bankName, last4 string
+			_ = tx.QueryRow(`SELECT id,bank_name,account_last4 FROM bank_accounts WHERE user_id=?`, user.ID).
+				Scan(&bankID, &bankName, &last4)
+			res, err := tx.Exec(`INSERT INTO cashout_requests(user_id,amount_kobo,fee_kobo,risk_flags,bank_account_id,bank_name,account_last4) VALUES(?,?,?,?,?,?,?)`,
+				user.ID, amount, fees.CashoutFlatKobo, riskFlags, bankID, bankName, last4)
 			if err != nil {
 				return nil, 500, "could not create cash-out"
 			}
@@ -702,6 +716,7 @@ func (s *Server) cancelCashout(w http.ResponseWriter, r *http.Request, user *Use
 // --- admin money endpoints ---
 
 func (s *Server) adminCashouts(w http.ResponseWriter, r *http.Request, user *User) {
+	_ = s.migrateBank()
 	if !user.IsAdmin {
 		fail(w, 403, "admins only")
 		return
@@ -747,7 +762,7 @@ func (s *Server) adminCashouts(w http.ResponseWriter, r *http.Request, user *Use
 		flaggedOnly = 1
 	}
 	rows, err := s.db.Query(`SELECT c.id,c.user_id,u.name,u.username,u.email,c.amount_kobo,c.fee_kobo,
-		c.status,c.reason,COALESCE(c.risk_flags,''),COALESCE(ru.name,''),u.email_verified,
+		c.status,c.reason,COALESCE(c.risk_flags,''),COALESCE(ru.name,''),u.email_verified,COALESCE(c.bank_name,''),COALESCE(c.account_last4,''),COALESCE(c.transfer_status,''),
 		(julianday('now')-julianday(u.created_at)),c.created_at,c.updated_at
 		FROM cashout_requests c JOIN users u ON u.id=c.user_id
 		LEFT JOIN users ru ON ru.id=c.reviewed_by
@@ -766,7 +781,7 @@ func (s *Server) adminCashouts(w http.ResponseWriter, r *http.Request, user *Use
 		var c cashout
 		var verified int
 		if rows.Scan(&c.ID, &c.UserID, &c.User, &c.Username, &c.Email, &c.AmountKobo, &c.FeeKobo,
-			&c.Status, &c.Reason, &c.RiskFlags, &c.ReviewedBy, &verified, &c.AccountAgeDays,
+			&c.Status, &c.Reason, &c.RiskFlags, &c.ReviewedBy, &verified, &c.BankName, &c.AccountLast4, &c.TransferStatus, &c.AccountAgeDays,
 			&c.CreatedAt, &c.UpdatedAt) == nil {
 			c.NetKobo = c.AmountKobo - c.FeeKobo
 			c.EmailVerified = verified == 1
@@ -857,6 +872,20 @@ func (s *Server) adminReviewCashout(w http.ResponseWriter, r *http.Request, user
 			return map[string]any{"ok": true, "id": id, "status": newStatus,
 				"reference": ledgerReferenceTx(tx, txID)}, 200, ""
 		})
+	// Admin approval is the payout trigger: attempt the Paystack
+	// transfer now (idempotent reference). Failure leaves the cash-out
+	// approved with transfer_status=failed for queue retry; the ledger
+	// is never silently re-credited.
+	if in.Approve && paystackEnabled() {
+		var st, ts string
+		if err := s.db.QueryRow(`SELECT status,COALESCE(transfer_status,'') FROM cashout_requests WHERE id=?`, id).Scan(&st, &ts); err == nil && st == "approved" && ts == "" {
+			if tst, err := s.initiateCashoutTransfer(id); err != nil {
+				s.recordAdminAudit(user.ID, "cashout.pay_failed", "cashout", id, err.Error(), r)
+			} else {
+				s.recordAdminAudit(user.ID, "cashout.pay", "cashout", id, "transfer status "+tst, r)
+			}
+		}
+	}
 }
 
 func (s *Server) adminPlatformWallet(w http.ResponseWriter, r *http.Request, user *User) {

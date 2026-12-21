@@ -102,6 +102,7 @@ type Cashout = {
   amountKobo: number; feeKobo: number; netKobo: number; status: string; reason: string
   riskFlags?: string; reviewedBy?: string; emailVerified: boolean; accountAgeDays: number
   createdAt: string; updatedAt: string
+  bankName?: string; accountLast4?: string; transferStatus?: string
 }
 type CashoutSummary = {
   byStatus: Record<string, { count: number; amountKobo: number; feeKobo: number; netKobo: number }>
@@ -213,6 +214,23 @@ export function CashoutQueue() {
                 </p>
               )}
               {c.reason && <p className="mt-1 text-slate-500">Reason: {c.reason}{c.reviewedBy ? ` — reviewed by ${c.reviewedBy}` : ''}</p>}
+              <p className="mt-1 text-slate-500">
+                🏦 {c.bankName ? `${c.bankName} ••••••${c.accountLast4 ?? ''}` : 'No bank account on file'}
+                {c.transferStatus ? ` · transfer: ${pretty(c.transferStatus)}` : ''}
+              </p>
+              {c.status === 'approved' && c.transferStatus !== 'success' && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button className={btn} disabled={busy} onClick={async () => {
+                    if (!window.confirm(`Send ${naira(c.netKobo)} to ${c.user}'s bank via Paystack?`)) return
+                    setBusy(true)
+                    try {
+                      await withStepUp(`send this ${naira(c.netKobo)} payout`, (creds) =>
+                        api(`/api/admin/cashouts/${c.id}/pay`, { method: 'POST', body: JSON.stringify(creds) }))
+                      toast('Payout sent', 'success'); await load()
+                    } catch (e) { err(e) } finally { setBusy(false) }
+                  }}>{c.transferStatus ? 'Retry payout' : 'Send payout'} {naira(c.netKobo)}</button>
+                </div>
+              )}
               {c.status === 'pending' && (
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button className={btn} disabled={busy} onClick={() => void review(c, true)}>Approve {naira(c.netKobo)} net</button>
