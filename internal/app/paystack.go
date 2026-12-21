@@ -71,6 +71,19 @@ CREATE TABLE IF NOT EXISTS paystack_payments(
  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_paystack_payments_contract ON paystack_payments(contract_id,status);
+CREATE TABLE IF NOT EXISTS paystack_deposits(
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ reference TEXT NOT NULL UNIQUE,
+ user_id INTEGER NOT NULL REFERENCES users(id),
+ amount_kobo INTEGER NOT NULL,
+ fee_kobo INTEGER NOT NULL DEFAULT 0,
+ currency TEXT NOT NULL DEFAULT 'NGN',
+ status TEXT NOT NULL DEFAULT 'pending',
+ authorization_url TEXT NOT NULL DEFAULT '',
+ channel TEXT NOT NULL DEFAULT '',
+ created_at TEXT NOT NULL DEFAULT (datetime('now')),
+ updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 CREATE TABLE IF NOT EXISTS paystack_events(
  id INTEGER PRIMARY KEY AUTOINCREMENT,
  event_type TEXT NOT NULL DEFAULT '',
@@ -182,6 +195,14 @@ func (s *Server) paystackFund(w http.ResponseWriter, r *http.Request, user *User
 		writeJSON(w, 200, map[string]any{"ok": true, "reference": existingRef, "status": existingStatus, "alreadyFunded": true})
 		return
 	}
+	// Contracts created from wallet balance already hold escrow; never
+	// charge again for the same contract.
+	var escrowFunded int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM ledger_transactions WHERE contract_id=? AND kind IN ('escrow_fund','paystack_escrow_fund')`, contractID).Scan(&escrowFunded)
+	if escrowFunded > 0 {
+		writeJSON(w, 200, map[string]any{"ok": true, "status": "funded", "alreadyFunded": true})
+		return
+	}
 	reference := newPaystackReference(contractID)
 	fees := s.feeSettings()
 	fee := feeFromBps(amount, fees.CommissionBps)
@@ -283,7 +304,21 @@ func (s *Server) paystackVerify(w http.ResponseWriter, r *http.Request, user *Us
 	}
 	if err := s.db.QueryRow(`SELECT client_id,freelancer_id FROM paystack_payments WHERE reference=?`,
 		reference).Scan(&clientID, &freelancerID); err != nil {
-		fail(w, 404, "payment not found")
+		var ownerID int64
+		if derr := s.db.QueryRow(`SELECT user_id FROM paystack_deposits WHERE reference=?`, reference).Scan(&ownerID); derr != nil {
+			fail(w, 404, "payment not found")
+			return
+		}
+		if user.ID != ownerID && !user.IsAdmin {
+			fail(w, 403, "not your payment")
+			return
+		}
+		status, err := s.confirmPaystackDeposit(reference)
+		if err != nil && status == "" {
+			fail(w, 502, "could not verify payment")
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "reference": reference, "status": status})
 		return
 	}
 	if user.ID != clientID && user.ID != freelancerID && !user.IsAdmin {
@@ -341,7 +376,9 @@ func (s *Server) paystackWebhook(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if event.Event == "charge.success" && reference != "" {
-		_, _ = s.confirmPaystackFunding(reference)
+		if _, err := s.confirmPaystackFunding(reference); err != nil {
+			_, _ = s.confirmPaystackDeposit(reference)
+		}
 	}
 	_, _ = s.db.Exec(`UPDATE paystack_events SET processed=1 WHERE payload_hash=?`, hex.EncodeToString(hash[:]))
 	writeJSON(w, 200, map[string]any{"ok": true})
@@ -498,4 +535,114 @@ func (s *Server) paystackAdminRefund(w http.ResponseWriter, r *http.Request, use
 	}
 	s.recordAdminAudit(user.ID, "paystack.refund", "paystack_payment", contractID, reference, r)
 	writeJSON(w, 200, map[string]any{"ok": true, "reference": reference, "status": "refunded"})
+}
+
+
+// --- wallet deposit via Paystack ---
+
+func (s *Server) paystackWalletDeposit(w http.ResponseWriter, r *http.Request, user *User, amount int64) {
+	if err := s.migratePaystack(); err != nil {
+		fail(w, 500, "payments unavailable")
+		return
+	}
+	// Velocity + daily caps count credited deposits and pending checkouts.
+	var hourCount, hourSum, daySum int64
+	_ = s.db.QueryRow(`SELECT COUNT(*),COALESCE(SUM(amount_kobo),0) FROM paystack_deposits
+		WHERE user_id=? AND status IN ('pending','credited') AND created_at >= datetime('now','-1 hour')`, user.ID).Scan(&hourCount, &hourSum)
+	if hourCount >= depositMaxPerHour || hourSum+amount > depositMaxHourKobo {
+		fail(w, 429, "hourly deposit limit reached — please wait a bit")
+		return
+	}
+	_ = s.db.QueryRow(`SELECT COALESCE(SUM(amount_kobo),0) FROM paystack_deposits
+		WHERE user_id=? AND status IN ('pending','credited') AND date(created_at)=date('now')`, user.ID).Scan(&daySum)
+	if daySum+amount > depositMaxDay {
+		fail(w, 400, "daily deposit limit is ₦100,000")
+		return
+	}
+	fees := s.feeSettings()
+	fee := feeFromBps(amount, fees.DepositBps)
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	reference := "kc_dep_" + hex.EncodeToString(b)
+	if _, err := s.db.Exec(`INSERT INTO paystack_deposits(reference,user_id,amount_kobo,fee_kobo) VALUES(?,?,?,?)`,
+		reference, user.ID, amount, fee); err != nil {
+		fail(w, 500, "could not start deposit")
+		return
+	}
+	callback := strings.TrimSpace(os.Getenv("PAYSTACK_CALLBACK_URL"))
+	out, code, err := paystackCall("POST", "/transaction/initialize", map[string]any{
+		"email": user.Email, "amount": amount, "currency": "NGN",
+		"reference": reference, "callback_url": callback,
+		"metadata": map[string]any{"wallet_deposit": true, "user_id": user.ID},
+	})
+	data := paystackData(out)
+	authURL, _ := data["authorization_url"].(string)
+	if err != nil || code >= 300 || authURL == "" {
+		_, _ = s.db.Exec(`UPDATE paystack_deposits SET status='failed',updated_at=datetime('now') WHERE reference=?`, reference)
+		fail(w, 502, "could not initialize payment with Paystack")
+		return
+	}
+	_, _ = s.db.Exec(`UPDATE paystack_deposits SET authorization_url=?,updated_at=datetime('now') WHERE reference=?`, authURL, reference)
+	writeJSON(w, 201, map[string]any{"ok": true, "reference": reference, "authorizationUrl": authURL,
+		"amountKobo": amount, "feeKobo": fee, "netKobo": amount - fee, "currency": "NGN", "status": "pending"})
+}
+
+func (s *Server) confirmPaystackDeposit(reference string) (string, error) {
+	if err := s.migratePaystack(); err != nil {
+		return "", err
+	}
+	var userID, amount, fee int64
+	var status string
+	if err := s.db.QueryRow(`SELECT user_id,amount_kobo,fee_kobo,status FROM paystack_deposits WHERE reference=?`,
+		reference).Scan(&userID, &amount, &fee, &status); err != nil {
+		return "", fmt.Errorf("unknown reference")
+	}
+	if status == "credited" || status == "failed" {
+		return status, nil
+	}
+	out, code, err := paystackCall("GET", "/transaction/verify/"+reference, nil)
+	if err != nil || code >= 300 {
+		return status, fmt.Errorf("paystack verify failed")
+	}
+	data := paystackData(out)
+	payStatus, _ := data["status"].(string)
+	paidAmount, _ := data["amount"].(float64)
+	currency, _ := data["currency"].(string)
+	channel, _ := data["channel"].(string)
+	if payStatus != "success" {
+		if payStatus == "failed" || payStatus == "abandoned" {
+			_, _ = s.db.Exec(`UPDATE paystack_deposits SET status='failed',updated_at=datetime('now') WHERE reference=? AND status='pending'`, reference)
+			return "failed", nil
+		}
+		return status, nil
+	}
+	if int64(paidAmount) != amount || !strings.EqualFold(currency, "NGN") {
+		_, _ = s.db.Exec(`UPDATE paystack_deposits SET status='failed',updated_at=datetime('now') WHERE reference=? AND status='pending'`, reference)
+		return "failed", fmt.Errorf("amount mismatch")
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return status, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`UPDATE paystack_deposits SET status='credited',channel=?,updated_at=datetime('now')
+		WHERE reference=? AND status='pending'`, channel, reference)
+	if err != nil {
+		return status, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return "credited", nil
+	}
+	if _, err := postLedger(tx, "deposit", userID, 0, amount, fee,
+		"Wallet deposit via Paystack "+reference, []ledgerEntry{
+			{acctExternal, -amount},
+			{userAccount(userID), amount - fee},
+			{acctPlatform, fee},
+		}); err != nil {
+		return status, err
+	}
+	if err := tx.Commit(); err != nil {
+		return status, err
+	}
+	return "credited", nil
 }

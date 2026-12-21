@@ -30,6 +30,8 @@ func newTestServer(t *testing.T) (*Server, *httptest.Server) {
 	t.Setenv("DATA_DIR", dir)
 	t.Setenv("WEB_DIR", dir)
 	t.Setenv("DEMO_MODE", "")
+	t.Setenv("ALLOW_INTERNAL_DEPOSIT", "true")
+	t.Setenv("PAYSTACK_ENABLED", "")
 	s, err := New()
 	if err != nil {
 		t.Fatal(err)

@@ -20,6 +20,7 @@ package app
 //     through contracts (see freelance.go).
 
 import (
+	"os"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -534,6 +535,14 @@ func (s *Server) deposit(w http.ResponseWriter, r *http.Request, user *User) {
 		fail(w, 400, "add between ₦100 and ₦100,000 of money")
 		return
 	}
+	if paystackEnabled() {
+		s.paystackWalletDeposit(w, r, user, amount)
+		return
+	}
+	if os.Getenv("ALLOW_INTERNAL_DEPOSIT") != "true" {
+		fail(w, 503, "payments are not enabled yet")
+		return
+	}
 	ipHash, deviceHash := s.requestSignals(r)
 	s.runMoney(w, r, user, "deposit", idempotencyKey(r, in.IdempotencyKey),
 		func(tx *sql.Tx) (map[string]any, int, string) {
@@ -544,7 +553,7 @@ func (s *Server) deposit(w http.ResponseWriter, r *http.Request, user *User) {
 			_ = tx.QueryRow(`SELECT COALESCE(SUM(gross_kobo),0) FROM ledger_transactions
 				WHERE kind='deposit' AND actor_id=? AND date(created_at)=date('now')`, user.ID).Scan(&today)
 			if today+amount > depositMaxDay {
-				return nil, 400, "daily test-money limit is ₦100,000"
+				return nil, 400, "daily deposit limit is ₦100,000"
 			}
 			fees, err := s.feeSettingsTx(tx)
 			if err != nil {
@@ -562,7 +571,7 @@ func (s *Server) deposit(w http.ResponseWriter, r *http.Request, user *User) {
 			recordSignals(tx, user.ID, ipHash, deviceHash)
 			return map[string]any{"ok": true, "amountKobo": amount, "feeKobo": fee,
 				"netKobo": amount - fee, "balanceKobo": balanceTx(tx, userAccount(user.ID)),
-				"reference": ledgerReferenceTx(tx, txID), "testMode": true}, 201, ""
+				"reference": ledgerReferenceTx(tx, txID), "testMode": false}, 201, ""
 		})
 }
 
@@ -651,7 +660,7 @@ func (s *Server) createCashout(w http.ResponseWriter, r *http.Request, user *Use
 			notifyAdminsTx(tx, user.ID, "cashout_request", user.Name+" requested a cash-out", id)
 			return map[string]any{"ok": true, "id": id, "amountKobo": amount, "feeKobo": fees.CashoutFlatKobo,
 				"netKobo": amount - fees.CashoutFlatKobo, "status": "pending", "riskFlags": riskFlags,
-				"reference": ledgerReferenceTx(tx, txID), "testMode": true}, 201, ""
+				"reference": ledgerReferenceTx(tx, txID), "testMode": false}, 201, ""
 		})
 }
 
@@ -888,7 +897,7 @@ func (s *Server) adminPlatformWallet(w http.ResponseWriter, r *http.Request, use
 	writeJSON(w, 200, map[string]any{
 		"balanceKobo": s.balance(acctPlatform), "escrowKobo": s.balance(acctEscrow),
 		"pendingCashoutKobo": s.balance(acctPending), "paidOutKobo": s.balance(acctPaidOut),
-		"feeTotalsKobo": totals, "history": history, "fees": s.feeSettings(), "testMode": true,
+		"feeTotalsKobo": totals, "history": history, "fees": s.feeSettings(), "testMode": false,
 	})
 }
 
