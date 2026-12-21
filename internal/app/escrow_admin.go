@@ -1,6 +1,6 @@
 package app
 
-// Admin escrow dashboard (Paystack payments only).
+// Admin escrow dashboard (Paystack escrow payments).
 //
 //	GET  /api/admin/escrow/summary              held/released/refunded/
 //	                                            disputed/frozen totals+counts

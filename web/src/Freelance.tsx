@@ -50,7 +50,7 @@ async function upload(file: File): Promise<string> {
 function TestModeBanner() {
   return (
     <p className="mb-4 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-bold text-amber-700 dark:bg-amber-950 dark:text-amber-300">
-      🧪 : real payments via Paystack. Balances are for trying the platform only — never enter card or bank details.
+      💳 Contract escrow payments via Paystack — never enter card or bank details on KudiCircle.
     </p>
   )
 }
@@ -240,7 +240,7 @@ dt{color:#5a6270}dd{margin:0;font-weight:600;word-break:break-word;text-align:ri
 @media print{body{padding:0}@page{margin:14mm}main{border:none}}
 </style></head><body><main>
 <h1>KudiCircle transaction receipt</h1>
-<p class="sub"> — simulated funds, not real money.</p>
+<p class="sub">Verify this receipt on KudiCircle.</p>
 <dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
 ${qrImg ? `<div class="qr">${qrImg}<p>Scan to verify<br>${esc(verifyUrl)}</p></div>` : ''}
 </main>
@@ -426,7 +426,7 @@ export function WalletView({ me }: { me: Me }) {
     <div className="list-stagger min-w-0 space-y-4">
       <header className="list-in">
         <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white">{t('wallet.wallet')}</h1>
-        <p className="mt-0.5 text-sm text-slate-500">Simulated funds for trying KudiCircle — escrow, fees and cash-outs included.</p>
+        <p className="mt-0.5 text-sm text-slate-500">Wallet, escrow, fees and cash-outs — contract payments via Paystack.</p>
         <a href="/verify" className="mt-2 inline-flex min-h-11 items-center rounded-full border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-bold text-amber-800 transition hover:bg-amber-100 active:scale-[0.98] dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200 dark:hover:bg-amber-900">🔎 Verify a transaction</a>
       </header>
 
@@ -440,13 +440,13 @@ export function WalletView({ me }: { me: Me }) {
               <WalletIcon name="wallet" className="h-5 w-5" /> {t('wallet.available')}
             </p>
             <span className="inline-flex min-h-7 items-center gap-1.5 rounded-full bg-white/20 px-3 py-1 text-xs font-extrabold uppercase tracking-wide ring-1 ring-white/30">
-              <WalletIcon name="shield" className="h-3.5 w-3.5" />  — simulated funds
+              <WalletIcon name="shield" className="h-3.5 w-3.5" /> Paystack escrow
             </span>
           </div>
           <p className="mt-2 break-words text-[clamp(2.25rem,10vw,3.25rem)] font-extrabold leading-none tracking-tight tabular-nums">
             {naira(wallet.availableKobo)}
           </p>
-          <p className="mt-2 text-sm text-amber-50/90">No real money — never enter card or bank details.</p>
+          <p className="mt-2 text-sm text-amber-50/90">Never enter card or bank details on KudiCircle.</p>
           <dl className="mt-5 grid gap-2 sm:grid-cols-3">
             {([
               [t('wallet.heldEscrow'), wallet.escrowHeldKobo, 'lock'],
@@ -1488,7 +1488,7 @@ function ContractsTab({ me, openChat, goJobs, goServices }: {
     <div className="space-y-3">
       {contracts.length === 0 && (
         <GuidedEmptyState icon="🤝" title="No contracts yet"
-          hint="Contracts start when you hire a service or a client accepts your proposal. Money sits in  escrow until work is delivered."
+          hint="Contracts start when you hire a service or a client accepts your proposal. Money sits in escrow until work is delivered."
           actions={[
             { label: '💼 Apply to a job', primary: true, onClick: goJobs },
             { label: '🛠️ Browse services', onClick: goServices },

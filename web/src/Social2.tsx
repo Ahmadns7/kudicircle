@@ -9,7 +9,7 @@ import { EmptyState, UserPicker, api, btn, card, chip, input, smallBtn, toast, t
 //   73 monthly statement   74 escrow timeline       75 fee calculator
 //   76 savings goals       77 payment requests      78 invoices (print)
 //   79 trust score         80 scam-pattern detector
-// Money is  throughout: savings goals only track progress and
+// Savings goals track progress and
 // payment requests are a labelled simulation — neither moves wallet
 // money (real payment goes through contract escrow).
 
@@ -1467,7 +1467,7 @@ export default function SocialHub({ user, onCreateGroup }: { user: any; onCreate
         <h2 className="text-xl font-extrabold">Social, wallet &amp; trust</h2>
         <p className="text-sm text-slate-500">
           Hashtags, bookmarks, drafts, group tools, wallet tools and safety checks.
-          Money features are .
+          Use KudiCircle escrow contracts for services.
         </p>
       </div>
       <nav className="flex flex-wrap gap-2" aria-label="Social hub sections">

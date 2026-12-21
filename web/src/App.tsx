@@ -1227,7 +1227,7 @@ function AppInner() {
               className="font-bold text-amber-700 underline-offset-2 hover:underline dark:text-amber-400">
               KudiCircle by MercuReal Tech Solutions
             </a>
-            {' '}· © {new Date().getFullYear()} ·  — practice funds only. · <a href="/verify" className="font-bold text-amber-700 underline-offset-2 hover:underline dark:text-amber-400">🔎 Verify a transaction</a>
+            {' '}· © {new Date().getFullYear()} · Payments via Paystack escrow · <a href="/verify" className="font-bold text-amber-700 underline-offset-2 hover:underline dark:text-amber-400">🔎 Verify a transaction</a>
           </p>
 
         </aside>
@@ -1514,13 +1514,12 @@ function AboutKudiCircle() {
       <p className="mt-2 text-sm leading-relaxed">
         We count page visits and activity in aggregate to understand what
         people use — page name, coarse country/region/city and timezone
-        only. We never store your IP address in analytics, never track
+       only. We never store your IP address in analytics, never track
         precise location, and never sell your data. Analytics records are
         deleted after 180 days.
       </p>
       <p className="mt-4 text-sm leading-relaxed">
-        KudiCircle is currently in : wallet balances and escrow are
-        practice funds until real payments launch through a licensed provider.
+        Contract escrow payments are processed through Paystack. Kudi Credit is a platform credit for use on KudiCircle.
       </p>
       <p className="mt-6 border-t border-slate-200 pt-4 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
         © {new Date().getFullYear()} MercuReal Tech Solutions

@@ -340,7 +340,7 @@ export function MaintenanceCard() {
       </div>
       <label className="mt-3 block text-sm font-semibold">Banner message
         <input value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} maxLength={500}
-          placeholder={form.mode === 'test' ? 'e.g. Testing new features — real payments via Paystack' : 'e.g. Upgrading servers, back soon'}
+          placeholder={form.mode === 'test' ? 'e.g. Testing new features' : 'e.g. Upgrading servers, back soon'}
           className={`${input} mt-1`} />
       </label>
       <div className="mt-3 flex flex-wrap gap-3">

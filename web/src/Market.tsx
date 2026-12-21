@@ -579,7 +579,7 @@ export function MarketMoreTab({ me }: { me: Me }) {
           </details>
         ))}
       </section>
-      <p className="text-xs text-slate-500">Signed in as {me.name}. : real payments via Paystack.</p>
+      <p className="text-xs text-slate-500">Signed in as {me.name}. Payments via Paystack escrow.</p>
     </div>
   )
 }

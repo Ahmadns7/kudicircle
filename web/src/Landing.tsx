@@ -367,7 +367,7 @@ export default function Landing({ onSignup, onLogin, onJobs }: { onSignup: () =>
             <div className="animate-fade-up">
               <p className="inline-flex items-center gap-2 rounded-full bg-amber-100 px-3.5 py-1.5 text-xs font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-200">
                 <span aria-hidden="true" className="h-2 w-2 rounded-full bg-amber-500" />
-                 — wallet &amp; escrow use practice funds, not real money yet
+                Live — wallet &amp; escrow, contract payments via Paystack
               </p>
               <h1 id="hero-heading" className="mt-5 text-4xl font-extrabold leading-[1.08] tracking-tight text-slate-900 sm:text-5xl dark:text-white">
                 Your circle. Your hustle. <span className="bg-gradient-to-r from-amber-500 to-orange-600 bg-clip-text text-transparent">One KudiCircle.</span>
@@ -496,10 +496,9 @@ export default function Landing({ onSignup, onLogin, onJobs }: { onSignup: () =>
             <h2 id="escrow-heading" className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">How escrow works</h2>
             <p className="mt-3 max-w-2xl leading-relaxed">
               Nobody has to trust a stranger with payment up front, and nobody works
-              without knowing the money is secured. KudiCircle is currently in
-              <strong className="text-slate-900 dark:text-white"> </strong> — balances are
-              practice funds while we finish connecting real payments, and we will say so
-              clearly before that changes.
+              without knowing the money is secured. Contract payments are processed through
+              <strong className="text-slate-900 dark:text-white">Paystack escrow</strong> — funds are
+              held until the work is delivered and released.
             </p>
             <ol className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {ESCROW_STEPS.map((step, i) => (
@@ -582,7 +581,7 @@ export default function Landing({ onSignup, onLogin, onJobs }: { onSignup: () =>
               <h2 id="cta-heading" className="text-3xl font-extrabold tracking-tight sm:text-4xl">Join your circle today</h2>
               <p className="mx-auto mt-3 max-w-xl leading-relaxed text-amber-50">
                 Create a free account to post, join groups, list a service or hire with
-                escrow.  for now — explore everything with practice funds.
+                escrow, with contract payments protected by Paystack.
               </p>
               <div className="mt-7 flex flex-wrap justify-center gap-3">
                 <button type="button" onClick={onSignup} aria-label="Create free account and join your circle"
@@ -624,8 +623,7 @@ export default function Landing({ onSignup, onLogin, onJobs }: { onSignup: () =>
                 className="inline-flex min-h-11 items-center font-bold text-amber-700 underline-offset-2 hover:underline dark:text-amber-400">
                 KudiCircle by MercuReal Tech Solutions
               </a>
-              {' '}— social + freelancing + wallet/escrow. Currently in test
-              mode — payments are processed via Paystack.
+              {' '}— social + freelancing + wallet/escrow. Contract payments are processed via Paystack.
             </p>
           </div>
           <nav aria-label="Explore">
@@ -676,8 +674,7 @@ export default function Landing({ onSignup, onLogin, onJobs }: { onSignup: () =>
         </div>
         <div className="border-t border-slate-200 dark:border-slate-800">
           <p className="mx-auto max-w-6xl px-5 py-5 text-xs text-slate-500 dark:text-slate-400">
-            © {new Date().getFullYear()} MercuReal Tech Solutions · KudiCircle is in :
-            wallet balances and escrow are practice funds until real payments launch.
+            © {new Date().getFullYear()} MercuReal Tech Solutions · Contract payments via Paystack escrow.
           </p>
         </div>
       </footer>

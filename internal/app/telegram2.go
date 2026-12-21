@@ -96,7 +96,7 @@ func (s *Server) telegramPostJobToChannel(jobID int64) {
 			tags += " #" + tgEsc(tag)
 		}
 	}
-	text := fmt.Sprintf("💼 <b>New job on KudiCircle</b>\n\n<b>%s</b>\nBudget: <b>%s</b> · by %s (%s)%s\n\nApply safely with escrow. ⚠️  — credits only.\nVerify any transaction: @%s /verify",
+	text := fmt.Sprintf("💼 <b>New job on KudiCircle</b>\n\n<b>%s</b>\nBudget: <b>%s</b> · by %s (%s)%s\n\nApply safely with escrow. ⚠️ Verify on KudiCircle.\nVerify any transaction: @%s /verify",
 		tgEsc(title), tgEsc(formatNaira(budget)), tgEsc(name), s.tgUserLinkHTML(clientID, username), tags, s.telegramBotUsername())
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -381,7 +381,7 @@ func (s *Server) telegramProfileCardText(username string) (string, bool) {
 	if s.db.QueryRow(`SELECT tg_username FROM telegram_links WHERE user_id=? AND public_link=1`, id).Scan(&tgUsername) == nil && tgUsernameRe.MatchString(tgUsername) {
 		text += fmt.Sprintf("\n✈️ Telegram: <a href=\"https://t.me/%s\">@%s</a>", tgUsername, tgUsername)
 	}
-	text += fmt.Sprintf("\n%s/@%s\n⚠️ Money is . Verify transactions with @%s", telegramSiteBase(), tgEsc(uname), s.telegramBotUsername())
+	text += fmt.Sprintf("\n%s/@%s\n⚠️ Payments via Paystack escrow. Verify transactions with @%s", telegramSiteBase(), tgEsc(uname), s.telegramBotUsername())
 	return text, true
 }
 
@@ -394,7 +394,7 @@ func (s *Server) telegramJobCardText(jobID int64) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	return fmt.Sprintf("💼 <b>%s</b>\nBudget: <b>%s</b> · by %s (%s)\nApply safely with escrow on KudiCircle:\n%s/share/jobs/%d\n⚠️  — credits only.",
+	return fmt.Sprintf("💼 <b>%s</b>\nBudget: <b>%s</b> · by %s (%s)\nApply safely with escrow on KudiCircle:\n%s/share/jobs/%d\n⚠️ Verify on KudiCircle.",
 		tgEsc(title), tgEsc(formatNaira(budget)), tgEsc(name), s.tgUserLinkHTML(clientID, username), telegramSiteBase(), jobID), true
 }
 
@@ -487,7 +487,7 @@ func (s *Server) telegramVerifyCardText(input string) (string, bool) {
 	if len(date) >= 10 {
 		date = date[:10]
 	}
-	return fmt.Sprintf("✅ <b>Genuine KudiCircle transaction</b>\n🧾 <code>%s</code>\nType: %s · Amount: <b>%s</b> · Fee: %s\nStatus: completed · %s\n⚠️  — credits only. Verify yourself: @%s",
+	return fmt.Sprintf("✅ <b>Genuine KudiCircle transaction</b>\n🧾 <code>%s</code>\nType: %s · Amount: <b>%s</b> · Fee: %s\nStatus: completed · %s\n⚠️ Verify on KudiCircle. Verify yourself: @%s",
 		tgEsc(ref), tgEsc(strings.ReplaceAll(kind, "_", " ")), tgEsc(formatNaira(gross)), tgEsc(formatNaira(fee)), tgEsc(date), s.telegramBotUsername()), true
 }
 

@@ -730,7 +730,7 @@ func (s *Server) telegramHelpText() string {
 👛 /balance · 🔐 /escrow · 🔗 /refer — linked accounts
 🔕 /stop — pause notifications
 
-Money on KudiCircle is currently <b></b> (credits only).`+telegramSafetyLine, telegramJobsChannelUsername(), channelFollowPoints, s.telegramBotUsername(), s.telegramBotUsername())
+Contract escrow payments on KudiCircle are <b>live via Paystack</b>.`+telegramSafetyLine, telegramJobsChannelUsername(), channelFollowPoints, s.telegramBotUsername(), s.telegramBotUsername())
 }
 
 func (s *Server) telegramStart(ctx context.Context, msg *tgMessage, arg string, link *telegramLink, private bool) {
@@ -938,7 +938,7 @@ func (s *Server) telegramVerifyReply(ctx context.Context, msg *tgMessage, input 
 			date = date[:10]
 		}
 		_ = s.telegramSend(ctx, msg.Chat.ID, fmt.Sprintf(
-			"✅ <b>Genuine KudiCircle transaction</b>\n\n🧾 <code>%s</code>\nType: %s\nAmount: <b>%s</b>\nFee: %s\nStatus: completed\nDate: %s\n\n⚠️  — credits only, not real money.",
+			"✅ <b>Genuine KudiCircle transaction</b>\n\n🧾 <code>%s</code>\nType: %s\nAmount: <b>%s</b>\nFee: %s\nStatus: completed\nDate: %s\n\n⚠️ Verify transactions only on KudiCircle.",
 			tgEsc(ref), tgEsc(strings.ReplaceAll(kind, "_", " ")),
 			tgEsc(formatNaira(gross)), tgEsc(formatNaira(fee)), tgEsc(date)),
 			tgButtons([]tgButton{tgURLBtn("🔎 Verify on site", telegramSiteBase()+"/verify")}))
@@ -968,7 +968,7 @@ func (s *Server) telegramVerifyReply(ctx context.Context, msg *tgMessage, input 
 						date = date[:10]
 					}
 					_ = s.telegramSend(ctx, msg.Chat.ID, fmt.Sprintf(
-						"✅ <b>Genuine KudiCircle invoice</b>\n\n🧾 <code>%s</code>\nTotal: <b>%s</b>\nStatus: %s\nDate: %s\n\n⚠️  — credits only.",
+						"✅ <b>Genuine KudiCircle invoice</b>\n\n🧾 <code>%s</code>\nTotal: <b>%s</b>\nStatus: %s\nDate: %s\n\n⚠️ Verify on KudiCircle.",
 						tgEsc(invNumber), tgEsc(formatNaira(total)), tgEsc(status), tgEsc(date)), nil)
 					return
 				}
@@ -1059,7 +1059,7 @@ func (s *Server) telegramFeesText() string {
 • Cash-out fee: <b>%s</b> flat
 • Featured listing: <b>%s</b> for %d days
 
-⚠️ Money is currently <b></b> — credits only, real payments via Paystack, never enter card/bank details.`,
+⚠️ Contract payments are processed via <b>Paystack escrow</b> — never enter card/bank details on KudiCircle.`,
 		bpsPercent(f.CommissionBps), bpsPercent(f.DepositBps),
 		tgEsc(formatNaira(f.CashoutFlatKobo)), tgEsc(formatNaira(f.FeaturedFlatKobo)), f.FeaturedDays)
 }
@@ -1097,7 +1097,7 @@ func (s *Server) telegramAskReply(ctx context.Context, msg *tgMessage, question 
 	}
 	// Assistant markdown -> plain text for Telegram (escaped).
 	answer = strings.ReplaceAll(answer, "**", "")
-	_ = s.telegramSend(ctx, msg.Chat.ID, "🤖 "+tgEsc(answer)+"\n\n<i>Kudi can make mistakes. Money is  only.</i>",
+	_ = s.telegramSend(ctx, msg.Chat.ID, "🤖 "+tgEsc(answer)+"\n\n<i>Kudi can make mistakes. Contract payments via Paystack escrow.</i>",
 		s.mainKeyboard(s.telegramLinkFor(msg.From.ID) != nil))
 }
 
@@ -1111,7 +1111,7 @@ func (s *Server) telegramBalanceReply(ctx context.Context, msg *tgMessage, link 
 	_ = s.db.QueryRow(`SELECT COALESCE(SUM(amount_kobo),0) FROM cashout_requests
 		WHERE user_id=? AND status='pending'`, link.UserID).Scan(&pending)
 	_ = s.telegramSend(ctx, msg.Chat.ID, fmt.Sprintf(
-		"👛 <b>Wallet</b> (@%s)\n\nAvailable: <b>%s</b>\nIn escrow (you funded): %s\nIn escrow (owed to you): %s\nPending cash-out: %s\n\n⚠️  — credits only. Money actions happen on the site with step-up security.",
+		"👛 <b>Wallet</b> (@%s)\n\nAvailable: <b>%s</b>\nIn escrow (you funded): %s\nIn escrow (owed to you): %s\nPending cash-out: %s\n\n⚠️ Verify on KudiCircle. Money actions happen on the site with step-up security.",
 		tgEsc(link.Username), tgEsc(formatNaira(available)), tgEsc(formatNaira(held)),
 		tgEsc(formatNaira(earning)), tgEsc(formatNaira(pending))),
 		tgButtons([]tgButton{tgURLBtn("🌐 Open wallet", telegramSiteBase())}))

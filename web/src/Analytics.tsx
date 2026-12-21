@@ -268,7 +268,7 @@ export function AnalyticsTab() {
       </div>
 
       <div className="grid min-w-0 gap-4 lg:grid-cols-2">
-        <Section title="💼 Jobs, contracts & escrow" hint=" — practice funds">
+        <Section title="💼 Jobs, contracts & escrow" hint="Paystack escrow">
           <div className="grid grid-cols-2 gap-2.5">
             <Kpi label="Jobs posted" value={String(data.work.jobsPosted ?? 0)} hint={`${data.work.jobsOpen ?? 0} open now`} />
             <Kpi label="Proposals" value={String(data.work.proposals ?? 0)} />

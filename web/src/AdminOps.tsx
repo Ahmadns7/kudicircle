@@ -550,7 +550,7 @@ function FlagsTab() {
       </section>
       <section className={card} aria-label="Referral rewards review">
         <h2 className="font-extrabold text-slate-900 dark:text-white">Referral rewards ({rewards.length})</h2>
-        <p className="mt-1 text-sm text-slate-500">Kudi Credit rewards by trigger. Release held rewards after review, or reject/claw back fraudulent ones.  only.</p>
+        <p className="mt-1 text-sm text-slate-500">Kudi Credit rewards by trigger. Release held rewards after review, or reject/claw back fraudulent ones.</p>
         {rewards.length === 0 ? <div className="mt-4"><EmptyState title="No referral rewards yet." /></div> : (
           <ul className="mt-4 space-y-3">
             {rewards.slice(0, 50).map((r) => (
@@ -880,7 +880,7 @@ export function AdminOpsDashboard() {
               </p>
             </section>
             <section className={card} aria-label=" volume">
-              <h2 className="font-extrabold text-slate-900 dark:text-white">Volume ( — real payments via Paystack)</h2>
+              <h2 className="font-extrabold text-slate-900 dark:text-white">Volume (Paystack payments)</h2>
               <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-3">
                 <Stat label="Deposits (all time)" value={naira(data.volumeKobo.deposits ?? 0)} hint={`${naira(data.volumeKobo.deposits30d ?? 0)} in 30 days`} />
                 <Stat label="Contract GMV" value={naira(data.volumeKobo.gmv ?? 0)} />

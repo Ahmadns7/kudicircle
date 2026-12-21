@@ -209,7 +209,7 @@ func TestAuditDetailCard(t *testing.T) {
 	if st != 200 {
 		t.Fatalf("audit detail = %d %v", st, d)
 	}
-	if d["summary"] != "Changed maintenance / test mode" || d["ip"] != "203.0.113.7" || d["device"] == "" {
+	if d["summary"] != "Changed maintenance mode" || d["ip"] != "203.0.113.7" || d["device"] == "" {
 		t.Fatalf("detail summary/ip/device = %v", d)
 	}
 	fields, _ := d["fields"].([]any)

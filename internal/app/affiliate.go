@@ -239,7 +239,7 @@ func (s *Server) telegramAffiliateReply(ctx context.Context, msg *tgMessage, lin
 	_ = s.db.QueryRow(`SELECT COALESCE(SUM(commission_kobo),0) FROM affiliate_events
 		WHERE referrer_id=? AND status='pending'`, link.UserID).Scan(&pendingKobo)
 	_ = s.telegramSend(ctx, msg.Chat.ID, fmt.Sprintf(
-		"🤝 <b>Affiliate & referral</b>\n\nShare any link — attribution is automatic:\n🌐 Site: %s\n✈️ Bot: %s\n📱 Mini App: %s\n\nReferrals: <b>%d</b> (%d rewarded) · Pending commission: <b>%s</b>\n\nYou earn ₦500 credit when a referral completes their first contract, plus commission share on platform revenue (25%% of contract commission, 10%% of purchases), capped per person.\n⚠️  — tracking only, no real-money payouts yet.",
+		"🤝 <b>Affiliate & referral</b>\n\nShare any link — attribution is automatic:\n🌐 Site: %s\n✈️ Bot: %s\n📱 Mini App: %s\n\nReferrals: <b>%d</b> (%d rewarded) · Pending commission: <b>%s</b>\n\nYou earn ₦500 credit when a referral completes their first contract, plus commission share on platform revenue (25%% of contract commission, 10%% of purchases), capped per person.\n⚠️ Tracking only — affiliate payouts are reviewed by an admin.",
 		tgEsc(links["site"]), tgEsc(links["bot"]), tgEsc(links["miniApp"]),
 		referrals, rewarded, tgEsc(formatNaira(pendingKobo))),
 		tgButtons([]tgButton{tgURLBtn("📣 Job alerts channel", telegramJobsChannelURL()),

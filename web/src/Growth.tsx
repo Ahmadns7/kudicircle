@@ -683,8 +683,8 @@ function ReferralInstructions({ ha }: { ha: boolean }) {
     <div className="mt-4 space-y-4">
       <div className="rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">
         {ha
-          ? 'Muhimmi: ba za ka samu bonus ba idan abokinka ya yi rajista kawai. Dukanku za ku samu idan abokinka ya yi aiki na gaske — misali, ya kammala aiki/contract na farko. Kuɗi yana  tukuna: bonus credit ne, ba kuɗi na gaske ba.'
-          : 'Important: you do not earn a bonus when your friend only signs up. You both earn when your friend does real business — for example, completes their first job/contract. Money is still in : bonuses are real payments via Paystack yet.'}
+          ? 'Muhimmi: ba za ka samu bonus ba idan abokinka ya yi rajista kawai. Dukanku za ku samu idan abokinka ya yi aiki na gaske — misali, ya kammala aiki/contract na farko. Bonus Kudi Credit ne don amfani a KudiCircle.'
+          : 'Important: you do not earn a bonus when your friend only signs up. You both earn when your friend does real business — for example, completes their first job/contract. Bonuses are Kudi Credit for use on KudiCircle.'}
       </div>
 
       <div className={section}>
@@ -967,7 +967,7 @@ export function ReferralCard() {
   const buyProduct = async (p: (typeof products)[number]) => {
     const price = p.payableKobo ?? p.discountedPriceKobo ?? p.firstPriceKobo ?? p.priceKobo ?? p.amountKobo ?? 0
     const ok = window.confirm(tx(
-      `Buy ${p.name ?? labelize(p.key)} for ${naira(price)}${p.period ? `/${p.period}` : ''} in ?${effectiveUseCredit ? ` Your available Kudi Credit (${naira(availableKobo)}) will be applied first.` : ''} Payment is processed securely via Paystack.`,
+      `Buy ${p.name ?? labelize(p.key)} for ${naira(price)}${p.period ? `/${p.period}` : ''}?${effectiveUseCredit ? ` Your available Kudi Credit (${naira(availableKobo)}) will be applied first.` : ''} Payment is processed securely via Paystack.`,
       `Saye ${p.name ?? labelize(p.key)} akan ${naira(price)}${p.period ? `/${p.period}` : ''} a ?${effectiveUseCredit ? ` Za a yi amfani da Kudi Credit ɗinka (${naira(availableKobo)}) da farko.` : ''} Kuɗin gwaji ne, ba caji na gaske ba.`,
     ))
     if (!ok) return
@@ -999,7 +999,7 @@ export function ReferralCard() {
       return
     }
     const ok = window.confirm(tx(
-      `Start a Protect escrow deal of ₦${amount} with @${counterpartyUsername} in ? The fee is 2.5% (minimum ₦500, halved on your first deal).${effectiveUseCredit ? ' Available Kudi Credit will be applied.' : ''}`,
+      `Start a Protect escrow deal of ₦${amount} with @${counterpartyUsername}? The fee is 2.5% (minimum ₦500, halved on your first deal).${effectiveUseCredit ? ' Available Kudi Credit will be applied.' : ''}`,
       `Fara Protect escrow na ₦${amount} tare da @${counterpartyUsername} a ? Kuɗin sabis 2.5% ne (aƙalla ₦500, rabi a yarjejeniyarka ta farko).${effectiveUseCredit ? ' Za a yi amfani da Kudi Credit da ke akwai.' : ''}`,
     ))
     if (!ok) return

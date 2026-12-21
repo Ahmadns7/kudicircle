@@ -5,7 +5,7 @@ import { act, api, btn, btnGhost, card, chip, input, passwordStrength, smallBtn,
 // client-side tools grouped by the same categories as the More menu.
 // Only notes / tasks / reading-list / summary talk to the server
 // (/api/extras/*, private to the signed-in user). Money tools are
-// educational calculators —  only, payments are processed via Paystack, and
+// educational calculators — payments are processed via Paystack, and
 // nothing here asks for card or bank details. Password tools run
 // entirely on-device and never send what you type anywhere.
 
@@ -1017,7 +1017,7 @@ function AdminTools() {
     ['Friendly warning', 'Hello, a quick reminder to keep posts kind and on-topic so everyone enjoys KudiCircle. Thank you! 🙏'],
     ['Content removed', 'Hello, your recent post was removed because it broke our community rules. You are welcome to repost a version that follows the rules.'],
     ['Appeal reply', 'Thanks for reaching out. We reviewed your case again — here is what we found and what happens next: …'],
-    ['Scam warning', '⚠️ Safety reminder: KudiCircle money is  only. Never send real money, card or bank details to anyone claiming to be staff.'],
+    ['Scam warning', '⚠️ Safety reminder: Contract payments go through Paystack escrow on KudiCircle. Never send card or bank details to anyone claiming to be staff.'],
   ]
   return (
     <div className="space-y-4">

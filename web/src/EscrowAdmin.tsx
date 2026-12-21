@@ -236,7 +236,7 @@ export function EscrowAdmin() {
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">Escrow</h2>
         <p className="text-sm text-slate-500">
-          🧪  — real payments via Paystack.
+          Escrow payments via Paystack.
           {summary && <> Escrow account {naira(summary.escrowAccountKobo)} · platform {naira(summary.platformKobo)}.</>}
         </p>
         <span className="ml-auto flex gap-2">

@@ -156,7 +156,7 @@ func TestTelegramWebhookSecretDedupeAndCommands(t *testing.T) {
 	}
 	// /fees reflects live fee settings.
 	tgSendUpdate(t, ts, "test-secret", 555, "private", "/fees")
-	if !strings.Contains(fake.lastText(), "5%") || !strings.Contains(fake.lastText(), "test mode") {
+	if !strings.Contains(fake.lastText(), "5%") || !strings.Contains(fake.lastText(), "Paystack") {
 		t.Fatalf("fees reply: %q", fake.lastText())
 	}
 	// Verify: unknown ref generic, known ref genuine.
@@ -241,7 +241,7 @@ func TestTelegramLinkingBalanceReferAndNotifications(t *testing.T) {
 	}
 	// Linked commands work.
 	tgSendUpdate(t, ts, "test-secret", 777, "private", "/balance")
-	if !strings.Contains(fake.lastText(), "Wallet") || !strings.Contains(fake.lastText(), "Test mode") {
+	if !strings.Contains(fake.lastText(), "Wallet") || !strings.Contains(fake.lastText(), "Money actions") {
 		t.Fatalf("balance: %q", fake.lastText())
 	}
 	tgSendUpdate(t, ts, "test-secret", 777, "private", "/refer")

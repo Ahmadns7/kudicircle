@@ -319,7 +319,7 @@ function OverviewTab({ overview, role, goTab, tabs }: {
             : role === 'admin'
               ? 'You can manage badges, money queues and site controls. Role changes and system tools stay with the master admin.'
               : 'Full control: roles, badges and thresholds, content, money, site and system.'}
-          {' '}All money is  — no real funds move here.
+          {' '}Contract escrow payments move via Paystack.
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
           {tabs.filter((t) => t.key !== 'overview').slice(0, 8).map((t) => (
@@ -2018,7 +2018,7 @@ export function MasterAdminPanel({ me, legacyAdmin }: {
         </div>
         <p className="mt-1 break-words text-sm text-slate-500">
           Signed in as {me.name} (@{me.username}) · {ROLE_LABEL[role]} ·
-          Paystack payments only
+          Paystack escrow payments
         </p>
       </header>
 
@@ -2058,7 +2058,7 @@ export function MasterAdminPanel({ me, legacyAdmin }: {
                 🔐 Escrow
               </h2>
               <p className="mt-1 text-sm text-slate-500">
-                 only — practice funds, real payments via Paystack. Escrow
+                Escrow payments via Paystack. Escrow
                 actions keep their existing confirm + step-up checks.
               </p>
             </section>

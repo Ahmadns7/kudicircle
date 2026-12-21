@@ -26,7 +26,7 @@ func assistantAsk(t *testing.T, url string, body map[string]any) (int, map[strin
 func TestAssistantKnowledgeBase(t *testing.T) {
 	_, ts := newTestServer(t)
 
-	// Escrow answer grounded, test-mode mentioned, no key leakage.
+	// Escrow answer grounded, no key leakage.
 	status, out := assistantAsk(t, ts.URL, map[string]any{"message": "How does escrow work?"})
 	ans, _ := out["answer"].(string)
 	if status != 200 || !strings.Contains(strings.ToLower(ans), "escrow") {
@@ -35,7 +35,7 @@ func TestAssistantKnowledgeBase(t *testing.T) {
 	// Fees come from live settings (default commission 5%).
 	_, out = assistantAsk(t, ts.URL, map[string]any{"message": "What are the fees and commission?"})
 	ans, _ = out["answer"].(string)
-	if !strings.Contains(ans, "5%") || !strings.Contains(strings.ToLower(ans), "test") {
+	if !strings.Contains(ans, "5%") || !strings.Contains(ans, "Paystack") {
 		t.Fatalf("fees answer not grounded: %q", ans)
 	}
 	// Hausa.

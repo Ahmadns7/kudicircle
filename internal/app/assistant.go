@@ -46,8 +46,8 @@ type kbEntry struct {
 // filled from live fee_settings.
 var assistantKB = []kbEntry{
 	{"what", "what is kudicircle about platform social freelancing marketplace menene",
-		"KudiCircle is a social network + freelancing marketplace by MercuReal Tech Solutions (founder: Ahmad Nasir Sadiq). You can post, make friends, join groups, message friends, hire freelancers or offer services, and use a wallet with escrow. Money is currently  only — credits, real payments via Paystack, never enter card or bank details. Live at https://kudicircle.qd.je",
-		"KudiCircle dandalin sada zumunta ne da kasuwar aikin freelance daga MercuReal Tech Solutions. Za ka iya wallafawa, yin abokai, shiga ƙungiyoyi, aika saƙo ga abokai, ɗaukar freelancer ko bayar da sabis, da amfani da wallet da escrow. Kuɗi a yanzu  ne kawai — ba kuɗi na gaske ba, kada ka shigar da bayanan kati ko banki."},
+		"KudiCircle is a social network + freelancing marketplace by MercuReal Tech Solutions (founder: Ahmad Nasir Sadiq). You can post, make friends, join groups, message friends, hire freelancers or offer services, and use a wallet with escrow. Contract escrow payments are processed via Paystack; never enter card or bank details on KudiCircle. Live at https://kudicircle.qd.je",
+		"KudiCircle dandalin sada zumunta ne da kasuwar aikin freelance daga MercuReal Tech Solutions. Za ka iya wallafawa, yin abokai, shiga ƙungiyoyi, aika saƙo ga abokai, ɗaukar freelancer ko bayar da sabis, da amfani da wallet da escrow. Ana biyan escrow na contract ta Paystack; kada ka shigar da bayanan kati ko banki a KudiCircle."},
 	{"signup", "sign up signup register create account join rajista bude asusu",
 		"Tap Sign up, enter your name, choose a username (availability is checked), email and password, solve the small maths captcha, then verify your email from the link we send. New members automatically follow the founder/admin account — you can unfollow anytime.",
 		"Danna Sign up, shigar da suna, zaɓi username, email da password, warware captcha, sannan tabbatar da email ɗinka. Sabbin membobi suna bin asusun admin ta atomatik — za ka iya daina bi a kowane lokaci."},
@@ -55,14 +55,14 @@ var assistantKB = []kbEntry{
 		"Log in with your email OR username, or tap Continue with Google, GitHub, Facebook or X on the sign-in screen if that button is shown — no password needed. Link or unlink social accounts in Settings → Security → Connected accounts. Forgot your password? Use 'Forgot password' on the login screen — a reset link is emailed to you (expires in 1 hour, signs out all devices). Signed up with Google/GitHub and want a password too? Set one in Settings → Security → Set up a password, or use the same forgot-password email link. To change a password you know: Settings → Security → Password (current password required, plus authenticator code if 2FA is on). After failed attempts a captcha appears, and repeated failures lock login briefly for your protection. I can't see or reset your password — never share it with anyone, including me.",
 		"Shiga da email ko username, ko danna Continue with Google, GitHub, Facebook ko X idan button ɗin ya bayyana — ba sai password ba. Haɗa ko cire asusun social a Settings → Security → Connected accounts. Ka manta password? Yi amfani da 'Forgot password' — za a aiko maka link ta email. Ba zan iya ganin password ɗinka ba — kada ka raba shi da kowa."},
 	{"fees", "fees fee charge commission cost price kudi caji kaso",
-		"Current live fee settings : commission {commission} taken from the freelancer's share when escrow is released, deposit fee {deposit}, cash-out flat fee {cashout}, featured listing {featured} for {featuredDays} days. Fees are shown before you confirm and on every transaction card. See the Fees page in the app for a worked example. Money is credits only right now.",
-		"Kudaden yanzu : commission {commission} daga rabon freelancer idan an saki escrow, deposit {deposit}, cash-out {cashout}, featured {featured} na kwana {featuredDays}. Ana nuna caji kafin ka tabbatar. Kuɗi credits ne kawai a yanzu."},
+		"Current live fee settings: commission {commission} taken from the freelancer's share when escrow is released, deposit fee {deposit}, cash-out flat fee {cashout}, featured listing {featured} for {featuredDays} days. Fees are shown before you confirm and on every transaction card. See the Fees page in the app for a worked example. Contract escrow payments go through Paystack.",
+		"Kudaden yanzu: commission {commission} daga rabon freelancer idan an saki escrow, deposit {deposit}, cash-out {cashout}, featured {featured} na kwana {featuredDays}. Ana nuna caji kafin ka tabbatar. Ana biyan escrow na contract ta Paystack."},
 	{"escrow", "escrow hold release refund dispute contract safe tsaro rike",
-		"Escrow protects both sides: when a client hires, the money is held by KudiCircle (credits). The freelancer delivers, the client reviews and releases — commission {commission} is deducted from the freelancer's share. If there's a problem, either side can open a dispute; escrow freezes while an admin reviews statements and releases, refunds or splits with a written reason. There is no auto-release.",
+		"Escrow protects both sides: when a client hires, the money is held in escrow until release. The freelancer delivers, the client reviews and releases — commission {commission} is deducted from the freelancer's share. If there's a problem, either side can open a dispute; escrow freezes while an admin reviews statements and releases, refunds or splits with a written reason. There is no auto-release.",
 		"Escrow yana kare ɓangarori biyu: idan client ya ɗauki aiki, KudiCircle na riƙe kuɗin. Freelancer ya miƙa aiki, client ya duba ya saki — ana cire commission {commission}. Idan akwai matsala, za a iya buɗe dispute; escrow zai daskare har admin ya yanke hukunci."},
 	{"wallet", "wallet balance deposit add money cash out withdraw jakar kudi cire",
-		"Your Wallet shows available balance, escrow held/earning and history. Add money ₦100–₦100,000/day (deposit fee {deposit}). Cash out from ₦500 with a {cashout} flat fee and admin approval; you can cancel while pending. payments are processed via Paystack and you should never enter card/bank details. I can't see your balance; open Wallet to check it.",
-		"Wallet ɗinka yana nuna balance da tarihi. Ƙara money ₦100–₦100,000 a rana. Cash out daga ₦500 da cajin {cashout} da amincewar admin.  ne — ba kuɗi na gaske ba. Ba zan iya ganin balance ɗinka ba."},
+		"Your Wallet shows available balance, escrow held/earning and history. Add money ₦100–₦100,000/day (deposit fee {deposit}). Cash out from ₦500 with a {cashout} flat fee and admin approval; you can cancel while pending. contract escrow payments are processed via Paystack and you should never enter card/bank details on KudiCircle. I can't see your balance; open Wallet to check it.",
+		"Wallet ɗinka yana nuna balance da tarihi. Ƙara money ₦100–₦100,000 a rana. Cash out daga ₦500 da cajin {cashout} da amincewar admin. Ana biyan escrow ta Paystack. Ba zan iya ganin balance ɗinka ba."},
 	{"verify-txn", "verify transaction kc-txn reference receipt qr invoice tabbatar",
 		"Every transaction has a unique KC-TXN reference. Anyone can verify it at https://kudicircle.qd.je/verify (or tap Verify in the nav) — it shows type, amount, fee, status and date, never private details. Invoices also carry a QR code that opens their verification page. Tap any wallet transaction for its detail card with Share and Print options.",
 		"Kowace mu'amala tana da lambar KC-TXN. Kowa zai iya tabbatarwa a https://kudicircle.qd.je/verify — yana nuna nau'i, adadi, caji, matsayi da kwanan wata, ba bayanan sirri ba. Invoice ma tana da QR code."},
@@ -88,19 +88,19 @@ var assistantKB = []kbEntry{
 		"Your profile lives at /@username. Complete it (headline, about, skills, location, links) to earn Profile Star. You can also beautify it with a GitHub-style profile README — About tab → Write/Preview with templates; markdown is rendered safely. Privacy controls let you choose who sees each section.",
 		"Profile ɗinka yana /@username. Cika shi don samun Profile Star. Za ka iya ƙawata shi da README kamar GitHub — About tab → Write/Preview."},
 	{"marketplace", "marketplace market buy sell listing kasuwa saye sayar",
-		"The Marketplace is for naira listings with photos and categories. Browse/search/filter, message the seller (friends rule may apply — add them first if needed), and mark your item sold when done. Stay safe: meet in public places and use KudiCircle escrow contracts for services rather than paying strangers directly. Money features are .",
+		"The Marketplace is for naira listings with photos and categories. Browse/search/filter, message the seller (friends rule may apply — add them first if needed), and mark your item sold when done. Stay safe: meet in public places and use KudiCircle escrow contracts for services rather than paying strangers directly. Use KudiCircle escrow contracts for services.",
 		"Marketplace don tallace-tallace ne da hotuna. Bincika, aika saƙo ga mai sayarwa, yi alamar sold idan an gama. Ka yi hankali: haɗu a wurin jama'a."},
 	{"security", "security safe 2fa two factor password hack scam tsaro passkey fingerprint face pin biometric webauthn",
 		"Protect your account: use a strong unique password, turn on two-factor authentication (2FA) in Settings → Security to earn the Locked Down badge, verify your email, and review active sessions. 2FA works with any authenticator app — Google Authenticator, Microsoft Authenticator, Authy, 1Password, Bitwarden: scan the QR code we show (or enter the secret manually, SHA1, 6 digits, 30 seconds), confirm with the 6-digit code, and save the 10 recovery codes somewhere safe. Passkeys: Settings → Security → Passkeys lets you sign in and confirm sensitive actions with fingerprint, face or device PIN — the check happens on your device, KudiCircle never sees your fingerprint, face or PIN, and passkeys only work on the real site so they cannot be phished. Signed up with Google/GitHub? Set a password first (Getting Started step 5), then enable 2FA or add a passkey. KudiCircle will never ask for your password, card or bank details — anyone who does is a scammer. Report/block from any post or profile menu.",
 		"Kare asusunka: yi amfani da password mai ƙarfi, kunna 2FA ko ƙara passkey (yatsa, fuska ko PIN na na'ura) a Settings → Security — dubawar tana faruwa a na'urarka, KudiCircle ba ta ganin yatsanka, fuskarka ko PIN ɗinka — yana aiki da Google Authenticator, Microsoft Authenticator, Authy, 1Password da Bitwarden: duba QR code, tabbatar da lambar lambobi 6, ka adana recovery codes. Tabbatar da email. KudiCircle ba za ta taɓa neman password ko bayanan banki ba — duk wanda ya nema ɗan damfara ne."},
 	{"verification-badge", "identity verified verification badge get verified tabbatar da kai",
-		"Email Verified is free. Identity Verified (₦1,500  purchase) and Business Verified (₦5,000) can be bought in More → 🎁 Refer & Earn; an admin still reviews/approves the order before the badge is granted. Money is  — never pay anyone outside KudiCircle claiming to sell verification.",
+		"Email Verified is free. Identity Verified (₦1,500) and Business Verified (₦5,000) can be bought in More → 🎁 Refer & Earn; an admin still reviews/approves the order before the badge is granted. Never pay anyone outside KudiCircle claiming to sell verification.",
 		"Email Verified kyauta ne. Tabbatar da identity admin ke yi a yanzu. Badge na biya (₦1,500) yana cikin shiri amma bai fara ba tukuna; kada ka biya kowa da'awar sayar da verification."},
 	{"pricing-plans", "plus pro subscription plan premium price upgrade",
-		" plans are live in More → 🎁 Refer & Earn: Plus ₦1,999/month, Pro ₦4,999/month, Identity Verified ₦1,500, Business Verified ₦5,000. Pay with test wallet or Kudi Credit; no real payments are being taken yet.",
-		"An shirya (bai fara ba): Plus ₦1,999/wata, Pro ₦4,999/wata, Identity Verified ₦1,500. A yanzu komai credits ne; ba a karɓar kuɗi na gaske."},
+		"Plans are live in More → 🎁 Refer & Earn: Plus ₦1,999/month, Pro ₦4,999/month, Identity Verified ₦1,500, Business Verified ₦5,000. Pay with wallet balance or Kudi Credit where shown.",
+		"An shirya (bai fara ba): Plus ₦1,999/wata, Pro ₦4,999/wata, Identity Verified ₦1,500. Ana biyan escrow na contract ta Paystack."},
 	{"referral", "referral invite earn bonus gayyata lada",
-		"Invite friends with your referral link or QR (More → 🎁 Refer & Earn), or they can enter your code at signup. No bonus for signup alone: when they do real business — first contract (scaled, up to ₦500 each), verification, Plus/Pro, first boost, marketplace sale or Protect escrow — you earn Kudi Credit after the cooling period (7 days contracts, 30 days subscriptions). Credit is spendable only on KudiCircle, not withdrawable/transferable, expires 90 days after release. Caps: 50 rewarded referrals (200 Champions), ₦25,000 per referee. Tiers Connector/Ambassador/Community Builder/Circle Champion add 0/10/20/30%. Full EN/Hausa instructions are on the Refer & Earn page. .",
+		"Invite friends with your referral link or QR (More → 🎁 Refer & Earn), or they can enter your code at signup. No bonus for signup alone: when they do real business — first contract (scaled, up to ₦500 each), verification, Plus/Pro, first boost, marketplace sale or Protect escrow — you earn Kudi Credit after the cooling period (7 days contracts, 30 days subscriptions). Credit is spendable only on KudiCircle, not withdrawable/transferable, expires 90 days after release. Caps: 50 rewarded referrals (200 Champions), ₦25,000 per referee. Tiers Connector/Ambassador/Community Builder/Circle Champion add 0/10/20/30%. Full EN/Hausa instructions are on the Refer & Earn page.",
 		"Gayyaci abokai da link ko QR (More → 🎁 Refer & Earn). Babu bonus don rajista kawai; bonus yana saku bayan aiki na gaske da lokacin jira. Kudi Credit na cikin KudiCircle kaɗai, ba a cirewa, yana ƙarewa bayan kwana 90. Cikakken bayani a shafin Refer & Earn."},
 	{"contests", "contest contests competition prize gasa",
 		"Contests let clients post a brief and freelancers submit entries; the client picks a winner and escrow pays out minus commission. Entry rules and deadlines are on each contest page.",
@@ -117,9 +117,9 @@ var assistantKB = []kbEntry{
 	{"admin", "admin master panel moderator staff who founder",
 		"KudiCircle was founded by Ahmad Nasir Sadiq of MercuReal Tech Solutions. Staff roles are master admin (founder), admins and moderators with scoped permissions. Admins manage users, badges, escrow, reports and site settings from the Master panel; every admin action is audit-logged.",
 		"Ahmad Nasir Sadiq na MercuReal Tech Solutions ne ya kafa KudiCircle. Matsayoyin staff: master admin, admins da moderators masu iyakantattun haƙƙoƙi."},
-	{"", " real money payment gateway launch live gwaji",
+	{"payments", "real money payment gateway launch live paystack",
 		"Payments on KudiCircle are processed via Paystack. Card details go only on Paystack checkout — never enter card or bank details anywhere else claiming to be KudiCircle.",
-		"Duk kuɗin KudiCircle  ne: credits kawai, babu payment gateway tukuna. Kada ka shigar da bayanan kati ko banki."},
+		"Ana biyan escrow na contract ta Paystack. Kada ka shigar da bayanan kati ko banki a KudiCircle."},
 	{"invoice", "invoice bill receipt qr daftari",
 		"Invoices show amount, parties and status, carry a QR code linking to their verification page, and can be shared or printed from the invoice view. A bare invoice number alone verifies nothing — use the full QR/link with its code at /verify.",
 		"Invoice tana nuna adadi da matsayi, tana da QR code na tabbatarwa, za a iya raba ko buga ta. Yi amfani da cikakken link/QR a /verify."},
@@ -328,7 +328,7 @@ func (s *Server) llmAnswer(ctx context.Context, lang, question string, history [
 		langName = "Hausa"
 	}
 	system := "You are Kudi, the KudiCircle help assistant. Answer ONLY from the knowledge below, in " + langName +
-		", briefly and warmly (max 120 words). Money on KudiCircle is  only. Never invent prices, features or policies not in the knowledge. " +
+		", briefly and warmly (max 120 words). Contract escrow payments on KudiCircle go through Paystack. Never invent prices, features or policies not in the knowledge. " +
 		"If the knowledge does not answer, say you don't have a confirmed answer and suggest More → Feedback. " +
 		"Never ask for passwords, card/bank details or personal data. You cannot perform account actions. " +
 		"Format for a chat dialogue card using simple markdown: a short **bold** lead line, then a bulleted list (- item) for steps or facts when helpful; no tables, no images, no HTML. " +
@@ -409,7 +409,7 @@ func (s *Server) assistantSuggestions(w http.ResponseWriter, r *http.Request) {
 	if lang == "ha" {
 		sug = assistantSuggestionsHA
 	}
-	writeJSON(w, 200, map[string]any{"suggestions": sug, "disclaimer": ": money is credits only."})
+	writeJSON(w, 200, map[string]any{"suggestions": sug, "disclaimer": "Payments via Paystack escrow."})
 }
 
 func (s *Server) assistantChat(w http.ResponseWriter, r *http.Request) {
@@ -473,7 +473,7 @@ func (s *Server) assistantChat(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
 		"answer": answer, "lang": lang, "source": source, "topic": best.ID,
 		"suggestions": followUpsFor(best.ID, lang),
-		"disclaimer":  "Kudi can make mistakes. Money is  only.",
+		"disclaimer":  "Kudi can make mistakes. Contract payments via Paystack escrow.",
 	})
 }
 

@@ -90,10 +90,10 @@ SQLite storage, single binary deployment.
 - Demo content seeding (`SEED_DEMO=true` or `-seed`; see "Demo seed"
   below) plus the older single demo admin (`DEMO_MODE=true`)
 
-## Freelancing, wallet & escrow 
+## Freelancing, wallet & escrow
 
-** only — real payments via Paystack, no payment gateway, never enter card or
-bank details.** Amounts are integer kobo in a double-entry, append-only
+**Contract escrow payments are processed via Paystack. Never enter card or
+bank details on KudiCircle.** Amounts are integer kobo in a double-entry, append-only
 ledger (entries sum to zero; corrections are reversals). Every money action
 is one `BEGIN IMMEDIATE` transaction with conditional status changes and a
 required idempotency key; money routes check Origin and are rate-limited.
@@ -227,7 +227,7 @@ Hubs are under Discover / Work / Social / Security / Settings in the app.
 - Mobile-first UI: bottom-sheet action menus and a full responsive audit
   (no horizontal overflow, 44px tap targets, tables become cards on phones)
 
-Money features remain  only — see above.
+Contract escrow payments are processed via Paystack — see above.
 
 ## Latest additions (Dec 2026)
 
