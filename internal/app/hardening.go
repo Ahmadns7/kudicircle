@@ -30,8 +30,16 @@ import (
 // object-URL previews; uploaded/delivery images are same-origin.
 // Trade-off: user-supplied external image URLs (e.g. a portfolio image_url
 // pointing at another host) will be blocked by img-src.
-const contentSecurityPolicy = "default-src 'self'; img-src 'self' data: blob:; " +
-	"style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; " +
+// The only third-party origins allowed are Google Analytics 4
+// (G-DMEPMC1033): gtag.js from googletagmanager.com, beacons to
+// google-analytics.com / analytics.google.com, and the img pixel
+// fallback. GA init lives in web/public/analytics-ga.js (external,
+// same-origin) so no inline script is needed.
+const contentSecurityPolicy = "default-src 'self'; " +
+	"img-src 'self' data: blob: https://www.google-analytics.com https://*.google-analytics.com https://www.googletagmanager.com; " +
+	"style-src 'self' 'unsafe-inline'; " +
+	"script-src 'self' https://www.googletagmanager.com; " +
+	"connect-src 'self' https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com; " +
 	"font-src 'self' data:; media-src 'self' blob:; worker-src 'self' blob:; " +
 	"manifest-src 'self'; frame-src 'none'; " +
 	"frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
