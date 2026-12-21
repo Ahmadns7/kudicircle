@@ -8,7 +8,7 @@ package app
 //   - Append-only double-entry ledger: every transaction's entries sum to
 //     zero. Rows are never edited or deleted; corrections are reversals.
 //   - Accounts: user wallets, escrow, pending cash-outs, platform wallet,
-//     paid-out, and external test funding (the ONLY account allowed below
+//     paid-out, and external funding (the ONLY account allowed below
 //     zero, since money is created from it).
 //   - Every money action runs in ONE transaction (BEGIN IMMEDIATE via
 //     _txlock=immediate), checks balances/state inside it, and changes
@@ -468,7 +468,7 @@ func (s *Server) getWallet(w http.ResponseWriter, r *http.Request, user *User) {
 	const perPage = 20
 	view := walletView{
 		AvailableKobo: s.balance(userAccount(user.ID)),
-		TestMode:      true,
+		TestMode:      false,
 		Fees:          s.feeSettings(),
 		Page:          page,
 		History:       []walletTx{},

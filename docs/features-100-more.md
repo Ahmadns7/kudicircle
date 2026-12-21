@@ -6,7 +6,7 @@ useful features**: documented here, prioritised, with as many as feasible
 implemented safely in the same run.
 
 Rules honoured throughout: **Paystack payments only** (no payment gateway,
-real payments via Paystack, no card/bank details — calculators are educational and
+real payments via Paystack; card details only on Paystack checkout, payout bank details only in Wallet → Cash out — calculators are educational and
 labelled), security non-negotiable (auth + ownership checks on every new
 endpoint, origin check + rate limit on writes, input caps, no server-side
 fetching of user URLs), and maintenance/ untouched.

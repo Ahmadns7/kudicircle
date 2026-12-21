@@ -244,7 +244,7 @@ func TestS2WalletTransactionsAndCSVOwnOnly(t *testing.T) {
 		t.Fatalf("alice CSV leaked or missing rows:\n%s", csvText)
 	}
 	if !strings.Contains(csvText, "test_mode") {
-		t.Fatalf("CSV missing test-mode labelling:\n%s", csvText)
+		t.Fatalf("CSV missing test_mode column:\n%s", csvText)
 	}
 	bobCSV := s2GetCSV(t, bob)
 	if !strings.Contains(bobCSV, "1980000") || strings.Contains(bobCSV, "990000") {

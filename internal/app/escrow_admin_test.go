@@ -115,7 +115,7 @@ func TestAdminEscrowSummaryListDetail(t *testing.T) {
 	_, admin, client, freelancer, contractID := escrowFixture(t)
 
 	status, body := admin.do("GET", "/api/admin/escrow/summary", nil, "")
-	if status != 200 || body["testMode"] != true {
+	if status != 200 || body["testMode"] != false {
 		t.Fatalf("summary: %d %v", status, body)
 	}
 	held := body["held"].(map[string]any)

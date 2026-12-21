@@ -92,8 +92,8 @@ SQLite storage, single binary deployment.
 
 ## Freelancing, wallet & escrow
 
-**Contract escrow payments are processed via Paystack. Never enter card or
-bank details on KudiCircle.** Amounts are integer kobo in a double-entry, append-only
+**Payments are live via Paystack. Card details go only on Paystack
+checkout; payout bank details go only in Wallet → Cash out.** Amounts are integer kobo in a double-entry, append-only
 ledger (entries sum to zero; corrections are reversals). Every money action
 is one `BEGIN IMMEDIATE` transaction with conditional status changes and a
 required idempotency key; money routes check Origin and are rate-limited.
@@ -163,7 +163,7 @@ Contra, 99designs, FlexJobs, and Truelancer — original implementation:
 
 - **Admin dashboard** (admins only, `GET /api/admin/analytics`): totals
   (users, freelancers, services, jobs, open disputes, pending cash-outs,
-  platform/escrow/paid-out balances, test GMV + completed GMV, referrals,
+  platform/escrow/paid-out balances, GMV + completed GMV, referrals,
   push subscriptions), contracts by state, platform earnings by fee type,
   30-day signup/contract chart, recent signups, and queue counts
   (disputes, cash-outs, password resets). Cash-out/dispute actions stay in
@@ -184,9 +184,9 @@ Contra, 99designs, FlexJobs, and Truelancer — original implementation:
 - **Referrals**: every user has a referral code/link (`/?ref=CODE`, shown
   on profile and wallet with copy/share and stats). Signing up through a
   link records the referral; when the referee completes their **first**
-  contract, referrer and referee each receive a ₦500  bonus
-  through the ledger (`referral_bonus`, funded from external test
-  funding). Payment is idempotent (conditional status transition inside
+  contract, referrer and referee each receive a ₦500 Kudi Credit bonus
+  through the ledger (`referral_bonus` Kudi Credit, spendable inside
+  KudiCircle only). Payment is idempotent (conditional status transition inside
   the contract-completion transaction), capped at 50 rewarded referrals
   per referrer, and self/invalid codes are ignored without blocking
   signup.

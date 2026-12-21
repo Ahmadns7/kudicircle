@@ -65,7 +65,7 @@ function invoiceVerifyUrl(inv: any): string {
 function TestModeNote({ children }: { children: React.ReactNode }) {
   return (
     <p className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
-      : {children}
+      ℹ️ {children}
     </p>
   )
 }
@@ -883,7 +883,7 @@ function WalletTools({ user, initialPayCode }: { user: any; initialPayCode: stri
       <header class="brand">
         <span class="mark" aria-hidden="true">K</span>
         <span><span class="name">KudiCircle</span><br><span class="by">by MercuReal Tech Solutions</span></span>
-        <span class="test"></span>
+        <span class="test">KudiCircle</span>
       </header>
       <h1>Invoice ${esc(inv.number)}</h1>
       <p class="meta">From: <strong>${esc(user.name)}</strong> (@${esc(user.username)})<br>
@@ -1080,7 +1080,7 @@ function WalletTools({ user, initialPayCode }: { user: any; initialPayCode: stri
       </section>
 
       <section className={card} aria-label="Payment requests">
-        <h3 className="font-extrabold">Payment request links ( simulation)</h3>
+        <h3 className="font-extrabold">Payment request links (simulation)</h3>
         <p className="mt-1 text-sm text-slate-500">
           Paying a request only marks it paid in a simulation. Real payment happens
           through a contract escrow — direct transfers are not allowed.

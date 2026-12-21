@@ -258,7 +258,7 @@ func (s *Server) adminEscrowSummary(w http.ResponseWriter, r *http.Request, user
 		rows.Close()
 	}
 	writeJSON(w, 200, map[string]any{
-		"testMode": true,
+		"testMode": false,
 		// Still in escrow, awaiting delivery/review.
 		"held": bucket(`c.status IN (`+escrowHeldStatuses+`)`, remaining),
 		// In escrow but contested — the dispute queue.
@@ -389,7 +389,7 @@ func (s *Server) adminEscrowList(w http.ResponseWriter, r *http.Request, user *U
 		}
 	}
 	writeJSON(w, 200, map[string]any{
-		"testMode": true, "total": total, "limit": limit, "offset": offset, "contracts": out,
+		"testMode": false, "total": total, "limit": limit, "offset": offset, "contracts": out,
 	})
 }
 
@@ -576,7 +576,7 @@ func (s *Server) adminEscrowDetail(w http.ResponseWriter, r *http.Request, user 
 	})
 
 	writeJSON(w, 200, map[string]any{
-		"testMode":   true,
+		"testMode":   false,
 		"contract":   row,
 		"deliveries": detail.Deliveries,
 		"statements": detail.Statements,
@@ -667,7 +667,7 @@ func (s *Server) adminEscrowAction(action string) handlerFunc {
 					return map[string]any{
 						"ok": true, "action": action, "contractId": id,
 						"status": status, "frozen": frozen == 1,
-						"amountKobo": remaining, "testMode": true,
+						"amountKobo": remaining, "testMode": false,
 					}
 				}
 

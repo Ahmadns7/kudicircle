@@ -193,7 +193,7 @@ type txnDetail struct {
 func (s *Server) transactionByReference(reference string) (txnDetail, error) {
 	var d txnDetail
 	d.Entries = []txnDetailEntry{}
-	d.TestMode = true
+	d.TestMode = false
 	err := s.db.QueryRow(`SELECT t.id,t.reference,t.kind,t.actor_id,COALESCE(u.name,''),
 		COALESCE(t.contract_id,0),t.gross_kobo,t.fee_kobo,t.memo,t.created_at
 		FROM ledger_transactions t LEFT JOIN users u ON u.id=t.actor_id

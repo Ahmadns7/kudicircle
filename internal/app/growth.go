@@ -502,7 +502,7 @@ func (s *Server) myReferrals(w http.ResponseWriter, r *http.Request, user *User)
 		"leaderboard": leaderboard, "rewards": rewards, "products": products,
 		"subscription": map[string]any{"plan": subPlan, "status": subStatus, "currentPeriodEnd": subEnd},
 		"verification": map[string]any{"identityVerified": identityVerified == 1, "businessVerified": businessVerified == 1},
-		"protectDeals": protectDeals, "testMode": true,
+		"protectDeals": protectDeals, "testMode": false,
 	})
 }
 

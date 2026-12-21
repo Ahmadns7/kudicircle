@@ -723,7 +723,7 @@ func (s *Server) referralPurchase(w http.ResponseWriter, r *http.Request, user *
 			}
 			walletDue := price - creditSpent
 			if balanceTx(tx, userAccount(user.ID)) < walletDue {
-				return nil, 400, "insufficient wallet balance  — deposit test funds or use Kudi Credit"
+				return nil, 400, "insufficient wallet balance — deposit via Paystack or use Kudi Credit"
 			}
 			if walletDue > 0 {
 				if _, err := postLedger(tx, "referral_product_purchase", user.ID, 0, walletDue, walletDue,
@@ -778,7 +778,7 @@ func (s *Server) referralPurchase(w http.ResponseWriter, r *http.Request, user *
 			}
 			return map[string]any{"ok": true, "product": p.Key, "listKobo": p.ListKobo,
 				"discountKobo": discount, "creditKobo": creditSpent, "walletKobo": walletDue,
-				"testMode": true}, 200, ""
+				"testMode": false}, 200, ""
 		})
 }
 
@@ -863,7 +863,7 @@ func (s *Server) buyListing(w http.ResponseWriter, r *http.Request, user *User) 
 			notifyTx(tx, sellerID, user.ID, "marketplace_sale", "Your marketplace listing sold .", orderID)
 			return map[string]any{"ok": true, "orderId": orderID, "amountKobo": amount,
 				"commissionKobo": commission - waived, "commissionWaivedKobo": waived,
-				"creditKobo": creditSpent, "testMode": true}, 200, ""
+				"creditKobo": creditSpent, "testMode": false}, 200, ""
 		})
 }
 
@@ -902,7 +902,7 @@ func (s *Server) refundMarketplaceOrder(w http.ResponseWriter, r *http.Request, 
 			if err := clawbackReferralRewardsTx(tx, fmt.Sprintf("marketplace:%d:", id), "marketplace sale refunded"); err != nil {
 				return nil, 500, "clawback failed"
 			}
-			return map[string]any{"ok": true, "status": "refunded", "testMode": true}, 200, ""
+			return map[string]any{"ok": true, "status": "refunded", "testMode": false}, 200, ""
 		})
 }
 
@@ -988,7 +988,7 @@ func (s *Server) createProtectDeal(w http.ResponseWriter, r *http.Request, user 
 				fmt.Sprintf("A KudiCircle Protect escrow of %s was funded for you .", formatNaira(amount)), dealID)
 			return map[string]any{"ok": true, "dealId": dealID, "amountKobo": amount,
 				"feeKobo": fee - discount, "feeDiscountKobo": discount, "creditKobo": creditSpent,
-				"status": "funded", "testMode": true}, 201, ""
+				"status": "funded", "testMode": false}, 201, ""
 		})
 }
 
@@ -1031,7 +1031,7 @@ func (s *Server) settleProtectDeal(w http.ResponseWriter, r *http.Request, user 
 						return nil, 500, "referral reward failed"
 					}
 				}
-				return map[string]any{"ok": true, "status": "released", "testMode": true}, 200, ""
+				return map[string]any{"ok": true, "status": "released", "testMode": false}, 200, ""
 			}
 			if user.ID != counterpartyID && !user.IsAdmin {
 				return nil, 403, "only the counterparty or an admin can refund"
@@ -1048,7 +1048,7 @@ func (s *Server) settleProtectDeal(w http.ResponseWriter, r *http.Request, user 
 			if err := clawbackReferralRewardsTx(tx, fmt.Sprintf("protect:%d:", id), "Protect deal refunded"); err != nil {
 				return nil, 500, "clawback failed"
 			}
-			return map[string]any{"ok": true, "status": "refunded", "testMode": true}, 200, ""
+			return map[string]any{"ok": true, "status": "refunded", "testMode": false}, 200, ""
 		})
 }
 
@@ -1079,7 +1079,7 @@ func (s *Server) adminReferralRewards(w http.ResponseWriter, r *http.Request, us
 				"releaseAt": release, "createdAt": created, "referrer": referrer, "referee": referee})
 		}
 	}
-	writeJSON(w, 200, map[string]any{"rewards": out, "testMode": true})
+	writeJSON(w, 200, map[string]any{"rewards": out, "testMode": false})
 }
 
 func (s *Server) adminReviewReferralReward(w http.ResponseWriter, r *http.Request, user *User) {
@@ -1138,7 +1138,7 @@ func (s *Server) adminReviewReferralReward(w http.ResponseWriter, r *http.Reques
 				return nil, 400, "action must be release, reject or clawback"
 			}
 			recordAdminAuditTx(tx, user.ID, "referral.reward_"+in.Action, "referral_reward", id, reason)
-			return map[string]any{"ok": true, "id": id, "action": in.Action, "testMode": true}, 200, ""
+			return map[string]any{"ok": true, "id": id, "action": in.Action, "testMode": false}, 200, ""
 		})
 	if in.Action == "release" {
 		s.processReferralRewards()
@@ -1166,7 +1166,7 @@ func (s *Server) adminVerificationOrders(w http.ResponseWriter, r *http.Request,
 				"createdAt": created, "name": name, "username": username})
 		}
 	}
-	writeJSON(w, 200, map[string]any{"orders": out, "testMode": true})
+	writeJSON(w, 200, map[string]any{"orders": out, "testMode": false})
 }
 
 func (s *Server) adminReviewVerificationOrder(w http.ResponseWriter, r *http.Request, user *User) {
@@ -1233,5 +1233,5 @@ func (s *Server) adminReviewVerificationOrder(w http.ResponseWriter, r *http.Req
 		fail(w, 500, "transaction failed")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true, "approved": in.Approve, "testMode": true})
+	writeJSON(w, 200, map[string]any{"ok": true, "approved": in.Approve, "testMode": false})
 }

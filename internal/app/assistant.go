@@ -46,7 +46,7 @@ type kbEntry struct {
 // filled from live fee_settings.
 var assistantKB = []kbEntry{
 	{"what", "what is kudicircle about platform social freelancing marketplace menene",
-		"KudiCircle is a social network + freelancing marketplace by MercuReal Tech Solutions (founder: Ahmad Nasir Sadiq). You can post, make friends, join groups, message friends, hire freelancers or offer services, and use a wallet with escrow. Contract escrow payments are processed via Paystack; never enter card or bank details on KudiCircle. Live at https://kudicircle.qd.je",
+		"KudiCircle is a social network + freelancing marketplace by MercuReal Tech Solutions (founder: Ahmad Nasir Sadiq). You can post, make friends, join groups, message friends, hire freelancers or offer services, and use a wallet with escrow. Contract escrow payments are processed via Paystack. Card details go only on Paystack checkout; payout bank details go only in Wallet → Cash out. Live at https://kudicircle.qd.je",
 		"KudiCircle dandalin sada zumunta ne da kasuwar aikin freelance daga MercuReal Tech Solutions. Za ka iya wallafawa, yin abokai, shiga ƙungiyoyi, aika saƙo ga abokai, ɗaukar freelancer ko bayar da sabis, da amfani da wallet da escrow. Ana biyan escrow na contract ta Paystack; kada ka shigar da bayanan kati ko banki a KudiCircle."},
 	{"signup", "sign up signup register create account join rajista bude asusu",
 		"Tap Sign up, enter your name, choose a username (availability is checked), email and password, solve the small maths captcha, then verify your email from the link we send. New members automatically follow the founder/admin account — you can unfollow anytime.",
@@ -61,7 +61,7 @@ var assistantKB = []kbEntry{
 		"Escrow protects both sides: when a client hires, the money is held in escrow until release. The freelancer delivers, the client reviews and releases — commission {commission} is deducted from the freelancer's share. If there's a problem, either side can open a dispute; escrow freezes while an admin reviews statements and releases, refunds or splits with a written reason. There is no auto-release.",
 		"Escrow yana kare ɓangarori biyu: idan client ya ɗauki aiki, KudiCircle na riƙe kuɗin. Freelancer ya miƙa aiki, client ya duba ya saki — ana cire commission {commission}. Idan akwai matsala, za a iya buɗe dispute; escrow zai daskare har admin ya yanke hukunci."},
 	{"wallet", "wallet balance deposit add money cash out withdraw jakar kudi cire",
-		"Your Wallet shows available balance, escrow held/earning and history. Add money from ₦100 with no daily deposit limit (deposit fee {deposit}). Cash out from ₦500 with a {cashout} flat fee and admin approval; you can cancel while pending. contract escrow payments are processed via Paystack and you should never enter card/bank details on KudiCircle. I can't see your balance; open Wallet to check it.",
+		"Your Wallet shows available balance, escrow held/earning and history. Add money from ₦100 with no daily deposit limit (deposit fee {deposit}). Cash out from ₦500 with a {cashout} flat fee and admin approval; you can cancel while pending. Deposits and contract escrow are processed via Paystack; card details go only on Paystack checkout, and payout bank details go only in Wallet → Cash out. I can't see your balance; open Wallet to check it.",
 		"Wallet ɗinka yana nuna balance da tarihi. Ƙara money daga ₦100 ba tare da iyakar ajiya ta rana ba. Cash out daga ₦500 da cajin {cashout} da amincewar admin. Ana biyan escrow ta Paystack. Ba zan iya ganin balance ɗinka ba."},
 	{"verify-txn", "verify transaction kc-txn reference receipt qr invoice tabbatar",
 		"Every transaction has a unique KC-TXN reference. Anyone can verify it at https://kudicircle.qd.je/verify (or tap Verify in the nav) — it shows type, amount, fee, status and date, never private details. Invoices also carry a QR code that opens their verification page. Tap any wallet transaction for its detail card with Share and Print options.",
@@ -118,7 +118,7 @@ var assistantKB = []kbEntry{
 		"KudiCircle was founded by Ahmad Nasir Sadiq of MercuReal Tech Solutions. Staff roles are master admin (founder), admins and moderators with scoped permissions. Admins manage users, badges, escrow, reports and site settings from the Master panel; every admin action is audit-logged.",
 		"Ahmad Nasir Sadiq na MercuReal Tech Solutions ne ya kafa KudiCircle. Matsayoyin staff: master admin, admins da moderators masu iyakantattun haƙƙoƙi."},
 	{"payments", "real money payment gateway launch live paystack",
-		"Payments on KudiCircle are processed via Paystack. Card details go only on Paystack checkout — never enter card or bank details anywhere else claiming to be KudiCircle.",
+		"Payments on KudiCircle are processed via Paystack. Card details go only on Paystack checkout — never enter them on KudiCircle. Payout bank details go only in Wallet → Cash out; never share them anywhere else claiming to be KudiCircle.",
 		"Ana biyan escrow na contract ta Paystack. Kada ka shigar da bayanan kati ko banki a KudiCircle."},
 	{"invoice", "invoice bill receipt qr daftari",
 		"Invoices show amount, parties and status, carry a QR code linking to their verification page, and can be shared or printed from the invoice view. A bare invoice number alone verifies nothing — use the full QR/link with its code at /verify.",

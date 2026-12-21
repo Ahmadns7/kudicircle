@@ -446,7 +446,7 @@ export function PushSettingsCard() {
 // still renders against the older payload while the backend rolls
 // out: missing sections fall back to the published plan prices and
 // empty states instead of crashing. All money is  Kudi
-// Credit / test wallet money — never presented as withdrawable cash.
+// Kudi Credit is never presented as withdrawable cash.
 
 type ReferralPerson = {
   id?: number; userId?: number; name?: string; username?: string
@@ -967,8 +967,8 @@ export function ReferralCard() {
   const buyProduct = async (p: (typeof products)[number]) => {
     const price = p.payableKobo ?? p.discountedPriceKobo ?? p.firstPriceKobo ?? p.priceKobo ?? p.amountKobo ?? 0
     const ok = window.confirm(tx(
-      `Buy ${p.name ?? labelize(p.key)} for ${naira(price)}${p.period ? `/${p.period}` : ''}?${effectiveUseCredit ? ` Your available Kudi Credit (${naira(availableKobo)}) will be applied first.` : ''} Payment is processed securely via Paystack.`,
-      `Saye ${p.name ?? labelize(p.key)} akan ${naira(price)}${p.period ? `/${p.period}` : ''} a ?${effectiveUseCredit ? ` Za a yi amfani da Kudi Credit ɗinka (${naira(availableKobo)}) da farko.` : ''} Kuɗin gwaji ne, ba caji na gaske ba.`,
+      `Buy ${p.name ?? labelize(p.key)} for ${naira(price)}${p.period ? `/${p.period}` : ''}?${effectiveUseCredit ? ` Your available Kudi Credit (${naira(availableKobo)}) will be applied first.` : ''} This is charged to your KudiCircle wallet.`,
+      `Saye ${p.name ?? labelize(p.key)} akan ${naira(price)}${p.period ? `/${p.period}` : ''}?${effectiveUseCredit ? ` Za a yi amfani da Kudi Credit ɗinka (${naira(availableKobo)}) da farko.` : ''} Za a cire daga wallet ɗinka.`,
     ))
     if (!ok) return
     await runAction(
@@ -1000,7 +1000,7 @@ export function ReferralCard() {
     }
     const ok = window.confirm(tx(
       `Start a Protect escrow deal of ₦${amount} with @${counterpartyUsername}? The fee is 2.5% (minimum ₦500, halved on your first deal).${effectiveUseCredit ? ' Available Kudi Credit will be applied.' : ''}`,
-      `Fara Protect escrow na ₦${amount} tare da @${counterpartyUsername} a ? Kuɗin sabis 2.5% ne (aƙalla ₦500, rabi a yarjejeniyarka ta farko).${effectiveUseCredit ? ' Za a yi amfani da Kudi Credit da ke akwai.' : ''}`,
+      `Fara Protect escrow na ₦${amount} tare da @${counterpartyUsername}? Kuɗin sabis 2.5% ne (aƙalla ₦500, rabi a yarjejeniyarka ta farko).${effectiveUseCredit ? ' Za a yi amfani da Kudi Credit da ke akwai.' : ''}`,
     ))
     if (!ok) return
     const done = await runAction(
@@ -1036,8 +1036,8 @@ export function ReferralCard() {
 
   return (
     <section className={card} aria-label="Refer and Earn">
-      <div className="flex flex-wrap items-start gap-3">
-        <div className="min-w-0 flex-1">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start">
+        <div className="w-full min-w-0 sm:w-auto sm:flex-1">
           <h2 className="text-2xl font-extrabold text-slate-900 dark:text-white">🎁 {tx('Refer & Earn', 'Gayyata ka Samu')}</h2>
           <p className="mt-1 text-sm leading-relaxed text-slate-500">
             {tx(
@@ -1049,7 +1049,7 @@ export function ReferralCard() {
             {tx('Payments via Paystack — escrow protects your money', 'Biyan kuɗi ta Paystack — escrow na kare kuɗinka')}
           </p>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:shrink-0">
           <div role="group" aria-label={tx('Choose your language', 'Zaɓi harshenka')}
             className="inline-flex items-center gap-1 rounded-full border border-slate-300 p-0.5 dark:border-slate-700">
             <button type="button" aria-pressed={!ha} onClick={() => setLang('en')}
@@ -1057,7 +1057,7 @@ export function ReferralCard() {
             <button type="button" aria-pressed={ha} onClick={() => setLang('ha')}
               className={`min-h-11 rounded-full px-3 py-1.5 text-sm font-bold ${ha ? 'bg-amber-700 text-white' : 'text-slate-600 dark:text-slate-300'}`}>Hausa</button>
           </div>
-          <button type="button" className={chip} onClick={load} disabled={loading}>
+          <button type="button" className={`${chip} flex-1 sm:flex-none`} onClick={load} disabled={loading}>
             {loading ? tx('Refreshing…', 'Ana sabuntawa…') : `↻ ${tx('Refresh', 'Sabunta')}`}
           </button>
         </div>
@@ -1302,7 +1302,7 @@ export function ReferralCard() {
       <p className="mt-1 text-sm text-slate-500">
         {verificationLabel} · {subscriptionLabel}
         {subscriptionExpiry && ` · ${tx('until', 'har zuwa')} ${fmtDate(subscriptionExpiry)}`}
-        {' · '}{tx(': purchases use test wallet money and Kudi Credit — no real charge.', ': saye yana amfani da kuɗin gwaji da Kudi Credit — babu caji na gaske.')}
+        {' · '}{tx('Purchases are charged to your wallet and Kudi Credit.', 'Ana cire kuɗin saye daga wallet da Kudi Credit ɗinka.')}
       </p>
       <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-2.5 rounded-2xl bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
         <input type="checkbox" checked={effectiveUseCredit} disabled={availableKobo <= 0}
