@@ -340,7 +340,8 @@ Yana aiki a production; hukuncin kudi koyaushe na admin ne.
   ana lissafa su a lokacin karatu; bank details ba sa fitowa.
 - **Telegram admin commands:** `/ops`, `/pending`, `/users` ga
   admin a private chat kawai; adadi kawai, karatu kawai, babu
-  umarnin kudi.
+  umarnin kudi. Server yana saka su a bot menu na admin chat
+  kawai (menu na jama'a ba ya canzawa).
 - **Tsaron admin money:** release/refund na Paystack na bukatar
   admin, origin check, rate limit, step-up auth da dalili a
   rubuce; ana ajiye pending state kafin kiran waje, kuma ana

@@ -849,6 +849,9 @@ func (s *Server) telegramCompleteLink(ctx context.Context, msg *tgMessage, code 
 		return
 	}
 	s.recordAdminAudit(userID, "telegram.link", "user", userID, "via bot deep link")
+	// If this link is an admin, their private-chat menu gains
+	// /ops /pending /users without waiting for a restart.
+	go s.registerTelegramAdminMenus(context.Background())
 	_ = s.telegramSend(ctx, msg.Chat.ID,
 		fmt.Sprintf("✅ <b>Linked!</b> This Telegram now receives alerts for <b>%s</b> (@%s): proposals, escrow, disputes, badges and more.\n\nTry /balance, /escrow or /refer. /stop pauses alerts.", tgEsc(name), tgEsc(username)),
 		s.mainKeyboard(true))

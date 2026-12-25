@@ -323,7 +323,9 @@ Live in production; money decisions always stay with a human admin.
   Phone verification is not collected, so there is no phone badge.
 - **Telegram admin commands:** `/ops`, `/pending`, `/users` in a
   private chat for the admin-linked account only; aggregate counts,
-  audit-logged, read-only. No money commands exist.
+  audit-logged, read-only. No money commands exist. The server
+  registers them in the bot menu scoped to the admin chat only
+  (public menu unchanged) at startup and on admin linking.
 - **Admin money hardening:** Paystack admin release/refund require
   admin + origin check + per-user rate limit + step-up auth +
   written reason, claim a durable pending state before any external

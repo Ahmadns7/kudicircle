@@ -233,7 +233,8 @@ func newServer(honorSeedEnv bool) (*Server, error) {
 	go s.dispatchTelegramQueue()
 	go s.digestScheduler()
 	if s.telegramToken != "" {
-		go s.opsNotifyLoop() // sev3 ops DM doorbell (opsevents.go)
+		go s.opsNotifyLoop()              // sev3 ops DM doorbell (opsevents.go)
+		s.startTelegramMenuRegistration() // admin /ops menu, chat-scoped (telegram_menu.go)
 	}
 	s.startMoneyReconLoop() // hourly invariants + daily Paystack balance (money_recon.go)
 	s.startStuckMoneyLoop() // hourly stuck-money + backup staleness (stuck_money.go)
