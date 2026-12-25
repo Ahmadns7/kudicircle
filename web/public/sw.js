@@ -8,12 +8,17 @@
 //    then /offline.html.
 //  - Hashed build assets (/assets/) and icons (/icons/): cache-first
 //    (filenames are content-hashed / immutable), populated on first use.
+//  - /theme-init.js: stale-while-revalidate. It is a synchronous
+//    pre-paint script in <head>, so a network-first fetch would block
+//    first paint on repeat visits; serve the precached copy instantly
+//    and refresh it in the background (a changed file applies from
+//    the next load; bump CACHE_VERSION to force it immediately).
 //  - Other same-origin GETs: network-first with cache fallback.
 //
 // Bump CACHE_VERSION whenever this file's precache list or strategy
 // changes; old caches are deleted on activate.
 
-const CACHE_VERSION = 'kudicircle-v4'
+const CACHE_VERSION = 'kudicircle-v5'
 const STATIC_CACHE = CACHE_VERSION + '-static'
 const RUNTIME_CACHE = CACHE_VERSION + '-runtime'
 const CURRENT_CACHES = [STATIC_CACHE, RUNTIME_CACHE]
@@ -22,6 +27,7 @@ const CURRENT_CACHES = [STATIC_CACHE, RUNTIME_CACHE]
 // runtime (their names are only known at build time).
 const PRECACHE_URLS = [
   '/',
+  '/theme-init.js',
   '/offline.html',
   '/manifest.webmanifest',
   '/icons/icon.svg',
@@ -130,6 +136,22 @@ self.addEventListener('fetch', (event) => {
           })
         })
     )
+    return
+  }
+
+  // Pre-paint theme script: stale-while-revalidate (see header).
+  if (url.pathname === '/theme-init.js') {
+    const network = fetch(request)
+      .then((response) => {
+        if (isCacheable(response)) {
+          const copy = response.clone()
+          caches.open(STATIC_CACHE).then((cache) => cache.put(request, copy)).catch(() => {})
+        }
+        return response
+      })
+      .catch(() => undefined)
+    event.waitUntil(network)
+    event.respondWith(caches.match(request).then((cached) => cached || network))
     return
   }
 

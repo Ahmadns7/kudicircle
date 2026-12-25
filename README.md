@@ -263,6 +263,94 @@ the day, pomodoro/breathing timers, and staff announcement/moderation
 templates). Notes/tasks/links are private to each user, ownership-checked
 on every request, and saved links are never fetched by the server.
 
+
+## Ops, safety & growth automation (25 Dec 2026)
+
+Live in production; money decisions always stay with a human admin.
+
+- **Ops wake queue:** server records `ops_events` (cash-out requested,
+  dispute, payout failed = severity 3 + Telegram DM to admin; escrow
+  funded, deposit webhook failed, user report = severity 2; signup
+  milestones 25/50/75/100 = digest). Public
+  `GET /api/ops/ping-status` exposes opaque counts only, no user data.
+- **Money reconciliation guard:** hourly ledger invariant checks plus
+  a daily read-only Paystack balance snapshot (`recon_snapshots`);
+  mismatch or unexplained-difference change raises severity 3. It
+  never adjusts balances. Admin: `GET /api/admin/recon`, explainers
+  via `POST /api/admin/recon/adjustments`.
+- **Stuck-money watchdog:** hourly scan for cash-outs pending or
+  approved-but-unpaid over 12h, disputes silent over 48h, escrow
+  funded with no delivery over 7 days (or delivery window + 2).
+  Alerts only; draft user messages (English/Hausa) at
+  `GET /api/admin/stuck-money` are never auto-sent. The same loop
+  reconciles pending Paystack admin actions and warns on stale
+  backups / overdue restore drills.
+- **Backups:** daily WAL-safe online backup, gzip + SHA-256,
+  age-encrypted off-VM copy, weekly restore drill (Sun 04:00 WAT)
+  that integrity-checks a restored copy without touching production.
+  Encrypted sets are also pulled to the operator workspace daily;
+  plaintext backups never leave the VM.
+- **Fraud flags (flag-only):** hourly scan flags same bank account
+  across accounts (HMAC hash, numbers never logged), rapid
+  deposit-to-cash-out cycles, and referral-integrity problems into
+  the existing admin abuse-flag queue. No automatic bans, freezes or
+  user contact. Phone-based signals are not collected.
+- **Digest & KPI:** daily 08:00 WAT ops digest and weekly Monday
+  08:30 WAT KPI funnel (`deploy/ops-digest.py`, read-only). "Real"
+  users exclude test/demo/banned/deactivated; the 100-user tracker
+  count includes demo accounts and is always labelled separately.
+- **Synthetic health check:** hourly systemd timer checks health,
+  login shell + asset, public jobs/landing/fees, ping-status, SSL
+  days left, disk and RAM; email only on state change. It never
+  restarts anything (the outage guard owns restarts, max 3).
+- **Deploy safety:** `deploy/deploy.sh` + `deploy/smoke.sh` —
+  pre-deploy online DB backup, previous binary/dist snapshot,
+  atomic swap, smoke test, one automatic rollback on failure.
+  The database is never restored by rollback.
+- **Job-match alerts:** new jobs instantly match opted-in
+  freelancers by skill; saved-search, instant and hourly paths share
+  one dedupe claim so nobody is notified twice. Telegram only goes
+  to linked users with notifications enabled.
+- **Activation segments:** admin-only segment counts (incomplete
+  profile, verified with no job activity, dormant, last-seen
+  unknown) with English/Hausa draft copy at
+  `GET /api/admin/activation-segments`. Nothing is sent to users
+  from this; sending needs explicit operator approval.
+- **Trust signals:** `bank_verified` and `first_escrow` badges are
+  computed on read; `GET /api/users/{id}/trust-signals` returns
+  bank-name-verified as a boolean only (never bank details),
+  completed escrow counts, and response time gated at 3+ responses.
+  Phone verification is not collected, so there is no phone badge.
+- **Telegram admin commands:** `/ops`, `/pending`, `/users` in a
+  private chat for the admin-linked account only; aggregate counts,
+  audit-logged, read-only. No money commands exist. The server
+  registers them in the bot menu scoped to the admin chat only
+  (public menu unchanged) at startup and on admin linking.
+- **Admin money hardening:** Paystack admin release/refund require
+  admin + origin check + per-user rate limit + step-up auth +
+  written reason, claim a durable pending state before any external
+  call, and reconcile idempotently after failures; admins cannot
+  act on their own contracts. Mutating cookie-authenticated API
+  requests without a same-origin Origin/Referer are rejected
+  (machine webhooks keep their own signature/secret auth). Private
+  file downloads re-check ownership/membership per request.
+
+### Architecture decisions (KC-03/05/06)
+
+- **Single instance is intentional.** One Go process + SQLite (WAL)
+  on one small VM fits current scale and keeps operations simple.
+  In-memory rate limiters, schedulers and dedupe assume one
+  instance; running a second instance would double-fire jobs and
+  split limiter state.
+- **SQLite limits accepted for now:** one writer at a time
+  (busy-timeout + small pool), no horizontal scaling. Move to
+  Postgres + Redis (shared limiters/queues/locks) only before any
+  multi-instance deployment, not as a rewrite for its own sake.
+- **Passwords:** bcrypt at DefaultCost (10), measured ~73 ms per
+  compare on the build machine, with dummy-hash comparison for
+  unknown accounts. Argon2id with rehash-on-login is the planned
+  future migration; no disruptive password migration now.
+
 ## Run
 
 ```bash

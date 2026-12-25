@@ -329,13 +329,13 @@ func (s *Server) revokeOtherDevices(w http.ResponseWriter, r *http.Request, user
 
 type auditDetail struct {
 	auditLogEntry
-	IP          string            `json:"ip,omitempty"`
-	Device      string            `json:"device,omitempty"`
-	UserAgent   string            `json:"userAgent,omitempty"`
-	TargetName  string            `json:"targetName,omitempty"`
-	Summary     string            `json:"summary"`
-	Fields      []auditField      `json:"fields"`
-	RelatedIDs  map[string]int64  `json:"relatedIds,omitempty"`
+	IP         string           `json:"ip,omitempty"`
+	Device     string           `json:"device,omitempty"`
+	UserAgent  string           `json:"userAgent,omitempty"`
+	TargetName string           `json:"targetName,omitempty"`
+	Summary    string           `json:"summary"`
+	Fields     []auditField     `json:"fields"`
+	RelatedIDs map[string]int64 `json:"relatedIds,omitempty"`
 }
 
 type auditField struct {
@@ -348,36 +348,36 @@ type auditField struct {
 func humanAuditAction(action string) string {
 	known := map[string]string{
 		"user.ban": "Banned a user", "user.unban": "Unbanned a user",
-		"user.email_verified": "Set email-verified flag",
-		"user.identity_verified": "Set identity-verified badge",
-		"announcement.set": "Set site announcement",
-		"maintenance.set": "Changed maintenance mode",
-		"feature_flag.set": "Set a feature flag",
-		"feature_flag.delete": "Deleted a feature flag",
-		"feedback.triage": "Triaged feedback",
-		"backup.download_latest": "Downloaded latest backup",
-		"escrow.release": "Released escrow to freelancer",
-		"escrow.refund": "Refunded escrow to client",
-		"escrow.freeze": "Froze escrow",
-		"cashout.approved": "Approved a cash-out",
-		"cashout.rejected": "Rejected a cash-out",
-		"referral.flag_cleared": "Cleared a referral flag",
+		"user.email_verified":      "Set email-verified flag",
+		"user.identity_verified":   "Set identity-verified badge",
+		"announcement.set":         "Set site announcement",
+		"maintenance.set":          "Changed maintenance mode",
+		"feature_flag.set":         "Set a feature flag",
+		"feature_flag.delete":      "Deleted a feature flag",
+		"feedback.triage":          "Triaged feedback",
+		"backup.download_latest":   "Downloaded latest backup",
+		"escrow.release":           "Released escrow to freelancer",
+		"escrow.refund":            "Refunded escrow to client",
+		"escrow.freeze":            "Froze escrow",
+		"cashout.approved":         "Approved a cash-out",
+		"cashout.rejected":         "Rejected a cash-out",
+		"referral.flag_cleared":    "Cleared a referral flag",
 		"referral.reward_released": "Released a referral reward",
-		"image_blocklist_add": "Added an image to the blocklist",
-		"image_blocklist_remove": "Removed an image from the blocklist",
-		"spam_domain_add": "Blocked a spam domain",
-		"spam_domain_remove": "Unblocked a spam domain",
-		"group.settings_update": "Updated group settings",
-		"group.delete": "Deleted a group",
-		"group.post_remove": "Removed a group post",
-		"group.member_remove": "Removed a group member",
-		"group.join_approve": "Approved a group join request",
-		"group.join_deny": "Denied a group join request",
-		"group.rules_update": "Updated group rules",
-		"group.pin": "Pinned a group post",
-		"group.unpin": "Unpinned a group post",
-		"group.role_set": "Set a group member role",
-		"group.role_remove": "Removed a group member role",
+		"image_blocklist_add":      "Added an image to the blocklist",
+		"image_blocklist_remove":   "Removed an image from the blocklist",
+		"spam_domain_add":          "Blocked a spam domain",
+		"spam_domain_remove":       "Unblocked a spam domain",
+		"group.settings_update":    "Updated group settings",
+		"group.delete":             "Deleted a group",
+		"group.post_remove":        "Removed a group post",
+		"group.member_remove":      "Removed a group member",
+		"group.join_approve":       "Approved a group join request",
+		"group.join_deny":          "Denied a group join request",
+		"group.rules_update":       "Updated group rules",
+		"group.pin":                "Pinned a group post",
+		"group.unpin":              "Unpinned a group post",
+		"group.role_set":           "Set a group member role",
+		"group.role_remove":        "Removed a group member role",
 	}
 	if v, ok := known[action]; ok {
 		return v

@@ -700,6 +700,7 @@ func rawMasterRequest(t *testing.T, c *testClient, method, path string, payload 
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", c.server.URL) // KC-02: like a browser; headers may override
 	if c.cookie != "" {
 		req.Header.Set("Cookie", c.cookie)
 	}

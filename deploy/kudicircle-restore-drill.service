@@ -1,0 +1,31 @@
+[Unit]
+Description=KudiCircle monthly restore drill (prove newest backup restores; touch .last-drill-ok only on success)
+Documentation=file:/home/ubuntu/mercureal-chat/deploy/BACKUP.md
+After=local-fs.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/mercureal-chat
+Environment=BACKUP_DIR=/home/ubuntu/mercureal-chat/backups
+# Optional: decryption settings for drilling the encrypted copy
+# (AGE_IDENTITY_FILE, or BACKUP_PASSPHRASE_FILE). Create mode 0600,
+# never commit it. The leading '-' makes the unit work before the
+# file exists; without a key the drill proves the plaintext copy.
+EnvironmentFile=-/home/ubuntu/mercureal-chat/backup.env
+# sh -c wrapper with && so backups/.last-drill-ok is touched ONLY when
+# restore-drill.sh exits 0. (ExecStartPost semantics around a failed
+# ExecStart are easy to misremember across systemd versions; the &&
+# makes the success-only guarantee explicit and version-proof.)
+ExecStart=/bin/sh -c '/home/ubuntu/mercureal-chat/deploy/restore-drill.sh && touch /home/ubuntu/mercureal-chat/backups/.last-drill-ok'
+# A drill should never starve the live server on a small VM.
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=1h
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,15 @@
+[Unit]
+Description=Run KudiCircle restore drill weekly (Sun 04:00 WAT)
+Documentation=file:/home/ubuntu/mercureal-chat/deploy/BACKUP.md
+
+[Timer]
+OnCalendar=Sun *-*-* 03:00:00 UTC
+# Catch up after downtime/reboot instead of skipping a week.
+Persistent=true
+# Spread the exact start time so it does not collide with other jobs.
+RandomizedDelaySec=15min
+AccuracySec=15min
+Unit=kudicircle-restore-drill.service
+
+[Install]
+WantedBy=timers.target

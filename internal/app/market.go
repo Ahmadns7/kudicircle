@@ -1430,6 +1430,14 @@ func (s *Server) notifyJobAlerts(client *User, jobID int64, title, description s
 			match_count=COALESCE(match_count,0)+1 WHERE id=?`, searchID)
 	}
 	for _, uid := range toNotify {
+		// Claim the shared (user, job) alert slot first so the
+		// instant skill-match path and hourly scan don't double-
+		// notify. The claim only dedupes — saved-search alerts are
+		// NOT gated on job_alert_prefs. Fail open on claim errors
+		// so a dedupe-table problem never breaks saved searches.
+		if claimed, err := s.claimJobMatchAlert(uid, jobID); err == nil && !claimed {
+			continue // already alerted for this job via another path
+		}
 		s.notify(uid, client.ID, "job_alert", "New job matching your saved search: "+title, jobID)
 	}
 }

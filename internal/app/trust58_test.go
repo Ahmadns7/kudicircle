@@ -165,6 +165,7 @@ func uploadBytes(t *testing.T, c *testClient, path string, data []byte) (int, ma
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("Origin", c.server.URL) // KC-02: like a browser
 	req.Header.Set("Cookie", c.cookie)
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {

@@ -1214,6 +1214,9 @@ email_verified,created_at,deactivated_at,wallet_frozen FROM users WHERE id=?`, i
 	s.recordSecurityEventReq(r, id, "data_exported", "")
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Content-Disposition", `attachment; filename="kudicircle-export.json"`)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	w.Header().Set("Cache-Control", "private, no-store")
 	w.WriteHeader(200)
 	_ = json.NewEncoder(w).Encode(export)
 }
@@ -1551,6 +1554,7 @@ VALUES(?,?,?,?,?,?,?)`, user.ID, in.TargetType, in.TargetID, ownerID, in.Reason,
 	}
 	id, _ := res.LastInsertId()
 	s.recordSecurityEventReq(r, user.ID, "report_submitted", fmt.Sprintf("%s %d (%s)", in.TargetType, in.TargetID, in.Reason))
+	emitOpsEvent(s.db, "user_report", 2, "report", opsEntityID(id), "report_"+in.Reason, "investigate")
 	writeJSON(w, 201, map[string]any{
 		"ok": true, "id": id, "status": "open",
 		"message": "Thanks — our team will review this. You can track it under My reports.",

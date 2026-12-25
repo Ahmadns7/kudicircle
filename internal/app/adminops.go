@@ -225,12 +225,12 @@ func checkCashoutGateTx(tx *sql.Tx, user *User, amountKobo int64, ipHash, device
 
 // moneyGatesView is the user-facing eligibility summary (wallet + API).
 type moneyGatesView struct {
-	TestMode           bool     `json:"testMode"`
-	EmailVerified      bool     `json:"emailVerified"`
-	AccountAgeHours    float64  `json:"accountAgeHours"`
-	CashoutEligible    bool     `json:"cashoutEligible"`
-	CashoutBlockers    []string `json:"cashoutBlockers"`
-	PendingCashout     bool     `json:"pendingCashout"`
+	TestMode        bool     `json:"testMode"`
+	EmailVerified   bool     `json:"emailVerified"`
+	AccountAgeHours float64  `json:"accountAgeHours"`
+	CashoutEligible bool     `json:"cashoutEligible"`
+	CashoutBlockers []string `json:"cashoutBlockers"`
+	PendingCashout  bool     `json:"pendingCashout"`
 }
 
 func (s *Server) moneyGates(userID int64) moneyGatesView {

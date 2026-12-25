@@ -82,7 +82,7 @@ func (s *Server) buildLanding() landingResponse {
 	var stats landingStats
 	// Each count is a single indexed-ish aggregate; if one fails the zero
 	// value is served rather than failing the whole landing page.
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM users u WHERE ` + publicUser).Scan(&stats.Users)
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM users u WHERE ` + publicUser + ` AND lower(u.email) NOT LIKE '%@demo.kudicircle.local'`).Scan(&stats.Users) // real users only; demo seeds stay visible as listings, not counted
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM freelancer_profiles fp
 		JOIN users u ON u.id=fp.user_id WHERE ` + publicUser).Scan(&stats.Freelancers)
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM services sv

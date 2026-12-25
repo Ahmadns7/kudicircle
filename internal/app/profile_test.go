@@ -64,6 +64,7 @@ func uploadProfileImage(t *testing.T, c *testClient, path string) (int, map[stri
 	_ = mw.Close()
 	req, _ := http.NewRequest("POST", c.server.URL+path, &buf)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("Origin", c.server.URL) // KC-02: like a browser
 	if c.cookie != "" {
 		req.Header.Set("Cookie", c.cookie)
 	}

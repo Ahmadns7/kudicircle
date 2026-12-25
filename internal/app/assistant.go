@@ -500,7 +500,7 @@ func followUpsFor(topic, lang string) []string {
 		"referral":           {"How do I earn badges?", "Is the money real?", "What are the fees?"},
 		"verification-badge": {"How do I earn badges?", "What are the fees?", "How do I secure my account?"},
 		"security":           {"How do I get verified?", "How do I earn badges?", "How do I verify a transaction?"},
-		"":          {"What are the fees?", "How does escrow work?", "How do I verify a transaction?"},
+		"":                   {"What are the fees?", "How does escrow work?", "How do I verify a transaction?"},
 	}
 	ha := map[string][]string{
 		"escrow":     {"Menene cajin kuɗi?", "Yaya zan ɗauki freelancer?", "Yaya zan tabbatar da mu'amala?"},
@@ -508,7 +508,7 @@ func followUpsFor(topic, lang string) []string {
 		"badges":     {"Yaya zan samu verification?", "Menene cajin kuɗi?", "Yaya zan ɗauki freelancer?"},
 		"verify-txn": {"Menene cajin kuɗi?", "Yaya escrow ke aiki?", "Yaya zan samu badges?"},
 		"jobs":       {"Yaya escrow ke aiki?", "Menene cajin kuɗi?", "Yaya zan samu badges?"},
-		"":  {"Menene cajin kuɗi?", "Yaya escrow ke aiki?", "Yaya zan tabbatar da mu'amala?"},
+		"":           {"Menene cajin kuɗi?", "Yaya escrow ke aiki?", "Yaya zan tabbatar da mu'amala?"},
 	}
 	if lang == "ha" {
 		if v, ok := ha[topic]; ok {

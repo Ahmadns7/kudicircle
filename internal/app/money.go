@@ -272,19 +272,118 @@ func notifyAdminsTx(tx *sql.Tx, actorID int64, kind, text string, refID int64) {
 
 // --- money-route guards: origin (CSRF), rate limit, idempotency ---
 
-func checkOrigin(r *http.Request) bool {
-	origin := r.Header.Get("Origin")
-	if origin == "" {
-		origin = r.Header.Get("Referer")
+// normalizeHostPort lowercases host[:port] and strips the default port
+// for scheme (80/http, 443/https) so "https://example.com" matches a
+// proxied Host of "example.com:443" and vice versa. A non-default port
+// must match exactly. Returns "" for a malformed host.
+func normalizeHostPort(host, scheme string) string {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "" || strings.ContainsAny(host, " \t/@?#") {
+		return ""
 	}
-	if origin == "" {
-		return true // non-browser client; SameSite cookie still applies in browsers
+	name, port := host, ""
+	if strings.HasPrefix(host, "[") { // IPv6 literal, optional :port
+		end := strings.Index(host, "]")
+		if end < 0 {
+			return ""
+		}
+		name = host[:end+1]
+		switch rest := host[end+1:]; {
+		case rest == "":
+		case strings.HasPrefix(rest, ":"):
+			port = rest[1:]
+		default:
+			return ""
+		}
+	} else if i := strings.LastIndex(host, ":"); i >= 0 {
+		if strings.Count(host, ":") != 1 {
+			return "" // bare IPv6 without brackets is not a valid Host
+		}
+		name, port = host[:i], host[i+1:]
 	}
-	u, err := url.Parse(origin)
-	if err != nil || u.Host == "" {
+	if name == "" {
+		return ""
+	}
+	if port != "" {
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 1 || n > 65535 {
+			return ""
+		}
+		if (scheme == "http" && n == 80) || (scheme == "https" && n == 443) {
+			port = ""
+		} else {
+			port = strconv.Itoa(n)
+		}
+	}
+	if port == "" {
+		return name
+	}
+	return name + ":" + port
+}
+
+// originHeaderOK validates one Origin/Referer header value against the
+// request Host. The host comparison uses r.Host only — X-Forwarded-Host
+// is never trusted (a client could spoof it to match a forged Origin).
+// isOrigin distinguishes the Origin header (scheme://host[:port] only,
+// no path/query/userinfo; the literal "null" is malformed here) from
+// Referer (a full URL). Scheme must be http or https.
+func originHeaderOK(r *http.Request, value string, isOrigin bool) bool {
+	value = strings.TrimSpace(value)
+	if value == "" || strings.EqualFold(value, "null") {
 		return false
 	}
-	return strings.EqualFold(u.Host, r.Host)
+	u, err := url.Parse(value)
+	if err != nil || u.Host == "" || u.User != nil {
+		return false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return false
+	}
+	if isOrigin && ((u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "") {
+		return false
+	}
+	originHost := normalizeHostPort(u.Host, scheme)
+	reqHost := normalizeHostPort(r.Host, scheme)
+	return originHost != "" && reqHost != "" && originHost == reqHost
+}
+
+// originVerdict reports whether any Origin/Referer header was present
+// and, if so, whether every present header is well-formed and
+// same-host. Checking both (not Origin-else-Referer) means a forged
+// same-origin Origin cannot mask a cross-origin Referer and vice versa.
+func originVerdict(r *http.Request) (present, ok bool) {
+	origin, referer := r.Header.Get("Origin"), r.Header.Get("Referer")
+	if strings.TrimSpace(origin) == "" && strings.TrimSpace(referer) == "" {
+		return false, false
+	}
+	if strings.TrimSpace(origin) != "" && !originHeaderOK(r, origin, true) {
+		return true, false
+	}
+	if strings.TrimSpace(referer) != "" && !originHeaderOK(r, referer, false) {
+		return true, false
+	}
+	return true, true
+}
+
+// checkOrigin is the handler-level (legacy) check: a present
+// Origin/Referer must be well-formed and same-host; absent headers
+// pass here because some callers are safe methods (e.g. backup
+// download) or non-browser clients. The strict absent-header rule for
+// mutating cookie-authenticated /api requests lives centrally in
+// apiGuard (hardening.go, KC-02), which runs before every handler.
+func checkOrigin(r *http.Request) bool {
+	present, ok := originVerdict(r)
+	return !present || ok
+}
+
+// checkOriginStrict additionally requires at least one of
+// Origin/Referer to be present. Browsers always send Origin on
+// mutating fetch/form requests, so an origin-less mutating request
+// carrying the session cookie is not a legitimate browser request.
+func checkOriginStrict(r *http.Request) bool {
+	present, ok := originVerdict(r)
+	return present && ok
 }
 
 func (s *Server) rateLimitMoney(userID int64, route string) bool {
@@ -662,6 +761,7 @@ func (s *Server) createCashout(w http.ResponseWriter, r *http.Request, user *Use
 				return nil, 400, "insufficient balance"
 			}
 			notifyAdminsTx(tx, user.ID, "cashout_request", user.Name+" requested a cash-out", id)
+			emitOpsEvent(tx, "cashout_requested", 3, "cashout", opsEntityID(id), "cashout_pending", "lee_approval")
 			return map[string]any{"ok": true, "id": id, "amountKobo": amount, "feeKobo": fees.CashoutFlatKobo,
 				"netKobo": amount - fees.CashoutFlatKobo, "status": "pending", "riskFlags": riskFlags,
 				"reference": ledgerReferenceTx(tx, txID), "testMode": false}, 201, ""

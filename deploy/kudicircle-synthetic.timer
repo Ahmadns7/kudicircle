@@ -1,0 +1,15 @@
+[Unit]
+Description=Run KudiCircle synthetic check hourly
+Documentation=file:/home/ubuntu/mercureal-chat/deploy/BACKUP.md
+
+[Timer]
+OnCalendar=hourly
+# Catch up after downtime/reboot instead of skipping an hour.
+Persistent=true
+# Spread the exact start time so it does not collide with other jobs.
+RandomizedDelaySec=5min
+AccuracySec=1min
+Unit=kudicircle-synthetic.service
+
+[Install]
+WantedBy=timers.target

@@ -271,8 +271,9 @@ func TestPublicLanding(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &landing); err != nil {
 		t.Fatal(err)
 	}
-	if landing.Stats != (landingStats{Users: 6, Freelancers: 5, Services: 6, OpenJobs: 4}) {
-		t.Fatalf("stats = %+v, want {6 5 6 4}", landing.Stats)
+	// Users counts real users only: the 6 demo seeds are excluded.
+	if landing.Stats != (landingStats{Users: 0, Freelancers: 5, Services: 6, OpenJobs: 4}) {
+		t.Fatalf("stats = %+v, want {0 5 6 4}", landing.Stats)
 	}
 	if len(landing.Freelancers) != 5 || len(landing.Services) != 6 {
 		t.Fatalf("lists = %d freelancers, %d services; want 5 and 6 (limit %d)",
@@ -289,8 +290,9 @@ func TestPublicLanding(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &landing); err != nil {
 		t.Fatal(err)
 	}
-	if landing.Stats != (landingStats{Users: 5, Freelancers: 4, Services: 4, OpenJobs: 4}) {
-		t.Fatalf("stats after ban = %+v, want {5 4 4 4}", landing.Stats)
+	// Users counts real users only: the 6 demo seeds are excluded.
+	if landing.Stats != (landingStats{Users: 0, Freelancers: 4, Services: 4, OpenJobs: 4}) {
+		t.Fatalf("stats after ban = %+v, want {0 4 4 4}", landing.Stats)
 	}
 	if strings.Contains(body, "demo_tunde") {
 		t.Fatalf("banned freelancer still on landing: %s", body)
