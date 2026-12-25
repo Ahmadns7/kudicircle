@@ -28,12 +28,10 @@ Usage:
 
 Definitions (printed in the report too):
   REAL user    is_test=0 AND is_banned=0 AND deactivated_at=''
-               AND lower(email) NOT LIKE '%@demo%'
+               AND lower(email) NOT LIKE '%@demo.kudicircle.local'
                (analytics.go realUser excludes '%@demo.kudicircle.local';
-               this digest uses the broader '%@demo%' per ops spec.)
-  TRACKER user is_test=0 AND is_banned=0 AND deactivated_at=''
-               (demo accounts included; this is the /100 tracker count,
-               which therefore differs from REAL -- both are labelled).
+               this digest matches that definition.)
+  TRACKER user same REAL definition (demo/test excluded; /100 goal count).
   Fees         SUM(fee_kobo) over ledger_transactions with fee_kobo>0
                AND a positive ledger_entries row on account 'platform'
                (i.e. fee actually collected, not just quoted).
@@ -55,10 +53,10 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 REAL = ("is_test=0 AND is_banned=0 AND deactivated_at='' "
-        "AND lower(email) NOT LIKE '%@demo%'")
+        "AND lower(email) NOT LIKE '%@demo.kudicircle.local'")
 REAL_U = ("u.is_test=0 AND u.is_banned=0 AND u.deactivated_at='' "
-          "AND lower(u.email) NOT LIKE '%@demo%'")
-TRACKER = "is_test=0 AND is_banned=0 AND deactivated_at=''"
+          "AND lower(u.email) NOT LIKE '%@demo.kudicircle.local'")
+TRACKER = REAL
 FEE_WHERE = ("t.fee_kobo>0 AND EXISTS (SELECT 1 FROM ledger_entries e "
              "WHERE e.tx_id=t.id AND e.account_id='platform' "
              "AND e.amount_kobo>0)")
@@ -201,7 +199,7 @@ def daily(db, now_utc):
     signups = db.one("SELECT COUNT(*) FROM users WHERE " + REAL
                      + " AND " + on_day, (day_s,))
     m["signups"] = signups
-    lines.append("Users: real %s | tracker %s/100 (incl. demo) | "
+    lines.append("Users: real %s | tracker %s/100 (real, excl. demo/test) | "
                  "email-verified real %s"
                  % (fmt_n(real), fmt_n(tracker), fmt_n(verified)))
     lines.append("Signups (real, %s WAT): %s" % (day_s, fmt_n(signups)))
@@ -387,8 +385,7 @@ def weekly(db, now_utc):
             "%s %s" % (k, fmt_money(v)) for k, v in fee_rows)
             + " | total %s" % fmt_money(sum(v for _, v in fee_rows)))
 
-    lines.append("Users: real %s | tracker %s/100 (incl. demo; tracker "
-                 "definition differs from real -- see header)"
+    lines.append("Users: real %s | tracker %s/100 (real, excl. demo/test)"
                  % (fmt_n(real), fmt_n(tracker)))
     return lines, m
 
@@ -457,7 +454,7 @@ def main(argv=None):
             if backup_age_h is not None else "none found",
             ("%d days left" % ssl) if ssl is not None else "n/a"))
     lines.append("Definitions: REAL = is_test=0, not banned/deactivated, "
-                 "email not *@demo*; TRACKER = same but demo included. "
+                 "email not *@demo.kudicircle.local; TRACKER = same REAL definition. "
                  "Fees = fee_kobo collected to platform account.")
     print("\n".join(lines))
 

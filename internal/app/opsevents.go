@@ -117,11 +117,11 @@ func emitOpsEventWindow(ex opsExec, typ string, severity int, entityType, entity
 func opsEntityID(id int64) string { return strconv.FormatInt(id, 10) }
 
 // checkOpsSignupMilestone emits a sev1 celebrate event when the real
-// (non-test, non-banned) user count crosses 25/50/75/100. Called
+// (non-test, non-banned, non-demo) user count crosses 25/50/75/100. Called
 // after signup; best-effort, never blocks account creation.
 func (s *Server) checkOpsSignupMilestone() {
 	var n int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM users WHERE is_test=0 AND is_banned=0`).Scan(&n); err != nil {
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM users WHERE is_test=0 AND is_banned=0 AND deactivated_at='' AND lower(email) NOT LIKE '%@demo.kudicircle.local'`).Scan(&n); err != nil {
 		return
 	}
 	switch n {
