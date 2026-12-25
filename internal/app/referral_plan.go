@@ -1,7 +1,7 @@
 package app
 
 // Full referral plan : expiring non-withdrawable Kudi Credit,
-// cooling periods, tiers, caps, anti-fraud review/clawback, and 
+// cooling periods, tiers, caps, anti-fraud review/clawback, and
 // product triggers. Credit lives in lots + a separate ledger account
 // (credit:<user>) so it can never be cashed out or transferred.
 
@@ -642,6 +642,8 @@ func (s *Server) referralQR(w http.ResponseWriter, r *http.Request, user *User) 
 	h := w.Header()
 	h.Set("Content-Type", "image/svg+xml; charset=utf-8")
 	h.Set("Cache-Control", "private, no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	h.Set("Content-Disposition", `inline; filename="`+filename+`"`)
 	_, _ = w.Write([]byte(svg))
 }

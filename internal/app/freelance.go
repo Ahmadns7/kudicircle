@@ -657,6 +657,9 @@ func (s *Server) queryServices(_ *User, where string, args ...any) []service {
 
 func (s *Server) listServices(w http.ResponseWriter, r *http.Request, user *User) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if len(q) > 100 {
+		q = q[:100]
+	}
 	mine := r.URL.Query().Get("mine") == "1"
 	like := "%" + strings.ReplaceAll(strings.ReplaceAll(q, "%", `\%`), "_", `\_`) + "%"
 	if mine {
@@ -834,6 +837,7 @@ func fundContract(tx *sql.Tx, source string, serviceID, jobID, proposalID int64,
 		}); err != nil {
 		return 0, "insufficient balance: add money to your wallet first"
 	}
+	emitOpsEvent(tx, "escrow_funded", 2, "contract", opsEntityID(contractID), "escrow_funded", "none")
 	return contractID, ""
 }
 
@@ -1153,6 +1157,7 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request, user *User) {
 	}
 	id, _ := res.LastInsertId()
 	s.notifyJobAlerts(user, id, in.Title, in.Description, skills, budget)
+	go s.notifySkillMatchesForJob(id)
 	go s.telegramPostJobToChannel(id)
 	writeJSON(w, 201, map[string]int64{"id": id})
 }
@@ -1962,19 +1967,54 @@ func (s *Server) contractFile(w http.ResponseWriter, r *http.Request, user *User
 		FROM delivery_files f JOIN contracts c ON c.id=f.contract_id
 		WHERE f.id=? AND f.contract_id=?`, fileID, id).
 		Scan(&storedName, &contentType, &clientID, &freelancerID)
-	if err != nil || (user.ID != clientID && user.ID != freelancerID && !user.IsAdmin) {
+	// Admin means the same as on the dispute-evidence download:
+	// legacy is_admin or a staff admin/master role. Everyone else
+	// gets the identical 404 as a nonexistent file id.
+	isAdmin := user.IsAdmin || s.hasStaffRole(user, staffRoleAdmin)
+	if err != nil || (user.ID != clientID && user.ID != freelancerID && !isAdmin) {
 		fail(w, 404, "file not found")
 		return
 	}
-	if filepath.Base(storedName) != storedName {
+	// Stored names are server-generated random image names; anything
+	// else in the row is not served. safeJoin also resolves symlinks,
+	// so a planted link inside private_uploads cannot escape it
+	// (filepath.Base + ServeFile followed symlinks).
+	if !validUploadName(storedName) || filepath.Base(storedName) != storedName {
 		fail(w, 404, "file not found")
 		return
 	}
-	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
-	w.Header().Set("Cache-Control", "private, no-store")
-	http.ServeFile(w, r, filepath.Join(s.dataDir, "private_uploads", storedName))
+	full, ok := safeJoin(filepath.Join(s.dataDir, "private_uploads"), storedName)
+	if !ok {
+		fail(w, 404, "file not found")
+		return
+	}
+	f, err := os.Open(full)
+	if err != nil {
+		fail(w, 404, "file not found")
+		return
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		fail(w, 404, "file not found")
+		return
+	}
+	// Delivery files are re-encoded images only; never trust a stored
+	// content type outside that allowlist to render inline.
+	disposition := "inline"
+	switch contentType {
+	case "image/jpeg", "image/png", "image/gif", "image/webp":
+	default:
+		contentType = "application/octet-stream"
+		disposition = "attachment"
+	}
+	h := w.Header()
+	h.Set("Content-Type", contentType)
+	h.Set("Content-Disposition", disposition+`; filename="`+storedName+`"`)
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	h.Set("Cache-Control", "private, no-store")
+	http.ServeContent(w, r, storedName, info.ModTime(), f)
 }
 
 func (s *Server) contractRequestChanges(w http.ResponseWriter, r *http.Request, user *User) {
@@ -2102,6 +2142,7 @@ func (s *Server) contractDispute(w http.ResponseWriter, r *http.Request, user *U
 	}
 	notifyTx(tx, other, user.ID, "dispute_opened", user.Name+" opened a dispute on: "+c.Title, id)
 	notifyAdminsTx(tx, user.ID, "dispute_opened", "New dispute on contract: "+c.Title, id)
+	emitOpsEvent(tx, "escrow_dispute", 3, "contract", opsEntityID(id), "dispute_opened", "lee_approval")
 	if err := tx.Commit(); err != nil {
 		fail(w, 500, "could not open dispute")
 		return

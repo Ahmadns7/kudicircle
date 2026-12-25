@@ -809,6 +809,7 @@ func (s *Server) w2DuplicateJob(w http.ResponseWriter, r *http.Request, user *Us
 		fail(w, 500, "could not duplicate job")
 		return
 	}
+	go s.notifySkillMatchesForJob(newID)
 	go s.telegramPostJobToChannel(newID)
 	writeJSON(w, 201, map[string]any{"id": newID, "status": "open"})
 }

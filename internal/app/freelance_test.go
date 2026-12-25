@@ -66,6 +66,7 @@ func (c *testClient) do(method, path string, payload any, idem string) (int, map
 		c.t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", c.server.URL) // KC-02: like a browser fetch
 	if c.cookie != "" {
 		req.Header.Set("Cookie", c.cookie)
 	}
@@ -122,6 +123,7 @@ func (c *testClient) deliver(contractID int64, withFile bool) int {
 	_ = mw.Close()
 	req, _ := http.NewRequest("POST", fmt.Sprintf("%s/api/contracts/%d/deliver", c.server.URL, contractID), &buf)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("Origin", c.server.URL) // KC-02: like a browser fetch
 	req.Header.Set("Cookie", c.cookie)
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {

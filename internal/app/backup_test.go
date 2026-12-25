@@ -43,6 +43,7 @@ func rawPostJSON(t *testing.T, url, cookie, body string) (int, http.Header, []by
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", req.URL.Scheme+"://"+req.URL.Host) // KC-02: like a browser
 	if cookie != "" {
 		req.Header.Set("Cookie", cookie)
 	}

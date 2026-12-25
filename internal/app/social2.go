@@ -1767,6 +1767,9 @@ func (s *Server) s2WalletTransactionsCSV(w http.ResponseWriter, r *http.Request,
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition",
 		`attachment; filename="kudicircle-wallet.csv"`)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	w.Header().Set("Cache-Control", "private, no-store")
 	cw := csv.NewWriter(w)
 	_ = cw.Write([]string{"id", "reference", "created_at_utc", "kind", "amount_kobo", "amount_naira",
 		"fee_kobo", "balance_after_kobo", "contract_id", "memo", "test_mode"})

@@ -31,11 +31,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -48,12 +49,13 @@ func paystackEnabled() bool {
 	return strings.EqualFold(strings.TrimSpace(os.Getenv("PAYSTACK_ENABLED")), "true") && paystackSecret() != ""
 }
 
-var paystackMigrateOnce sync.Once
-var paystackMigrateErr error
-
+// migratePaystack is idempotent and safe to call per request: CREATE
+// IF NOT EXISTS plus addColumn for the KC-01 admin-action columns on
+// pre-existing tables. (It previously ran behind a process-global
+// sync.Once, which silently skipped table creation for any second
+// database in the same process — e.g. successive test servers.)
 func (s *Server) migratePaystack() error {
-	paystackMigrateOnce.Do(func() {
-		_, paystackMigrateErr = s.db.Exec(`
+	_, err := s.db.Exec(`
 CREATE TABLE IF NOT EXISTS paystack_payments(
  id INTEGER PRIMARY KEY AUTOINCREMENT,
  reference TEXT NOT NULL UNIQUE,
@@ -67,6 +69,11 @@ CREATE TABLE IF NOT EXISTS paystack_payments(
  authorization_url TEXT NOT NULL DEFAULT '',
  channel TEXT NOT NULL DEFAULT '',
  dispute_reason TEXT NOT NULL DEFAULT '',
+ admin_action TEXT NOT NULL DEFAULT '',
+ admin_action_reason TEXT NOT NULL DEFAULT '',
+ admin_action_by INTEGER NOT NULL DEFAULT 0,
+ admin_action_at TEXT NOT NULL DEFAULT '',
+ admin_action_state TEXT NOT NULL DEFAULT '',
  created_at TEXT NOT NULL DEFAULT (datetime('now')),
  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -93,8 +100,21 @@ CREATE TABLE IF NOT EXISTS paystack_events(
  processed INTEGER NOT NULL DEFAULT 0,
  created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );`)
-	})
-	return paystackMigrateErr
+	if err != nil {
+		return err
+	}
+	// KC-01 durable admin-action intent on pre-existing tables.
+	s.addColumn("paystack_payments", "admin_action", "TEXT NOT NULL DEFAULT ''")
+	s.addColumn("paystack_payments", "admin_action_reason", "TEXT NOT NULL DEFAULT ''")
+	s.addColumn("paystack_payments", "admin_action_by", "INTEGER NOT NULL DEFAULT 0")
+	s.addColumn("paystack_payments", "admin_action_at", "TEXT NOT NULL DEFAULT ''")
+	s.addColumn("paystack_payments", "admin_action_state", "TEXT NOT NULL DEFAULT ''")
+	// Index only after addColumn: on a pre-KC-01 table the column does
+	// not exist yet when the CREATE TABLE above runs (no-op), and an
+	// index on the missing column would abort the whole migration.
+	_, err = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_paystack_payments_admin_pending
+		ON paystack_payments(admin_action_state) WHERE admin_action_state='pending'`)
+	return err
 }
 
 func (s *Server) registerPaystackRoutes(mux *http.ServeMux) {
@@ -102,8 +122,8 @@ func (s *Server) registerPaystackRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/contracts/{id}/paystack/fund", s.requireAuth(s.paystackFund))
 	mux.HandleFunc("GET /api/payments/verify/{reference}", s.requireAuth(s.paystackVerify))
 	mux.HandleFunc("POST /api/payments/{reference}/dispute", s.requireAuth(s.paystackDispute))
-	mux.HandleFunc("POST /api/admin/payments/{reference}/release", s.requireAuth(s.paystackAdminRelease))
-	mux.HandleFunc("POST /api/admin/payments/{reference}/refund", s.requireAuth(s.paystackAdminRefund))
+	mux.HandleFunc("POST /api/admin/payments/{reference}/release", s.requireAdmin(s.paystackAdminRelease))
+	mux.HandleFunc("POST /api/admin/payments/{reference}/refund", s.requireAdmin(s.paystackAdminRefund))
 	mux.HandleFunc("POST /webhooks/paystack", s.paystackWebhook)
 }
 
@@ -288,6 +308,7 @@ func (s *Server) confirmPaystackFunding(reference string) (string, error) {
 	if err := tx.Commit(); err != nil {
 		return status, err
 	}
+	emitOpsEvent(s.db, "escrow_funded", 2, "contract", opsEntityID(contractID), "escrow_funded_paystack", "none")
 	return "funded", nil
 }
 
@@ -380,7 +401,11 @@ func (s *Server) paystackWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	if event.Event == "charge.success" && reference != "" {
 		if _, err := s.confirmPaystackFunding(reference); err != nil {
-			_, _ = s.confirmPaystackDeposit(reference)
+			if _, derr := s.confirmPaystackDeposit(reference); derr != nil {
+				// Signed webhook, money claimed by Paystack, but neither
+				// escrow funding nor wallet deposit could be confirmed.
+				emitOpsEvent(s.db, "deposit_webhook_failed", 2, "payment", reference, "charge_confirm_failed", "investigate")
+			}
 		}
 	}
 	_, _ = s.db.Exec(`UPDATE paystack_events SET processed=1 WHERE payload_hash=?`, hex.EncodeToString(hash[:]))
@@ -415,71 +440,428 @@ func (s *Server) paystackDispute(w http.ResponseWriter, r *http.Request, user *U
 		fail(w, 409, "payment is not in a disputable state")
 		return
 	}
+	emitOpsEvent(s.db, "escrow_dispute", 3, "payment", reference, "payment_disputed", "lee_approval")
 	writeJSON(w, 200, map[string]any{"ok": true, "reference": reference, "status": "disputed"})
 }
 
-func (s *Server) paystackAdminRelease(w http.ResponseWriter, r *http.Request, user *User) {
-	if !user.IsAdmin {
-		fail(w, 403, "admins only")
-		return
+// --- admin release / refund (KC-01) ---
+//
+// Parity with admin escrow actions (escrow_admin.go): admin-only
+// (requireAdmin wrapper AND IsAdmin re-checked in the handler),
+// moneyGuard (origin + panic-freeze + per-user rate limit), a written
+// reason, step-up via checkStepUp with the same payload fields the
+// escrow admin UI sends ({reason,password,twoFactorCode|totpCode} —
+// no web caller of /api/admin/payments/ exists yet, so requiring them
+// breaks no UI), and an admin_audit_log row written inside the same
+// transaction as the ledger posting.
+//
+// Durable intent / idempotent reconciliation: before any external
+// Paystack call the handler claims the row (admin_action* columns,
+// admin_action_state='pending') with a compare-and-swap UPDATE, so a
+// concurrent second request can never also call Paystack. Release is
+// local-ledger only; refund calls POST /refund after the claim. If
+// the external refund succeeds but the local completion fails, the
+// row stays 'pending', a sev-3 paystack_admin_desync ops event is
+// emitted, and the caller gets 502 with the pending state. A retry
+// (or reconcilePaystackAdminPending from a coordinator loop)
+// re-checks Paystack read-only (GET /refund?transaction=…) and
+// completes the local transition idempotently: status-guarded UPDATE,
+// ledger posted only if no identical kind+contract+memo row exists,
+// contract released/refunded kobo + status updated in the same tx
+// (fixing the old desync where contracts.* never moved).
+//
+// A pending claim younger than paystackAdminPendingFresh is treated
+// as in-flight (409 unless read-only reconcile already shows the
+// refund); an older claim may be re-driven, because paystackCall
+// times out at 20s and Paystack itself rejects a duplicate full
+// refund, which we treat as success-reconcile.
+
+const paystackAdminPendingFresh = 90 * time.Second
+
+// paystackAdminCompleteHook is a test seam: when non-nil and it
+// returns an error, local completion fails after any external call,
+// simulating the external-success/local-failure desync. Nil in prod.
+var paystackAdminCompleteHook func() error
+
+type paystackAdminRow struct {
+	Reference, Status                    string
+	ContractID, ClientID, FreelancerID   int64
+	AmountKobo, FeeKobo                  int64
+	AdminAction, AdminReason, AdminState string
+	AdminBy                              int64
+	AdminAt                              string
+}
+
+func (s *Server) loadPaystackAdminRow(reference string) (paystackAdminRow, error) {
+	var row paystackAdminRow
+	err := s.db.QueryRow(`SELECT reference,contract_id,client_id,freelancer_id,amount_kobo,fee_kobo,status,
+		COALESCE(admin_action,''),COALESCE(admin_action_reason,''),COALESCE(admin_action_by,0),
+		COALESCE(admin_action_at,''),COALESCE(admin_action_state,'')
+		FROM paystack_payments WHERE reference=?`, reference).
+		Scan(&row.Reference, &row.ContractID, &row.ClientID, &row.FreelancerID,
+			&row.AmountKobo, &row.FeeKobo, &row.Status, &row.AdminAction,
+			&row.AdminReason, &row.AdminBy, &row.AdminAt, &row.AdminState)
+	return row, err
+}
+
+func paystackAdminTerminal(action string) string {
+	if action == "release" {
+		return "released"
 	}
-	if err := s.migratePaystack(); err != nil {
-		fail(w, 500, "payments unavailable")
-		return
+	return "refunded"
+}
+
+// paystackAdminClaimFresh reports whether a pending claim is young
+// enough that its owner may still be mid-external-call. An empty or
+// unparseable timestamp (e.g. a manually seeded pending row) is stale.
+func paystackAdminClaimFresh(adminAt string) bool {
+	t, err := time.ParseInLocation("2006-01-02 15:04:05", strings.TrimSpace(adminAt), time.UTC)
+	if err != nil {
+		return false
 	}
-	reference := r.PathValue("reference")
+	return time.Since(t) < paystackAdminPendingFresh
+}
+
+// completePaystackAdminAction performs the local transition for a
+// claimed (pending) or legacy terminal row in ONE transaction:
+// payment status + admin_action_state='done', ledger (once), contract
+// kobo/status, audit row. Returns already=true when the payment was
+// already in the terminal state (legacy contract desync is still
+// repaired in that case). actorID/reason come from the stored intent
+// when reconciling, so the audit trail names the deciding admin.
+func (s *Server) completePaystackAdminAction(row paystackAdminRow, action string, actorID int64, reason string) (already bool, err error) {
+	if paystackAdminCompleteHook != nil {
+		if herr := paystackAdminCompleteHook(); herr != nil {
+			return false, herr
+		}
+	}
+	terminal := paystackAdminTerminal(action)
+	kind, memo := "paystack_escrow_release", "Escrow released "+row.Reference
+	if action == "refund" {
+		kind, memo = "paystack_escrow_refund", "Escrow refunded via Paystack "+row.Reference
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
-		fail(w, 500, "transaction failed")
-		return
+		return false, err
 	}
 	defer tx.Rollback()
-	var contractID, freelancerID, amount, fee int64
-	var status string
-	if err := tx.QueryRow(`SELECT contract_id,freelancer_id,amount_kobo,fee_kobo,status FROM paystack_payments WHERE reference=?`,
-		reference).Scan(&contractID, &freelancerID, &amount, &fee, &status); err != nil {
-		fail(w, 404, "payment not found")
-		return
+	var status, state string
+	if err := tx.QueryRow(`SELECT status,COALESCE(admin_action_state,'') FROM paystack_payments WHERE reference=?`,
+		row.Reference).Scan(&status, &state); err != nil {
+		return false, err
 	}
-	if status == "released" {
-		writeJSON(w, 200, map[string]any{"ok": true, "reference": reference, "status": "released", "alreadyReleased": true})
-		return
+	already = status == terminal
+	changed := !already
+	if !already {
+		if status != "funded" && status != "disputed" {
+			return false, fmt.Errorf("payment is %s, cannot %s", status, action)
+		}
+		res, err := tx.Exec(`UPDATE paystack_payments SET status=?,admin_action_state='done',updated_at=datetime('now')
+			WHERE reference=? AND status IN ('funded','disputed') AND COALESCE(admin_action_state,'')='pending'`,
+			terminal, row.Reference)
+		if err != nil {
+			return false, err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return false, fmt.Errorf("payment state changed during %s", action)
+		}
+	} else {
+		// Terminal already. state='done' means a KC-01 completion
+		// committed ledger+contract+audit atomically: pure replay,
+		// change nothing (re-applying contract kobo would
+		// double-count on partial-amount contracts). Any other
+		// state is a legacy/pre-KC-01 row: fall through to repair
+		// ledger/contract exactly once, then mark done.
+		if state == "done" {
+			return true, nil
+		}
+		changed = true
+		if _, err := tx.Exec(`UPDATE paystack_payments SET admin_action_state='done',updated_at=datetime('now')
+			WHERE reference=?`, row.Reference); err != nil {
+			return false, err
+		}
 	}
-	if status != "funded" && status != "disputed" {
-		fail(w, 409, "payment is not funded")
-		return
+	// Ledger exactly once: an identical kind+contract+memo row means a
+	// previous completion (or the pre-KC-01 code) already posted it.
+	var ledgerCount int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM ledger_transactions WHERE kind=? AND contract_id=? AND memo=?`,
+		kind, row.ContractID, memo).Scan(&ledgerCount); err != nil {
+		return false, err
 	}
-	res, err := tx.Exec(`UPDATE paystack_payments SET status='released',updated_at=datetime('now')
-		WHERE reference=? AND status IN ('funded','disputed')`, reference)
-	if err != nil {
-		fail(w, 500, "release failed")
-		return
+	ledgerExisted := ledgerCount > 0
+	if !ledgerExisted {
+		changed = true
+		var entries []ledgerEntry
+		fee := int64(0)
+		if action == "release" {
+			fee = row.FeeKobo
+			entries = []ledgerEntry{{acctEscrow, -row.AmountKobo},
+				{userAccount(row.FreelancerID), row.AmountKobo - row.FeeKobo}, {acctPlatform, row.FeeKobo}}
+		} else {
+			entries = []ledgerEntry{{acctEscrow, -row.AmountKobo}, {acctExternal, row.AmountKobo}}
+		}
+		if _, err := postLedger(tx, kind, actorID, row.ContractID, row.AmountKobo, fee, memo, entries); err != nil {
+			return false, err
+		}
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		fail(w, 409, "payment state changed")
-		return
+	// Contract row in the same tx (mirror releaseEscrow/refundEscrow
+	// accounting + escrow_admin status mapping). Only account the
+	// kobo if the contract still holds at least this payment's
+	// amount; if it holds less and the ledger already existed, the
+	// kobo were already accounted — never double-count. Less-but-
+	// nonzero with no ledger is a genuine desync: roll back, stay
+	// pending, let the ops event surface it.
+	if row.ContractID > 0 {
+		var cStatus string
+		var cAmount, cReleased, cRefunded int64
+		cerr := tx.QueryRow(`SELECT status,amount_kobo,COALESCE(released_kobo,0),COALESCE(refunded_kobo,0)
+			FROM contracts WHERE id=?`, row.ContractID).Scan(&cStatus, &cAmount, &cReleased, &cRefunded)
+		if cerr != nil {
+			return false, cerr
+		}
+		remaining := cAmount - cReleased - cRefunded
+		switch {
+		case remaining >= row.AmountKobo:
+			changed = true
+			to := cStatus
+			switch {
+			case cStatus == "disputed":
+				to = "resolved"
+			case remaining == row.AmountKobo && action == "release" && escrowIsHeld(cStatus):
+				to = "completed"
+			case remaining == row.AmountKobo && action == "refund" && escrowIsHeld(cStatus):
+				to = "cancelled"
+			}
+			releasedDelta, refundedDelta := int64(0), int64(0)
+			if action == "release" {
+				releasedDelta = row.AmountKobo
+			} else {
+				refundedDelta = row.AmountKobo
+			}
+			if _, err := tx.Exec(`UPDATE contracts SET status=?,
+				released_kobo=COALESCE(released_kobo,0)+?,refunded_kobo=COALESCE(refunded_kobo,0)+?,
+				escrow_frozen=0,escrow_frozen_at='',escrow_frozen_by=0,escrow_freeze_reason='',
+				resolution=CASE WHEN status='disputed' THEN ? ELSE resolution END,
+				updated_at=datetime('now') WHERE id=?`,
+				to, releasedDelta, refundedDelta, reason, row.ContractID); err != nil {
+				return false, err
+			}
+		case ledgerExisted && remaining <= 0:
+			// Already fully accounted by the earlier posting.
+		default:
+			return false, fmt.Errorf("contract remaining %d kobo cannot cover %s of %d kobo (desync)",
+				remaining, action, row.AmountKobo)
+		}
 	}
-	if _, err := postLedger(tx, "paystack_escrow_release", user.ID, contractID, amount, fee,
-		"Escrow released "+reference,
-		[]ledgerEntry{{acctEscrow, -amount}, {userAccount(freelancerID), amount - fee}, {acctPlatform, fee}}); err != nil {
-		fail(w, 500, "release failed")
-		return
+	if changed {
+		recordAdminAuditTx(tx, actorID, "paystack."+action, "paystack_payment", row.ContractID,
+			fmt.Sprintf("reference=%s amountKobo=%d reason=%s", row.Reference, row.AmountKobo, reason))
 	}
 	if err := tx.Commit(); err != nil {
-		fail(w, 500, "transaction failed")
-		return
+		return false, err
 	}
-	s.recordAdminAudit(user.ID, "paystack.release", "paystack_payment", contractID, reference, r)
-	writeJSON(w, 200, map[string]any{"ok": true, "reference": reference, "status": "released",
-		"netKobo": amount - fee, "feeKobo": fee})
+	return already, nil
+}
+
+// paystackRefundAlreadyDone checks Paystack read-only for an existing
+// refund on this transaction. A list item only counts when it can be
+// tied to this reference (transaction_reference / reference / nested
+// transaction.reference) and, when an amount is present, to the full
+// payment amount — Paystack's list filter is ID-based and may be
+// ignored, so an unrelated processed refund must never complete this
+// payment. found=false with err=nil means no tied refund was shown;
+// err!=nil means unknown. Either way a stale claim may re-drive the
+// POST, where Paystack's duplicate-full-refund rejection (treated as
+// success-reconcile) is the backstop.
+func paystackRefundAlreadyDone(reference string, amountKobo int64) (found bool, err error) {
+	out, code, err := paystackCall("GET", "/refund?transaction="+url.QueryEscape(reference), nil)
+	if err != nil || code >= 300 {
+		return false, fmt.Errorf("paystack refund lookup failed (code %d)", code)
+	}
+	data, _ := out["data"].([]any)
+	for _, item := range data {
+		m, _ := item.(map[string]any)
+		if m == nil {
+			continue
+		}
+		switch strings.ToLower(fmt.Sprint(m["status"])) {
+		case "processed", "pending", "processing":
+		default:
+			continue
+		}
+		tied := fmt.Sprint(m["transaction_reference"]) == reference ||
+			fmt.Sprint(m["reference"]) == reference
+		if txn, ok := m["transaction"].(map[string]any); ok &&
+			fmt.Sprint(txn["reference"]) == reference {
+			tied = true
+		}
+		if !tied {
+			continue
+		}
+		if amt, ok := m["amount"].(float64); ok && int64(amt) != amountKobo {
+			continue // partial refund: not this full-refund intent
+		}
+		return true, nil
+	}
+	return false, nil
+}
+
+// drivePaystackAdminRefund performs the external refund for an
+// already-claimed pending row, then completes locally. Outcome:
+//   - done: local transition committed (or already terminal).
+//   - pending=true: external outcome unknown or local completion
+//     failed after external success — row stays pending for reconcile.
+//   - rejected=true: Paystack definitively refused (4xx, not
+//     already-refunded); claim marked failed so a fresh attempt may
+//     re-claim.
+func (s *Server) drivePaystackAdminRefund(row paystackAdminRow, actorID int64, reason string) (done, pending, rejected bool) {
+	out, code, err := paystackCall("POST", "/refund", map[string]any{"transaction": row.Reference})
+	msg := strings.ToLower(fmt.Sprint(out["message"]))
+	alreadyRefunded := strings.Contains(msg, "already refunded") ||
+		strings.Contains(msg, "fully refunded") || strings.Contains(msg, "already been refunded")
+	switch {
+	case err == nil && code < 300, alreadyRefunded:
+		// External success (or Paystack says it already happened):
+		// complete locally; failure here is the desync case.
+		if _, cerr := s.completePaystackAdminAction(row, "refund", actorID, reason); cerr != nil {
+			log.Printf("paystack admin refund completion pending ref=%s: %v", row.Reference, cerr)
+			emitOpsEventWindow(s.db, "paystack_admin_desync", 3, "payment", row.Reference,
+				"paystack_admin_refund_pending", "investigate", time.Hour)
+			return false, true, false
+		}
+		return true, false, false
+	case err == nil && code >= 400 && code < 500 && code != 408 && code != 429:
+		_, _ = s.db.Exec(`UPDATE paystack_payments SET admin_action_state='failed',updated_at=datetime('now')
+			WHERE reference=? AND admin_action_state='pending'`, row.Reference)
+		return false, false, true
+	default: // transport error or 5xx: outcome unknown, stay pending
+		emitOpsEventWindow(s.db, "paystack_admin_desync", 3, "payment", row.Reference,
+			"paystack_admin_refund_unknown", "investigate", time.Hour)
+		return false, true, false
+	}
+}
+
+// reconcilePaystackAdminRow attempts to finish one pending row
+// without a new admin decision: release completes locally; refund
+// first checks Paystack read-only and only re-drives the POST when
+// the claim is stale and Paystack shows no refund. Returns true when
+// the row reached its terminal state.
+func (s *Server) reconcilePaystackAdminRow(row paystackAdminRow) bool {
+	actorID, reason := row.AdminBy, row.AdminReason
+	if actorID == 0 {
+		actorID = row.ClientID // audit actor fallback; intent predates KC-01 columns
+	}
+	switch row.AdminAction {
+	case "release":
+		_, err := s.completePaystackAdminAction(row, "release", actorID, reason)
+		if err != nil {
+			log.Printf("paystack admin release completion pending ref=%s: %v", row.Reference, err)
+			emitOpsEventWindow(s.db, "paystack_admin_desync", 3, "payment", row.Reference,
+				"paystack_admin_release_pending", "investigate", time.Hour)
+		}
+		return err == nil
+	case "refund":
+		if !paystackEnabled() {
+			return false
+		}
+		found, err := paystackRefundAlreadyDone(row.Reference, row.AmountKobo)
+		if err == nil && found {
+			if _, cerr := s.completePaystackAdminAction(row, "refund", actorID, reason); cerr != nil {
+				emitOpsEventWindow(s.db, "paystack_admin_desync", 3, "payment", row.Reference,
+					"paystack_admin_refund_pending", "investigate", time.Hour)
+				return false
+			}
+			return true
+		}
+		if paystackAdminClaimFresh(row.AdminAt) {
+			return false // owner may still be mid-call; never double-call
+		}
+		// Stale claim and no confirmed refund: re-drive under a CAS
+		// on the old timestamp so two reconcilers cannot both POST.
+		res, cerr := s.db.Exec(`UPDATE paystack_payments SET admin_action_at=datetime('now'),updated_at=datetime('now')
+			WHERE reference=? AND admin_action_state='pending' AND COALESCE(admin_action_at,'')=?`,
+			row.Reference, row.AdminAt)
+		if cerr != nil {
+			return false
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return false
+		}
+		done, _, _ := s.drivePaystackAdminRefund(row, actorID, reason)
+		return done
+	}
+	return false
+}
+
+// reconcilePaystackAdminPending finishes every pending admin action
+// it safely can and returns how many reached a terminal state. It is
+// safe to call repeatedly/concurrently (CAS claims + status-guarded
+// completion). Coordinator: wire into a periodic loop; handler
+// retries also reconcile their own row inline.
+func (s *Server) reconcilePaystackAdminPending() (int, error) {
+	if err := s.migratePaystack(); err != nil {
+		return 0, err
+	}
+	rows, err := s.db.Query(`SELECT reference FROM paystack_payments
+		WHERE admin_action_state='pending' ORDER BY id LIMIT 100`)
+	if err != nil {
+		return 0, err
+	}
+	var refs []string
+	for rows.Next() {
+		var ref string
+		if rows.Scan(&ref) == nil {
+			refs = append(refs, ref)
+		}
+	}
+	rows.Close()
+	done := 0
+	for _, ref := range refs {
+		row, err := s.loadPaystackAdminRow(ref)
+		if err == nil && row.AdminState == "pending" && s.reconcilePaystackAdminRow(row) {
+			done++
+		}
+	}
+	return done, nil
+}
+
+func (s *Server) paystackAdminRelease(w http.ResponseWriter, r *http.Request, user *User) {
+	s.paystackAdminAction(w, r, user, "release")
 }
 
 func (s *Server) paystackAdminRefund(w http.ResponseWriter, r *http.Request, user *User) {
+	s.paystackAdminAction(w, r, user, "refund")
+}
+
+func (s *Server) paystackAdminAction(w http.ResponseWriter, r *http.Request, user *User, action string) {
+	// Admin-only in the handler regardless of the route wrapper.
 	if !user.IsAdmin {
 		fail(w, 403, "admins only")
 		return
 	}
-	if !paystackEnabled() {
+	if !s.moneyGuard(w, r, user, "paystack_admin_"+action) {
+		return
+	}
+	var in struct {
+		Reason        string `json:"reason"`
+		Password      string `json:"password"`
+		TwoFactorCode string `json:"twoFactorCode"`
+		TOTPCode      string `json:"totpCode"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		fail(w, 400, "invalid request")
+		return
+	}
+	in.Reason = strings.TrimSpace(in.Reason)
+	if in.Reason == "" {
+		fail(w, 400, "a written reason is required to "+action+" this payment")
+		return
+	}
+	if len(in.Reason) > 2000 {
+		fail(w, 400, "reason max 2,000 chars")
+		return
+	}
+	if action == "refund" && !paystackEnabled() {
 		fail(w, 503, "payments are not enabled yet")
 		return
 	}
@@ -488,56 +870,155 @@ func (s *Server) paystackAdminRefund(w http.ResponseWriter, r *http.Request, use
 		return
 	}
 	reference := r.PathValue("reference")
-	var contractID, amount int64
-	var status string
-	if err := s.db.QueryRow(`SELECT contract_id,amount_kobo,status FROM paystack_payments WHERE reference=?`,
-		reference).Scan(&contractID, &amount, &status); err != nil {
+	row, err := s.loadPaystackAdminRow(reference)
+	if err != nil {
 		fail(w, 404, "payment not found")
 		return
 	}
-	if status == "refunded" {
-		writeJSON(w, 200, map[string]any{"ok": true, "reference": reference, "status": "refunded", "alreadyRefunded": true})
+	if user.ID == row.ClientID || user.ID == row.FreelancerID {
+		fail(w, 403, "admins cannot manage escrow on their own contracts")
 		return
 	}
-	if status != "funded" && status != "disputed" {
+	terminal := paystackAdminTerminal(action)
+	respondDone := func(already bool) {
+		body := map[string]any{"ok": true, "reference": reference, "status": terminal,
+			"adminActionState": "done"}
+		if already {
+			body["already"+strings.ToUpper(terminal[:1])+terminal[1:]] = true
+		}
+		if action == "release" {
+			body["netKobo"] = row.AmountKobo - row.FeeKobo
+			body["feeKobo"] = row.FeeKobo
+		}
+		writeJSON(w, 200, body)
+	}
+	// Idempotent replay of a settled payment moves nothing: no
+	// step-up burned (escrow-admin replay pattern), but a legacy
+	// contract/ledger desync is still repaired.
+	if row.Status == terminal && row.AdminState != "pending" {
+		if _, cerr := s.completePaystackAdminAction(row, action, user.ID, in.Reason); cerr != nil {
+			emitOpsEventWindow(s.db, "paystack_admin_desync", 3, "payment", reference,
+				"paystack_admin_repair_failed", "investigate", time.Hour)
+			fail(w, 502, "payment is "+terminal+" but local records need reconciliation")
+			return
+		}
+		respondDone(true)
+		return
+	}
+	if row.Status != "funded" && row.Status != "disputed" {
 		fail(w, 409, "payment is not funded")
 		return
 	}
-	// Refund to original payment method via Paystack first; ledger only
-	// after Paystack accepts, so books never claim a refund that failed.
-	_, code, err := paystackCall("POST", "/refund", map[string]any{"transaction": reference})
-	if err != nil || code >= 300 {
-		fail(w, 502, "Paystack refund failed")
+	if row.AdminState == "pending" && row.AdminAction != action {
+		fail(w, 409, "another admin action ("+row.AdminAction+") is already in progress for this payment")
 		return
 	}
-	tx, err := s.db.Begin()
-	if err != nil {
-		fail(w, 500, "transaction failed")
+	// Pre-flight contract checks BEFORE any external call, so we
+	// never refund/release money the contract ledger already settled
+	// through the escrow-admin path (double-pay guard).
+	var cStatus string
+	var cAmount, cReleased, cRefunded int64
+	var cFrozen int
+	if err := s.db.QueryRow(`SELECT status,amount_kobo,COALESCE(released_kobo,0),COALESCE(refunded_kobo,0),
+		COALESCE(escrow_frozen,0) FROM contracts WHERE id=?`, row.ContractID).
+		Scan(&cStatus, &cAmount, &cReleased, &cRefunded, &cFrozen); err != nil {
+		fail(w, 409, "contract for this payment not found — manual reconciliation required")
 		return
 	}
-	defer tx.Rollback()
-	res, err := tx.Exec(`UPDATE paystack_payments SET status='refunded',updated_at=datetime('now')
-		WHERE reference=? AND status IN ('funded','disputed')`, reference)
+	if action == "release" && cFrozen == 1 {
+		fail(w, 409, "escrow is frozen for this contract — unfreeze it before releasing")
+		return
+	}
+	if remaining := cAmount - cReleased - cRefunded; remaining < row.AmountKobo || escrowIsSettled(cStatus) {
+		fail(w, 409, "contract escrow already settled or partially settled — manual reconciliation required")
+		return
+	}
+	// Step-up (same mechanism/fields as admin escrow actions) before
+	// claiming or moving anything. A pending retry also requires it:
+	// money may still move on this request.
+	code := in.TwoFactorCode
+	if code == "" {
+		code = in.TOTPCode
+	}
+	if !s.checkStepUp(w, r, user, "paystack_admin_"+action, in.Password, code) {
+		return
+	}
+	if row.AdminState == "pending" {
+		// Retry of a durable intent: reconcile, never blindly
+		// re-call. Fresh claim = owner may be mid-call.
+		if s.reconcilePaystackAdminRow(row) {
+			respondDone(false)
+			return
+		}
+		// Re-read: reconcile may have marked it failed (definitive
+		// Paystack rejection), in which case fall through to a
+		// fresh claim below.
+		row, err = s.loadPaystackAdminRow(reference)
+		if err != nil {
+			fail(w, 500, "payment unavailable")
+			return
+		}
+		if row.Status == terminal {
+			respondDone(true)
+			return
+		}
+		if row.AdminState == "pending" {
+			writeJSON(w, 409, map[string]any{"ok": false, "reference": reference,
+				"status": row.Status, "adminActionState": "pending",
+				"error": "admin " + action + " already in progress for this payment"})
+			return
+		}
+		if row.AdminState == "failed" {
+			// Reconcile just re-drove and Paystack definitively
+			// rejected it; do not POST again in this request.
+			fail(w, 502, "Paystack refund failed")
+			return
+		}
+	}
+	// Claim the intent durably (CAS): exactly one concurrent request
+	// wins and may call Paystack; the loser gets 409.
+	res, err := s.db.Exec(`UPDATE paystack_payments SET admin_action=?,admin_action_reason=?,
+		admin_action_by=?,admin_action_at=datetime('now'),admin_action_state='pending',updated_at=datetime('now')
+		WHERE reference=? AND status IN ('funded','disputed')
+		AND COALESCE(admin_action_state,'') IN ('','failed')`,
+		action, in.Reason, user.ID, reference)
 	if err != nil {
-		fail(w, 500, "refund failed")
+		fail(w, 500, "could not record admin action")
 		return
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		fail(w, 409, "payment state changed")
+		writeJSON(w, 409, map[string]any{"ok": false, "reference": reference,
+			"adminActionState": "pending",
+			"error":            "admin " + action + " already in progress for this payment"})
 		return
 	}
-	if _, err := postLedger(tx, "paystack_escrow_refund", user.ID, contractID, amount, 0,
-		"Escrow refunded via Paystack "+reference,
-		[]ledgerEntry{{acctEscrow, -amount}, {acctExternal, amount}}); err != nil {
-		fail(w, 500, "refund failed")
+	row.AdminAction, row.AdminReason, row.AdminBy, row.AdminState = action, in.Reason, user.ID, "pending"
+	if action == "release" {
+		// Local ledger only — no external call — but the same
+		// claim/pending discipline applies if completion fails.
+		if _, cerr := s.completePaystackAdminAction(row, action, user.ID, in.Reason); cerr != nil {
+			log.Printf("paystack admin release completion pending ref=%s: %v", reference, cerr)
+			emitOpsEventWindow(s.db, "paystack_admin_desync", 3, "payment", reference,
+				"paystack_admin_release_pending", "investigate", time.Hour)
+			writeJSON(w, 502, map[string]any{"ok": false, "reference": reference,
+				"status": row.Status, "adminActionState": "pending",
+				"error": "release recorded but local completion failed — retry to reconcile"})
+			return
+		}
+		respondDone(false)
 		return
 	}
-	if err := tx.Commit(); err != nil {
-		fail(w, 500, "transaction failed")
-		return
+	done, pending, _ := s.drivePaystackAdminRefund(row, user.ID, in.Reason)
+	switch {
+	case done:
+		respondDone(false)
+	case pending:
+		writeJSON(w, 502, map[string]any{"ok": false, "reference": reference,
+			"status": row.Status, "adminActionState": "pending",
+			"error": "refund outcome pending reconciliation — retry to reconcile, do not refund again elsewhere"})
+	default:
+		fail(w, 502, "Paystack refund failed")
 	}
-	s.recordAdminAudit(user.ID, "paystack.refund", "paystack_payment", contractID, reference, r)
-	writeJSON(w, 200, map[string]any{"ok": true, "reference": reference, "status": "refunded"})
 }
 
 // --- wallet deposit via Paystack ---

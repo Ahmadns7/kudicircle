@@ -1,0 +1,33 @@
+[Unit]
+Description=KudiCircle synthetic check (public routes, SSL, disk, RAM; state-change email)
+Documentation=file:/home/ubuntu/mercureal-chat/deploy/BACKUP.md
+After=network-online.target mercureal-chat.service caddy.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/mercureal-chat
+Environment=LOCAL_BASE=http://127.0.0.1:8080
+Environment=PUBLIC_BASE=https://kudicircle.qd.je
+Environment=SSL_WARN_DAYS=21
+Environment=DISK_THRESHOLD_PCT=85
+Environment=RAM_MIN_MIB=100
+Environment=LATENCY_MAX_SEC=3
+Environment=ADMIN_EMAIL=sadiqahmadnasir7@gmail.com
+Environment=SMTP_ENV_FILE=/home/ubuntu/mercureal-chat/smtp.env
+Environment=STATE_FILE=/home/ubuntu/mercureal-chat/.synthetic-state
+Environment=LOG_FILE=/home/ubuntu/mercureal-chat/logs/synthetic.log
+ExecStart=/home/ubuntu/mercureal-chat/deploy/synthetic-check.sh
+# Exit 1 = degraded, 2 = down: both show as unit failure in
+# `systemctl status kudicircle-synthetic.service`; the timer keeps
+# firing and email is sent only on state change. This unit never
+# restarts the app -- the outage guard owns restarts.
+TimeoutStartSec=5min
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

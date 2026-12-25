@@ -107,6 +107,7 @@ func (s *Server) telegramPostJobToChannel(jobID int64) {
 	})
 	if err != nil {
 		_, _ = s.db.Exec(`UPDATE telegram_channel_posts SET status='failed' WHERE job_id=?`, jobID)
+		emitOpsEvent(s.db, "telegram_post_failed", 2, "job", opsEntityID(jobID), "channel_post_failed", "investigate")
 		return
 	}
 	_, _ = s.db.Exec(`UPDATE telegram_channel_posts SET status='sent',sent_at=datetime('now') WHERE job_id=?`, jobID)

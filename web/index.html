@@ -7,16 +7,11 @@
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#020617" />
     <meta name="color-scheme" content="light dark" />
     <!-- Apply the saved theme before first paint (no dark-mode flash).
-         Mirrors applyTheme() in web/src/theme.ts / Platform.tsx;
-         harmless if a CSP blocks inline scripts. -->
-    <script>
-      try {
-        var t = localStorage.getItem('kc-theme')
-        var dark = t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
-        document.documentElement.classList.toggle('dark', dark)
-        document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
-      } catch (e) {}
-    </script>
+         External same-origin file because the CSP forbids inline
+         scripts; synchronous (no async/defer) so it runs pre-paint,
+         before any stylesheet/module script. Logic mirrors
+         applyTheme() in web/src/theme.ts. -->
+    <script src="/theme-init.js"></script>
 
     <!-- Google Analytics 4 (G-DMEPMC1033). Init lives in the external
          /analytics-ga.js because the CSP forbids inline scripts. -->

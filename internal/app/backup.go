@@ -134,6 +134,7 @@ func (s *Server) adminLatestBackup(w http.ResponseWriter, r *http.Request, user 
 	header.Set("Content-Length", strconv.FormatInt(info.Size(), 10))
 	header.Set("Cache-Control", "no-store")
 	header.Set("X-Content-Type-Options", "nosniff")
+	header.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	// Zero modtime: no Last-Modified / conditional-request handling for
 	// a file that must never be cached. ServeContent keeps the
 	// Content-Type set above and streams the body (with range support).

@@ -232,6 +232,12 @@ func newServer(honorSeedEnv bool) (*Server, error) {
 	go s.dispatchPushQueue()
 	go s.dispatchTelegramQueue()
 	go s.digestScheduler()
+	if s.telegramToken != "" {
+		go s.opsNotifyLoop() // sev3 ops DM doorbell (opsevents.go)
+	}
+	s.startMoneyReconLoop() // hourly invariants + daily Paystack balance (money_recon.go)
+	s.startStuckMoneyLoop() // hourly stuck-money + backup staleness (stuck_money.go)
+	s.startFraudFlagsLoop() // hourly fraud-flag scan, flag-only (fraud_flags.go)
 	return s, nil
 }
 
@@ -451,7 +457,7 @@ CREATE TABLE IF NOT EXISTS shouts(
 	if err := s.migrateGrowth(); err != nil {
 		return err
 	}
-	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migrateGroups, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage, s.migrateProfile, s.migrateStories, s.migrateVideo, s.migratePerf, s.migrateAbuse, s.migrateTxnRefs, s.migrateEscrowAdmin, s.migrateBadges, s.migrateMaster, s.migrateAutoFollow, s.migrateFun, s.migrateOAuth, s.migrateAuditFixes, s.migrateTelegram, s.migrateTelegram2, s.migrateTelegramChannel, s.migrateTelegramWelcome, s.migrateAffiliate, s.migratePasskeys, s.migrateExtras, s.migrateChatMedia, s.migrateAnalytics, s.migrateReferralPlan} {
+	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migrateGroups, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage, s.migrateProfile, s.migrateStories, s.migrateVideo, s.migratePerf, s.migrateAbuse, s.migrateTxnRefs, s.migrateEscrowAdmin, s.migrateBadges, s.migrateMaster, s.migrateAutoFollow, s.migrateFun, s.migrateOAuth, s.migrateAuditFixes, s.migrateTelegram, s.migrateTelegram2, s.migrateTelegramChannel, s.migrateTelegramWelcome, s.migrateAffiliate, s.migratePasskeys, s.migrateExtras, s.migrateChatMedia, s.migrateAnalytics, s.migrateReferralPlan, s.migrateOpsEvents, s.migrateMoneyRecon, s.migrateFraudFlags} {
 		if err := m(); err != nil {
 			return err
 		}
@@ -598,6 +604,11 @@ func (s *Server) Handler() http.Handler {
 	s.registerReferralPlanRoutes(mux)    // full referral plan: credit/triggers (referral_plan.go)
 	s.registerAutopilotGrowthRoutes(mux) // public SEO/digest/job alerts (autopilot_growth.go)
 	s.registerAutopilotTrustRoutes(mux)  // dispute evidence/business verify/calls/errors (autopilot_trust.go)
+	s.registerOpsRoutes(mux)             // ops wake-up queue ping-status (opsevents.go)
+	s.registerMoneyReconRoutes(mux)      // money reconciliation guard (money_recon.go)
+	s.registerStuckMoneyRoutes(mux)      // stuck-money watchdog (stuck_money.go)
+	s.registerActivationRoutes(mux)      // activation segments, no sending (activation_segments.go)
+	s.registerTrustBadgesRoutes(mux)     // trust signals (trust_badges.go)
 	s.registerSitemapRoutes(mux)         // dynamic sitemap.xml (sitemap.go)
 	mux.HandleFunc("GET /uploads/", s.serveUpload)
 	mux.Handle("/", s.static())
@@ -1372,7 +1383,7 @@ func (s *Server) listMessages(w http.ResponseWriter, r *http.Request, user *User
 	other, _ := strconv.ParseInt(r.PathValue("userId"), 10, 64)
 	rows, err := s.db.Query(`SELECT id,from_id,to_id,body,created_at FROM messages
 WHERE ((from_id=? AND to_id=?) OR (from_id=? AND to_id=?)) AND moderation_hidden=0
-ORDER BY id LIMIT 200`, user.ID, other, other, user.ID)
+ORDER BY id DESC LIMIT 200`, user.ID, other, other, user.ID)
 	if err != nil {
 		fail(w, 500, "could not load messages")
 		return
@@ -1384,6 +1395,9 @@ ORDER BY id LIMIT 200`, user.ID, other, other, user.ID)
 		if err := rows.Scan(&m.ID, &m.FromID, &m.ToID, &m.Body, &m.CreatedAt); err == nil {
 			messages = append(messages, m)
 		}
+	}
+	for i, j := 0, len(messages)-1; i < j; i, j = i+1, j-1 {
+		messages[i], messages[j] = messages[j], messages[i]
 	}
 	writeJSON(w, 200, messages)
 }

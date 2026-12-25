@@ -991,6 +991,7 @@ SELECT ?,?,?,(SELECT CASE WHEN COUNT(*)=0 THEN 1 ELSE 0 END FROM users),?,dateti
 		fail(w, 500, "could not start session")
 		return
 	}
+	s.checkOpsSignupMilestone()
 	writeJSON(w, 201, User{ID: id, Email: in.Email, Name: in.Name, Username: username, Online: true, IsAdmin: isAdmin == 1})
 }
 

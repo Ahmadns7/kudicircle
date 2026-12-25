@@ -133,13 +133,70 @@ func (s *Server) allowAPIMutation(r *http.Request) bool {
 	return s.rateLimitAuth("api-mut:"+ip, apiMutationLimit, time.Minute)
 }
 
+// originExemptMachineRoute reports whether a mutating /api route is a
+// machine/capability endpoint with its own non-cookie authentication,
+// exempt from the strict Origin/Referer requirement (KC-02). Each
+// handler still enforces its own auth; exemption only skips the
+// browser-origin rule, which these callers cannot satisfy:
+//   - POST /api/telegram/webhook — X-Telegram-Bot-Api-Secret-Token
+//     header, constant-time compared (telegram.go).
+//   - POST /api/cron/email-digests — X-Cron-Secret header (404 when
+//     DIGEST_CRON_SECRET is unset) (engage.go).
+//   - POST /api/email-digest/unsubscribe — HMAC capability token in
+//     query/form; mail providers' one-click unsubscribe POSTs carry
+//     no Origin and may carry the session cookie (engage.go).
+//   - POST /api/telegram/miniapp/auth — Telegram initData HMAC; the
+//     handler itself still rejects a present cross-origin Origin
+//     (telegram2.go). A forged request cannot mint a session without
+//     a validly signed initData payload.
+//
+// POST /webhooks/paystack needs no entry: it is outside /api/ and is
+// authenticated by HMAC-SHA512 signature (paystack.go). The OAuth
+// callback is a GET. No bearer-token API auth exists — the session
+// cookie is the only ambient credential, which is exactly what the
+// strict rule below protects.
+func originExemptMachineRoute(method, path string) bool {
+	if method != http.MethodPost {
+		return false
+	}
+	switch path {
+	case "/api/telegram/webhook", "/api/cron/email-digests",
+		"/api/email-digest/unsubscribe", "/api/telegram/miniapp/auth":
+		return true
+	}
+	return false
+}
+
+// hasSessionCookie reports whether the request carries a non-empty
+// session cookie. apiGuard runs before auth, so this is presence only
+// (validity is requireAuth's job); a forged/expired cookie value still
+// triggers the strict origin rule, which is the safe direction.
+func hasSessionCookie(r *http.Request) bool {
+	c, err := r.Cookie(sessionCookie)
+	return err == nil && strings.TrimSpace(c.Value) != ""
+}
+
 // apiGuard runs in front of the mux. For every mutating /api request it
-// rejects cross-origin browser requests (Origin/Referer host mismatch, or
-// Sec-Fetch-Site: cross-site), applies the general rate limit, and caps
-// the request body. Requests with no Origin/Referer (non-browser clients,
-// and the existing test suite) are allowed through: browsers always send
-// Origin on mutating fetch/form requests, and the SameSite=Lax session
-// cookie is the second layer. Safe methods and non-API paths pass through.
+// rejects cross-origin browser requests (Origin/Referer host mismatch,
+// malformed Origin/Referer, or Sec-Fetch-Site: cross-site), applies the
+// general rate limit, and caps the request body.
+//
+// KC-02: a mutating /api request carrying the session cookie must
+// present a well-formed same-host Origin or Referer — neither header
+// is rejected (403). Browsers always send Origin on mutating
+// fetch/form requests (the SPA's same-origin fetch included), so this
+// only blocks non-browser cookie replay and origin-stripping CSRF
+// shapes; the SameSite=Lax cookie remains a second layer.
+//
+// Mutating requests WITHOUT the session cookie keep the legacy rule
+// (present-but-cross-origin/malformed rejected, absent allowed):
+// login/signup/forgot/reset/passkey-login/analytics carry no ambient
+// authority to ride, and rejecting origin-less calls would break
+// legitimate non-browser clients of those public endpoints. Residual
+// login-CSRF risk is bounded by captcha, login lockout/rate limits,
+// and the SameSite session cookie issued on success. Machine routes
+// with their own auth are exempt via originExemptMachineRoute.
+// Safe methods and non-API paths pass through.
 func (s *Server) apiGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Admin/master surfaces get much tighter per-IP ceilings than
@@ -161,7 +218,11 @@ func (s *Server) apiGuard(next http.Handler) http.Handler {
 			return
 		}
 		if isMutatingMethod(r.Method) && strings.HasPrefix(r.URL.Path, "/api/") {
-			if !checkOrigin(r) || strings.EqualFold(r.Header.Get("Sec-Fetch-Site"), "cross-site") {
+			originOK := checkOrigin(r)
+			if hasSessionCookie(r) && !originExemptMachineRoute(r.Method, r.URL.Path) {
+				originOK = checkOriginStrict(r)
+			}
+			if !originOK || strings.EqualFold(r.Header.Get("Sec-Fetch-Site"), "cross-site") {
 				fail(w, http.StatusForbidden, "cross-origin request blocked")
 				return
 			}
@@ -355,6 +416,10 @@ func staticCacheControl(urlPath, name string) string {
 	switch {
 	case strings.HasPrefix(urlPath, "/assets/"):
 		return "public, max-age=31536000, immutable"
+	case name == "theme-init.js" || name == "analytics-ga.js":
+		// Unhashed synchronous head scripts: serve from cache
+		// instantly (pre-paint theme), refresh in background.
+		return "public, max-age=3600, stale-while-revalidate=86400"
 	case name == "index.html" || name == "sw.js" || name == "manifest.webmanifest":
 		// sw.js/manifest must revalidate so PWA updates land promptly.
 		return "no-cache"

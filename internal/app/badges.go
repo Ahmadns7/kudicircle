@@ -183,12 +183,14 @@ var badgeCatalogDefs = []badgeDef{
 	// User / trust.
 	{"verified", "Verified", "✔️", "Identity reviewed by the KudiCircle team", "Pass identity verification", "user", "gold", false, false},
 	{"email_verified", "Email Verified", "✉️", "Confirmed email address", "Verify your email address", "user", "bronze", false, false},
+	{"bank_verified", "Bank Verified", "🏦", "Bank account name verified", "Verify a bank account in your wallet", "user", "silver", false, false},
 	{"early_adopter", "Early Adopter", "🌱", "Here from the beginning", "Joined in KudiCircle's first 100 real members", "user", "special", false, false},
 	{"profile_star", "Profile Star", "⭐", "A complete, polished profile", "Reach 90% profile completion", "user", "silver", false, false},
 	{"readme_creator", "README Creator", "📖", "Beautified their profile with a README", "Publish a profile README", "user", "bronze", false, false},
 	{"two_factor", "Locked Down", "🔐", "Two-factor authentication enabled", "Enable 2FA on your account", "user", "silver", false, false},
 	// Work.
 	{"first_job", "First Job Done", "🎉", "Completed their first contract", "Complete 1 contract as a freelancer", "work", "bronze", false, false},
+	{"first_escrow", "First Escrow Done", "🔒", "Completed their first escrow contract", "Complete 1 escrow contract as a freelancer (status completed)", "work", "bronze", false, false},
 	{"jobs_10", "Pro Freelancer", "💼", "10 contracts completed", "Complete 10 contracts", "work", "silver", false, false},
 	{"jobs_50", "Elite Freelancer", "🚀", "50 contracts completed", "Complete 50 contracts", "work", "gold", false, false},
 	{"top_rated", "Top Rated", "🌟", "Loved by clients", "Average 4.8★+ across 5+ reviews", "work", "gold", false, false},
@@ -232,6 +234,8 @@ type badgeStats struct {
 	ratingAvg                                                   float64
 	posts, friends, skillTests, auditActions, rewardedReferrals int
 	biggestGroup                                                int
+	completedEscrows                                            int // strict: status='completed' only
+	bankVerified                                                bool
 	hasReadme                                                   bool
 	completion                                                  int
 	earlyRank                                                   int // rank among real users, 0 = unknown
@@ -273,6 +277,15 @@ func (s *Server) loadBadgeStats(userID int64) (badgeStats, bool) {
 			&st.posts, &st.friends, &st.skillTests, &st.auditActions, &st.biggestGroup)
 	_ = s.db.QueryRow(`SELECT COUNT(DISTINCT referee_id) FROM referral_rewards
 		WHERE referrer_id=? AND status IN ('pending','held','available')`, userID).Scan(&st.rewardedReferrals)
+	// Trust badges: strict completed-escrow count + verified bank
+	// account (boolean only). Separate queries so a missing
+	// bank_accounts table on an old DB cannot zero the stats above.
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM contracts
+		WHERE freelancer_id=? AND status='completed'`, userID).Scan(&st.completedEscrows)
+	var bankVerified int
+	_ = s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM bank_accounts
+		WHERE user_id=? AND verified=1)`, userID).Scan(&bankVerified)
+	st.bankVerified = bankVerified == 1
 	// Early adopter rank among real (non-test, non-demo) accounts.
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM users WHERE id<=? AND is_test=0
 		AND lower(email) NOT LIKE '%@demo.kudicircle.local' AND lower(username) NOT LIKE 'demo\_%' ESCAPE '\'`,
@@ -326,6 +339,8 @@ func autoBadge(key string, st badgeStats) (bool, *badgeProgress) {
 		return st.identityVerified, nil
 	case "email_verified":
 		return st.emailVerified, nil
+	case "bank_verified":
+		return st.bankVerified, nil
 	case "early_adopter":
 		return !st.isTest && st.earlyRank > 0 && st.earlyRank <= 100, nil
 	case "profile_star":
@@ -336,6 +351,8 @@ func autoBadge(key string, st badgeStats) (bool, *badgeProgress) {
 		return st.twoFactor, nil
 	case "first_job":
 		return st.completed >= 1, prog(st.completed, 1, "contracts completed")
+	case "first_escrow":
+		return st.completedEscrows >= 1, prog(st.completedEscrows, 1, "escrow contracts completed")
 	case "jobs_10":
 		return st.completed >= 10, prog(st.completed, 10, "contracts completed")
 	case "jobs_50":

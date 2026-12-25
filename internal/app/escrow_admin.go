@@ -427,6 +427,8 @@ func (s *Server) adminEscrowExport(w http.ResponseWriter, r *http.Request, user 
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="kudicircle-escrow.csv"`)
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	cw := csv.NewWriter(w)
 	_ = cw.Write([]string{"contract_id", "title", "escrow_state", "status", "frozen",
 		"client", "client_username", "freelancer", "freelancer_username",

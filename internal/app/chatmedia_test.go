@@ -39,6 +39,7 @@ func dmUpload(t *testing.T, c *testClient, peerID int64, filename string, data [
 	_ = mw.Close()
 	req, _ := http.NewRequest("POST", fmt.Sprintf("%s/api/messages/%d/media", c.server.URL, peerID), &buf)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("Origin", c.server.URL) // KC-02: like a browser
 	if c.cookie != "" {
 		req.Header.Set("Cookie", c.cookie)
 	}

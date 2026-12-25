@@ -697,6 +697,12 @@ func (s *Server) dispatchTelegramCommand(ctx context.Context, msg *tgMessage, cm
 		}
 		_, _ = s.db.Exec(`UPDATE telegram_links SET notifications_enabled=? WHERE user_id=?`, v, link.UserID)
 		_ = s.telegramSend(ctx, msg.Chat.ID, "🔔 Notifications turned <b>"+onOff(enable)+"</b>.", s.mainKeyboard(true))
+	case "ops", "pending", "users":
+		// Admin-only aggregates (telegram_admin.go). Non-admins and
+		// groups get the generic unknown reply — never reveal these.
+		if !s.handleTelegramAdminCommand(ctx, msg, cmd, arg, private, link) && private {
+			_ = s.telegramSend(ctx, msg.Chat.ID, "I don't know that command yet. Try /help — or just ask me a question. 🤖", s.mainKeyboard(link != nil))
+		}
 	default:
 		if private {
 			_ = s.telegramSend(ctx, msg.Chat.ID, "I don't know that command yet. Try /help — or just ask me a question. 🤖", s.mainKeyboard(link != nil))

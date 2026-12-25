@@ -399,6 +399,7 @@ func (s *Server) initiateCashoutTransfer(cashoutID int64) (string, error) {
 	st, _ := data["status"].(string)
 	if err != nil || code >= 300 || transferCode == "" {
 		_, _ = s.db.Exec(`UPDATE cashout_requests SET transfer_status='failed',updated_at=datetime('now') WHERE id=?`, cashoutID)
+		emitOpsEvent(s.db, "payout_failed", 3, "cashout", opsEntityID(cashoutID), "transfer_failed", "investigate")
 		msg, _ := out["message"].(string)
 		if msg == "" {
 			msg = "Paystack transfer failed"
@@ -468,6 +469,7 @@ func (s *Server) handleTransferWebhook(event string, data map[string]any) {
 	if st == "success" {
 		notifyTx(tx, ownerID, 0, "cashout_paid", "Your cash-out was sent to your bank account", id)
 	} else {
+		emitOpsEvent(tx, "payout_failed", 3, "cashout", opsEntityID(id), "transfer_"+st, "investigate")
 		notifyAdminsTx(tx, ownerID, "cashout_transfer_"+st,
 			fmt.Sprintf("Cash-out #%d transfer %s — check Paystack balance/details, then retry from the queue", id, st), id)
 		notifyTx(tx, ownerID, 0, "cashout_transfer_"+st, "Your cash-out payout hit a problem — support is on it", id)

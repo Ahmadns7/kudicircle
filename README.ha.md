@@ -294,6 +294,73 @@ sanarwa/daidaitawa na ma'aikata). Notes/ayyuka/hanyoyin haɗi na sirri ne
 ga kowane mai amfani, ana duba mallaka a kowane buƙata, kuma uwar garke ba
 ta taɓa ɗauko hanyoyin haɗi da aka adana.
 
+
+## Ayyukan sa ido, tsaro & girma (25 Disamba 2026)
+
+Yana aiki a production; hukuncin kudi koyaushe na admin ne.
+
+- **Ops wake queue:** server yana rubuta `ops_events` (neman
+  cash-out, dispute, payout ya gaza = severity 3 + Telegram DM zuwa
+  admin; escrow an cika, webhook na deposit ya gaza, rahoton mai
+  amfani = severity 2; sabbin masu amfani 25/50/75/100 = digest).
+  `GET /api/ops/ping-status` yana nuna adadi kawai, babu bayanan
+  mai amfani.
+- **Money reconciliation:** kowane awa ana duba ledger, kullum ana
+  daukar Paystack balance (karatu kawai). Idan akwai bambanci da ba
+  a bayyana ba, ana tada severity 3. Ba ya taba canza balance.
+- **Stuck-money watchdog:** kowane awa ana neman cash-out da ya
+  wuce awa 12, dispute da ya yi shiru awa 48, escrow da babu
+  delivery kwana 7. Fadakarwa kawai; sakonnin da aka tsara
+  (Turanci/Hausa) ba a aika su kai tsaye.
+- **Backups:** kullum ana backup na SQLite cikin aminci, gzip +
+  SHA-256, kwafi mai rufaffen age a wajen VM, da restore drill
+  kowane mako (Lahadi 04:00 WAT). Plaintext backup ba ya barin VM.
+- **Fraud flags:** ana yi wa asusun banki iri daya, deposit zuwa
+  cash-out da sauri, da matsalar referral alama kawai domin admin
+  ya duba. Babu automatic ban ko daskare kudi. Ba a tattara lambar
+  waya, don haka babu phone badge.
+- **Digest & KPI:** digest kullum 08:00 WAT, KPI kowane Litinin
+  08:30 WAT (`deploy/ops-digest.py`, karatu kawai). "Real" users
+  ba su hada test/demo ba; adadin tracker zuwa 100 ya hada demo,
+  ana rubuta shi daban.
+- **Synthetic health check:** kowane awa ana duba health, login,
+  jobs/landing/fees, ping-status, kwanakin SSL, disk da RAM;
+  email idan yanayi ya canza kawai. Ba ya restart komai.
+- **Deploy safety:** `deploy/deploy.sh` + `deploy/smoke.sh` —
+  backup kafin deploy, ajiye tsohon binary/dist, smoke test, da
+  rollback daya idan ya gaza. Ba a maido database a rollback.
+- **Job-match alerts:** sabon aiki yana dacewa da freelancers da
+  suka yarda da skill dinsu nan take; ba a aika sanarwa sau biyu.
+  Telegram ga wadanda suka hada account kuma suka kunna
+  notifications kawai.
+- **Activation segments:** adadin rukuni ga admin kawai da
+  tsarin sako na Turanci/Hausa. Ba a aika komai ga masu amfani
+  ba tare da izinin operator ba.
+- **Trust signals:** badge na `bank_verified` da `first_escrow`
+  ana lissafa su a lokacin karatu; bank details ba sa fitowa.
+- **Telegram admin commands:** `/ops`, `/pending`, `/users` ga
+  admin a private chat kawai; adadi kawai, karatu kawai, babu
+  umarnin kudi.
+- **Tsaron admin money:** release/refund na Paystack na bukatar
+  admin, origin check, rate limit, step-up auth da dalili a
+  rubuce; ana ajiye pending state kafin kiran waje, kuma ana
+  gyara desync cikin aminci. Admin ba zai yi aiki a contract
+  dinsa ba. Bukatar API mai canzawa da cookie ba tare da
+  Origin/Referer na wannan site ba ana kin ta. Fayilolin
+  sirri ana sake duba mallaka a kowane request.
+
+### Shawarar architecture (KC-03/05/06)
+
+- **Single instance da gangan:** Go process daya + SQLite (WAL)
+  a karamin VM daya ya isa a yanzu. Rate limiter da scheduler na
+  cikin memory suna daukar instance daya ne.
+- **Iyakar SQLite an yarda da ita:** mai rubutu daya a lokaci
+  daya, babu horizontal scaling. Postgres + Redis sai kafin
+  multi-instance deployment.
+- **Password:** bcrypt DefaultCost (10), kimanin 73 ms a gwaji.
+  Argon2id da rehash-on-login shi ne shirin gaba; babu canji mai
+  rushewa yanzu.
+
 ## Gudu
 
 ```bash

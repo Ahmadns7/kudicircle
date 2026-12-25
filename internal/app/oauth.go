@@ -832,6 +832,7 @@ SELECT ?,?,?,(SELECT CASE WHEN COUNT(*)=0 THEN 1 ELSE 0 END FROM users),?,dateti
 	s.autoFollowOnSignup(id, name)
 	_, _ = s.ensureReferralCode(id)
 	s.recordSecurityEventReq(r, id, "oauth_signup", "Account created with "+p.Label)
+	s.checkOpsSignupMilestone()
 	if verified == 0 && prof.Email != "" && validEmail(prof.Email) {
 		if token, err := s.issueAuthToken(id, "verify", verifyTTL); err == nil {
 			sendAuthEmail(prof.Email, "Verify your KudiCircle email", s.baseURL(r)+"/?verify="+token)
