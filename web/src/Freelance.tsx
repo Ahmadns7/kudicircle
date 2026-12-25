@@ -7,6 +7,7 @@ import { ReportBlockMenu, StepUpPrompt, stepUpReady } from './Trust'
 import { isStepUpCancelled, useStepUp } from './StepUp'
 import { useI18n } from './i18n'
 import { SaveSearchForm, SavedSearchesPanel } from './Engage'
+import { budgetBucket, track } from './analytics'
 import { VideoPicker, VideoPlayer } from './Video'
 import { DisputeEvidence } from './Autopilot'
 
@@ -1253,7 +1254,8 @@ function JobsTab({ me, goProfile, openChat, goMine, openJobId }: {
   me: Me; goProfile: (id: number) => void; goMine: () => void; openJobId?: number
   openChat: (u: { id: number; name: string; username: string; avatarUrl: string }) => void
 }) {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
+  const ha = lang === 'ha'
   const [savedReload, setSavedReload] = useState(0)
   const [jobs, setJobs] = useState<Job[]>([])
   const [mine, setMine] = useState<Job[]>([])
@@ -1282,12 +1284,21 @@ function JobsTab({ me, goProfile, openChat, goMine, openJobId }: {
   return (
     <div>
       <div className={`${card} mb-5`}>
-        <h2 className="font-extrabold text-slate-900 dark:text-white">{t('jobs.postJob')}</h2>
-        <input aria-label="Job title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder={t('jobs.jobTitle')} className={`${input} mt-3`} />
+        <h2 className="font-extrabold text-slate-900 dark:text-white">{ha ? 'Saka aikinka na farko — kyauta, escrow zai kare kuɗinka' : 'Post your first job — free, escrow protects your money'}</h2>
+        <div className="mt-3 flex flex-wrap gap-2" aria-label={ha ? 'Misalan aiki' : 'Job templates'}>
+          {(ha
+            ? [['Logo & branding', 'Logo da branding'], ['Website', 'Shafin yanar gizo'], ['Social media', 'Kafofin sada zumunta'], ['Writing', 'Rubutu'], ['Video editing', 'Gyaran bidiyo']]
+            : [['Logo & branding', 'Logo & branding'], ['Website', 'Website'], ['Social media', 'Social media'], ['Writing', 'Writing'], ['Video editing', 'Video editing']]
+          ).map(([skill, label]) => (
+            <button key={skill} type="button" className={chip} onClick={() => { track('job_post_start', { lang, template: skill }); setForm((f) => ({ ...f, title: f.title || label, skills: skill })) }}>{label}</button>
+          ))}
+        </div>
+        <input aria-label="Job title" value={form.title} onFocus={() => track('job_post_start', { lang })} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder={ha ? 'Me kake buƙatar a yi maka? Misali: Logo na shagon burodi, ₦25,000, kwana 3.' : 'What do you need done? e.g. Logo for my bakery, ₦25,000, 3 days.'} className={`${input} mt-3`} />
         <textarea aria-label="Job description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder={t('jobs.describeWork')} rows={3} className={`${input} mt-2`} />
+        <p className="mt-2 text-sm font-semibold text-slate-600 dark:text-slate-400">{ha ? 'Za ka biya cikin escrow ne kawai idan ka amince da tayin ma\'aikaci. Ba ka gamsu da aikin ba? Ka kai ƙara don binciken admin.' : 'You only pay into escrow when you accept a proposal. Not happy with delivery? Dispute for admin review.'}</p>
         <div className="mt-2 flex flex-wrap gap-2">
           <input aria-label="Skills" value={form.skills} onChange={(e) => setForm({ ...form, skills: e.target.value })} placeholder={t('jobs.skills')} className="min-w-0 flex-1 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
-          <input aria-label="Budget in naira" inputMode="decimal" value={form.budget} onChange={(e) => setForm({ ...form, budget: e.target.value })} placeholder={t('jobs.budget')} className="max-w-full w-36 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
+          <input aria-label="Budget in naira" inputMode="decimal" value={form.budget} onChange={(e) => setForm({ ...form, budget: e.target.value })} placeholder={ha ? 'Kasafin kuɗi (₦) misali 25000' : 'Budget (₦) e.g. 25000'} className="max-w-full w-36 rounded-2xl border border-slate-300 px-4 py-2.5 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800" />
           <input aria-label="Deadline" type="date" value={form.deadline} onChange={(e) => setForm({ ...form, deadline: e.target.value })} className="rounded-2xl border border-slate-300 px-4 py-2.5 dark:border-slate-700 dark:bg-slate-800" />
         </div>
         <button disabled={!form.title.trim() || !form.budget} className={`${btn} mt-3`} onClick={async () => {
@@ -1296,6 +1307,7 @@ function JobsTab({ me, goProfile, openChat, goMine, openJobId }: {
               method: 'POST',
               body: JSON.stringify({ title: form.title, description: form.description, skills: form.skills.split(',').map((s) => s.trim()).filter(Boolean), budget: form.budget, deadline: form.deadline }),
             })
+            track('job_post_complete', { lang, budget_bucket: budgetBucket(Number(form.budget)) })
             setForm({ title: '', description: '', skills: '', budget: '', deadline: '' }); await load()
           } catch (e) { err(e) }
         }}>{t('jobs.postJobBtn')}</button>

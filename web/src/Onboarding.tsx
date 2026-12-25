@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { PasswordField, api, btn, btnGhost, card, chip, input, toast } from './ui'
 import { useI18n, type I18nKey } from './i18n'
+import { track } from './analytics'
 
 // Onboarding checklist + guided empty states (growth).
 // Checklist state comes from GET /api/me/onboarding, which derives every
@@ -124,7 +125,10 @@ export function OnboardingChecklist({ onNavigate }: {
 
   async function act(step: Step) {
     if (step.target === 'set_password') { void openPasswordForm(); return }
+    track('checklist_step', { step: step.key, lang })
+    if (step.key === 'freelancer_profile') { window.location.assign('/settings/profile'); return }
     if (step.target === 'verify') {
+      track('verify_resend_click', { lang, surface: 'checklist' })
       setBusy(step.key)
       try {
         const r = await api<{ message: string }>('/api/auth/resend-verification', { method: 'POST' })
@@ -202,7 +206,7 @@ export function OnboardingChecklist({ onNavigate }: {
               <span className={`block font-bold ${step.done
                 ? 'text-green-700 line-through decoration-green-400 dark:text-green-300'
                 : 'text-slate-900 dark:text-white'}`}>
-                {lang === 'ha' && step.key in STEP_ICON ? t(`onb.step.${step.key}` as I18nKey) : step.label}
+                {step.key in STEP_ICON ? t(`onb.step.${step.key}` as I18nKey) : step.label}
               </span>
               {!step.done && <span className="block text-xs text-slate-500">{step.hint}</span>}
             </span>

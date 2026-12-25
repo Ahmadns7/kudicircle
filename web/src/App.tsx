@@ -1,4 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { track } from './analytics'
 import { EmptyState, ErrorBoundary, InfiniteSentinel, OUTBOX_FLUSHED_EVENT, OutboxIndicator, PullIndicator, NAVIGATE_EVENT, ProfileLink, openProfile, ToastProvider, UNAUTHORIZED_EVENT, type NavTarget, ViewSkeleton, act, api, btn, card, chip, enqueueOutbox, input, isNetworkError, responsiveImg, toast, useInfiniteList, usePullToRefresh } from './ui'
 import { LanguageProvider, LanguageToggle, syncLanguageFromServer, useI18n, type I18nKey } from './i18n'
 import { GuidedEmptyState, OnboardingChecklist, undismissOnboarding, type FreelanceTarget, type OnboardingTarget } from './Onboarding'
@@ -1097,9 +1098,11 @@ function AppInner() {
       {me.emailVerified === false && (
         <div className="mx-auto mt-4 flex max-w-6xl flex-wrap items-center gap-3 px-5">
           <p className="flex-1 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">
-            Please verify your email address — check your inbox (and spam) for the verification link.
+            {lang === 'ha'
+              ? 'Mataki ɗaya ya rage: tabbatar da imel ɗinka. Membobin da aka tabbatar za su iya saka aiki, jera hidima da fitar da kuɗi. Duba inbox da spam — saƙo daga KudiCircle. Ba ka samu ba? Sake aikawa.'
+              : "One tap left: verify your email. Verified members can post jobs, list services and cash out. Check inbox + spam/promotions — link from KudiCircle. Didn't get it? Resend."}
           </p>
-          <button className={chip} onClick={async () => { try { const r = await api<{ message: string }>('/api/auth/resend-verification', { method: 'POST' }); toast(r.message, 'success') } catch (e) { toast(e instanceof Error ? e.message : 'Could not resend', 'error') } }}>Resend link</button>
+          <button className="min-h-11 shrink-0 rounded-full bg-amber-700 px-5 py-2.5 font-bold text-white hover:bg-amber-600" onClick={async () => { track('verify_resend_click', { lang, surface: 'banner' }); try { const r = await api<{ message: string }>('/api/auth/resend-verification', { method: 'POST' }); toast(r.message, 'success') } catch (e) { toast(e instanceof Error ? e.message : 'Could not resend', 'error') } }}>{lang === 'ha' ? 'Sake aikawa' : 'Resend'}</button>
         </div>
       )}
       <main id="main-content" tabIndex={-1} {...pullRefresh.handlers} className={`mx-auto grid max-w-6xl gap-5 px-3 pt-4 pb-[calc(6.75rem+env(safe-area-inset-bottom))] outline-none sm:px-5 md:pb-24 md:pt-6 lg:gap-6 ${view.kind === 'messages' ? 'lg:grid-cols-[minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1fr)_320px]'}`}>

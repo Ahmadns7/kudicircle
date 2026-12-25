@@ -3,6 +3,7 @@ import { act, api, btn, input, type ApiError } from './ui'
 import { LanguageToggle, useI18n } from './i18n'
 import { ProviderIcon } from './oauthIcons'
 import { loginWithPasskey, passkeysSupported } from './passkey'
+import { funnelProps, track } from './analytics'
 
 export type AuthUser = {
   id: number; email?: string; emailVerified?: boolean; name: string; username: string
@@ -291,7 +292,7 @@ export function AuthScreen({ onAuthed, initialMode = 'login', onModeChange }: {
   useEffect(() => {
     if (!verifyToken) return
     api('/api/auth/verify-email', { method: 'POST', body: JSON.stringify({ token: verifyToken }) })
-      .then(() => setNotice('Email verified — you can sign in now.'))
+      .then(() => { track('verify_complete', { lang }); setNotice('Email verified — you can sign in now.') })
       .catch((e) => setError(e instanceof Error ? e.message : 'Verification failed'))
     window.history.replaceState({}, '', window.location.pathname)
   }, [verifyToken])
@@ -367,6 +368,7 @@ export function AuthScreen({ onAuthed, initialMode = 'login', onModeChange }: {
     setError(''); setNotice(''); setBusy(true)
     try {
       if (mode === 'signup') {
+        track('signup_start', { method: 'email', ...funnelProps(lang) })
         if (password !== confirm) throw new Error('Passwords do not match')
         const user = await api<AuthUser>('/api/auth/signup', {
           method: 'POST',
@@ -376,6 +378,7 @@ export function AuthScreen({ onAuthed, initialMode = 'login', onModeChange }: {
             ...(referralCode.trim() ? { referralCode: referralCode.trim() } : {}), ...botFields(),
           }),
         })
+        track('signup_complete', { method: 'email', ...funnelProps(lang) })
         try { window.sessionStorage.removeItem(REFERRAL_STORAGE_KEY) } catch { /* private mode */ }
         setReferralCode('')
         onAuthed(user)
