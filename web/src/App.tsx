@@ -28,6 +28,7 @@ const loadPlatform = () => import('./Platform')
 const loadMessages = () => import('./Messages')
 const loadPeople = () => import('./People')
 const loadProfile = () => import('./Profile')
+const loadProfileSettings = () => import('./ProfileSettings')
 const loadStories = () => import('./Stories')
 const loadBadges = () => import('./Badges')
 const loadFun = () => import('./Fun')
@@ -67,6 +68,7 @@ const KeyboardShortcutsHelp = lazy(() => loadPlatform().then((m) => ({ default: 
 const MessagesPage = lazy(loadMessages)
 const PeoplePage = lazy(loadPeople)
 const ProfilePage = lazy(() => loadProfile().then((m) => ({ default: m.ProfilePage })))
+const ProfileSettingsPage = lazy(loadProfileSettings)
 const StoryTray = lazy(() => loadStories().then((m) => ({ default: m.StoryTray })))
 const PublicJobs = lazy(() => loadPublicPages().then((m) => ({ default: m.PublicJobs })))
 const NotFound = lazy(() => loadPublicPages().then((m) => ({ default: m.NotFound })))
@@ -146,6 +148,13 @@ function authRouteOf(pathname: string): 'login' | 'signup' | null {
   return null
 }
 
+/** Profile settings: /settings/profile (signed-in; logged-out
+ *  visitors get the landing/auth flow and land here after sign-in
+ *  only via the header avatar / More entry). */
+function isProfileSettingsRoute(pathname: string): boolean {
+  return /^\/settings\/profile\/?$/.test(pathname)
+}
+
 /** Public open-jobs board: /jobs. */
 function isJobsRoute(pathname: string): boolean {
   return /^\/jobs\/?$/.test(pathname)
@@ -155,19 +164,19 @@ function isJobsRoute(pathname: string): boolean {
  *  server returns the shell with HTTP 404 and we render NotFound. */
 function isKnownRoute(pathname: string): boolean {
   return pathname === '/' || authRouteOf(pathname) !== null || isJobsRoute(pathname) || /^\/(freelancers|services)\/?$/.test(pathname)
-    || isPeopleRoute(pathname) || parseProfileRoute(pathname) !== null
+    || isPeopleRoute(pathname) || parseProfileRoute(pathname) !== null || isProfileSettingsRoute(pathname)
     || /^\/share\/(jobs|services)\/\d+\/?$/.test(pathname)
     || /^\/share\/profile\/[A-Za-z0-9_]+\/?$/.test(pathname)
 }
 
-type View = { kind: 'home' } | { kind: 'messages' } | { kind: 'people' } | { kind: 'groups' } | { kind: 'group'; group: Group } | { kind: 'profile'; userId: number; username?: string } | { kind: 'saved' } | { kind: 'search'; q: string } | { kind: 'events' } | { kind: 'marketplace' } | { kind: 'freelance' } | { kind: 'wallet' } | { kind: 'admin' } | { kind: 'fees' } | { kind: 'more'; tab: string }
+type View = { kind: 'home' } | { kind: 'messages' } | { kind: 'people' } | { kind: 'groups' } | { kind: 'group'; group: Group } | { kind: 'profile'; userId: number; username?: string } | { kind: 'saved' } | { kind: 'search'; q: string } | { kind: 'events' } | { kind: 'marketplace' } | { kind: 'freelance' } | { kind: 'wallet' } | { kind: 'admin' } | { kind: 'fees' } | { kind: 'more'; tab: string } | { kind: 'profileSettings' }
 
 /** Warm the lazy chunk for a view before navigation (item 2). */
 function prefetchView(v: View) {
   const loaders: Partial<Record<View['kind'], () => Promise<unknown>>> = {
     home: loadStories, messages: loadMessages, people: loadPeople,
     freelance: loadFreelance, wallet: loadFreelance, admin: loadMasterAdmin,
-    fees: loadAdminOps, profile: loadProfile,
+    fees: loadAdminOps, profile: loadProfile, profileSettings: loadProfileSettings,
   }
   if (v.kind === 'more') {
     const tabLoaders: Record<string, () => Promise<unknown>> = {
@@ -361,7 +370,11 @@ function AppInner() {
     // the current URL until the profile page resolves it and replaces
     // it (onProfileResolved). Navigating to the URL already shown
     // (boot, back button) never stacks another history entry.
-    if (v.kind === 'people') {
+    if (v.kind === 'profileSettings') {
+      if (!isProfileSettingsRoute(window.location.pathname)) {
+        window.history.pushState(null, '', '/settings/profile')
+      }
+    } else if (v.kind === 'people') {
       if (!isPeopleRoute(window.location.pathname)) {
         window.history.pushState(null, '', '/people')
       }
@@ -395,6 +408,21 @@ function AppInner() {
       : peopleRef.current.find((person) => person.id === id)
     void go({ kind: 'profile', userId: id, username: known?.username })
   }, [go])
+
+  // The ONLY sign-out path in the shell: Profile Settings danger
+  // zone, behind its confirmation dialog. The header avatar opens
+  // settings and must never log anyone out (25 Dec 2026 bug: the
+  // mobile header's unlabelled power glyph was an instant logout).
+  const doLogout = useCallback(async () => {
+    await act(() => api('/api/auth/logout', { method: 'POST' }), 'Could not sign out on the server')
+    meRef.current = null
+    setShowNotifs(false)
+    setAuthMode(null); setMe(null)
+    if (window.location.pathname !== '/') {
+      window.history.replaceState(null, '', '/')
+    }
+    setView({ kind: 'home' })
+  }, [])
 
   // Tap-navigation bus: badges, cards, mentions, logs anywhere in the
   // app dispatch NAVIGATE_EVENT; the shell routes to the relevant page.
@@ -451,7 +479,7 @@ function AppInner() {
       group: view.kind === 'group' ? view.group.name : 'Group',
       profile: view.kind === 'profile' && view.username ? `@${view.username}` : 'Profile',
       saved: 'Saved posts', search: 'Search', events: 'Events', marketplace: 'Marketplace',
-      freelance: 'Freelance', wallet: 'Wallet', admin: 'Admin', fees: 'Fees',
+      freelance: 'Freelance', wallet: 'Wallet', admin: 'Admin', fees: 'Fees', profileSettings: 'Profile settings',
       more: view.kind === 'more' ? (MORE_TAB_LABELS[view.tab]?.replace(/^\S+ /, '') ?? 'More') : 'More',
     }
     document.title = `${titles[view.kind] ?? 'KudiCircle'} · KudiCircle`
@@ -556,6 +584,8 @@ function AppInner() {
           ? meRef.current
           : peopleRef.current.find((person) => person.username.toLowerCase() === route)
         void go({ kind: 'profile', userId: known?.id ?? 0, username: route })
+      } else if (isProfileSettingsRoute(path)) {
+        void go({ kind: 'profileSettings' })
       } else if (isPeopleRoute(path)) {
         void go({ kind: 'people' })
       } else if (auth || path === '/') {
@@ -622,6 +652,9 @@ function AppInner() {
           // Already signed in: /login and /signup go home.
           window.history.replaceState(null, '', '/')
           void act(() => loadPosts({ kind: 'home' }), 'Could not load your feed')
+        } else if (isProfileSettingsRoute(window.location.pathname)) {
+          clearShareTarget()
+          void go({ kind: 'profileSettings' })
         } else if (peopleRoute) {
           clearShareTarget()
           void go({ kind: 'people' })
@@ -805,10 +838,10 @@ function AppInner() {
         onPosted={async () => { await loadPosts(view) }} />
     : null
   const postSection = !me ? null
-    : postsLoading && !['groups', 'events', 'marketplace', 'freelance', 'wallet', 'admin', 'fees', 'messages', 'more', 'people'].includes(view.kind)
+    : postsLoading && !['groups', 'events', 'marketplace', 'freelance', 'wallet', 'admin', 'fees', 'messages', 'more', 'people', 'profileSettings'].includes(view.kind)
       ? <ViewSkeleton label="Loading posts…" />
       : <>
-          {!['groups', 'search', 'events', 'marketplace', 'freelance', 'wallet', 'admin', 'fees', 'messages', 'more', 'people'].includes(view.kind) && (
+          {!['groups', 'search', 'events', 'marketplace', 'freelance', 'wallet', 'admin', 'fees', 'messages', 'more', 'people', 'profileSettings'].includes(view.kind) && (
             <PostList me={me} posts={posts}
               groupContext={view.kind === 'group' ? { groupId: view.group.id, myRole: view.group.myRole ?? '' } : undefined}
               listKey={`${view.kind}-${view.kind === 'group' ? view.group.id : view.kind === 'profile' ? view.userId : ''}`}
@@ -1043,12 +1076,17 @@ function AppInner() {
             <span aria-hidden="true">🔎</span>
           </a>
           <div className="order-6 shrink-0 md:order-5"><LanguageToggle compact /></div>
-          <button type="button" aria-label="View my profile" onClick={() => goProfile(me.id)} className="order-7 hidden min-h-11 min-w-0 items-center gap-2 rounded-full text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 md:order-6 md:flex"><Avatar user={me} size="h-8 w-8" /><span className="max-w-32 truncate">{me.name}</span>{staffRole && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-950">{staffRole === 'master' ? 'master admin' : staffRole}</span>}</button>
-          <button onClick={async () => {
-            await act(() => api('/api/auth/logout', { method: 'POST' }), 'Could not sign out on the server')
-            meRef.current = null
-            setAuthMode(null); setMe(null)
-          }} aria-label={t('nav.signOut')} title={t('nav.signOut')} className="order-4 grid min-h-11 min-w-11 shrink-0 place-items-center rounded-full px-2 py-1.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-100/80 hover:text-slate-900 sm:px-3.5 md:order-7 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"><span aria-hidden="true" className="sm:hidden">⏻</span><span className="hidden sm:inline">{t('nav.signOut')}</span></button>
+          {/* Profile avatar = Profile Settings, every screen size.
+              Never a logout: sign-out lives in settings' danger zone
+              behind a confirmation (25 Dec 2026 logout bug). */}
+          <button type="button" aria-label="Profile settings" title="Profile settings"
+            aria-current={view.kind === 'profileSettings' ? 'page' : undefined}
+            onClick={() => go({ kind: 'profileSettings' })} {...prefetchProps({ kind: 'profileSettings' })}
+            className={`order-4 flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-full text-sm font-semibold transition hover:bg-slate-100/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 md:order-6 md:justify-start md:px-1.5 dark:hover:bg-slate-800 ${view.kind === 'profileSettings' ? 'ring-2 ring-amber-500' : ''}`}>
+            <Avatar user={me} size="h-9 w-9" />
+            <span className="hidden max-w-32 truncate md:inline">{me.name}</span>
+            {staffRole && <span className="hidden rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-700 lg:inline dark:bg-amber-950">{staffRole === 'master' ? 'master admin' : staffRole}</span>}
+          </button>
         </div>
       </header>
 
@@ -1186,6 +1224,15 @@ function AppInner() {
               onResolved={onProfileResolved} onMeUpdated={mergeMe} />
             </Suspense></ErrorBoundary>
           )}
+          {view.kind === 'profileSettings' && (
+            <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading profile settings…" />}>
+              <ProfileSettingsPage me={me} onMeUpdated={mergeMe}
+                onViewProfile={() => goProfile(me.id)}
+                onOpenSecurity={() => void go({ kind: 'more', tab: 'security' })}
+                onOpenNotifications={() => void go({ kind: 'more', tab: 'settings' })}
+                onLogout={doLogout} />
+            </Suspense></ErrorBoundary>
+          )}
           {view.kind === 'saved' && <h1 className="mb-6 text-2xl font-extrabold text-slate-900 dark:text-white">Saved posts</h1>}
           {view.kind === 'search' && <SearchView q={view.q} posts={posts} goProfile={goProfile} />}
 
@@ -1269,6 +1316,7 @@ function moreCategories(me: User, isStaff: boolean, staffRole: string | null): M
       desc: 'You, your badges, security and settings',
       items: [
         { id: 'my-profile', icon: '👤', label: 'My profile', desc: 'Posts, about, referrals & manage', keywords: 'me account page wall', target: profile },
+        { id: 'profile-settings', icon: '⚙️', label: 'Profile settings', desc: 'Photo, name, bio, privacy, language, log out', keywords: 'edit profile avatar cover username headline bio privacy sign out logout account', target: { kind: 'profileSettings' } },
         { id: 'readme', icon: '📄', label: 'Profile README', desc: 'Edit the README on your profile', keywords: 'markdown about bio', target: profile },
         { id: 'badges', icon: '🏅', label: 'Badges', desc: 'Your badges & the full gallery', keywords: 'achievements awards founder', target: { kind: 'more', tab: 'badges' } },
         { id: 'verified', icon: '✓', label: 'Verified badge', desc: 'How verification works', keywords: 'trust identity check', target: { kind: 'more', tab: 'verified' } },
@@ -1537,7 +1585,7 @@ function MobileNav({ view, meId, meUsername, go, msgUnread }: { view: View; meId
     { label: t('nav.wallet'), icon: '👛', target: { kind: 'wallet' }, active: view.kind === 'wallet' },
     { label: t('nav.market'), icon: '🛍️', target: { kind: 'marketplace' }, active: view.kind === 'marketplace' },
     { label: t('nav.more'), icon: '✦', target: { kind: 'more', tab: 'menu' }, active: view.kind === 'more' || view.kind === 'people' || view.kind === 'admin' },
-    { label: t('nav.profile'), icon: '👤', target: { kind: 'profile', userId: meId, username: meUsername }, active: view.kind === 'profile' && (view.userId === meId || view.username === meUsername.toLowerCase()) },
+    { label: t('nav.profile'), icon: '👤', target: { kind: 'profile', userId: meId, username: meUsername }, active: view.kind === 'profileSettings' || (view.kind === 'profile' && (view.userId === meId || view.username === meUsername.toLowerCase())) },
   ]
   return (
     <nav aria-label="Mobile" className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200/70 bg-white/92 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden dark:border-slate-800 dark:bg-slate-950/92">
