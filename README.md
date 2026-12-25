@@ -30,7 +30,11 @@ SQLite storage, single binary deployment.
   `TRUST_PROXY=true` to trust `X-Forwarded-For`/`CF-Connecting-IP` for
   rate limiting (the cookie `Secure` flag already honours
   `X-Forwarded-Proto`, e.g. behind the Cloudflare tunnel)
-- Profiles: name, bio, location, status/mood, avatar upload, online presence
+- Profiles: name, bio, location, status/mood, avatar upload, online presence,
+  and a dedicated Profile Settings page (`/settings/profile`, header avatar
+  or More → Profile settings) for photos, headline, links, per-section
+  privacy, language and account links; log out lives there behind a
+  confirmation, never on the header icon
   (active within 5 minutes), profile pages with wall comments (guestbook),
   a GitHub-style profile README (safe markdown, Write/Preview, templates),
   and badges — Founder/Admin standout for staff, earnable badges for admins

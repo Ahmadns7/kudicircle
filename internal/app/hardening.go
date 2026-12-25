@@ -323,7 +323,7 @@ func safeJoin(root, rel string) (string, bool) {
 	return full, true
 }
 
-var spaRouteRe = regexp.MustCompile(`^/(login|signup|jobs|people|freelancers|services)/?$|^/@[A-Za-z0-9_]+/?$|^/profile/[A-Za-z0-9_]+/?$`)
+var spaRouteRe = regexp.MustCompile(`^/(login|signup|jobs|people|freelancers|services)/?$|^/settings/profile/?$|^/@[A-Za-z0-9_]+/?$|^/profile/[A-Za-z0-9_]+/?$`)
 
 // isKnownSPARoute reports whether path is a real client-side route.
 // Everything else extensionless is a genuine 404 (the SPA renders its

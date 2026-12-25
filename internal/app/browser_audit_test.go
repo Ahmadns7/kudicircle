@@ -16,12 +16,12 @@ import (
 )
 
 func TestKnownSPARoutes(t *testing.T) {
-	for _, path := range []string{"/", "/login", "/signup/", "/jobs", "/people", "/@ahmad_dev", "/profile/ahmad_dev"} {
+	for _, path := range []string{"/", "/login", "/signup/", "/jobs", "/people", "/@ahmad_dev", "/profile/ahmad_dev", "/settings/profile", "/settings/profile/"} {
 		if !isKnownSPARoute(path) {
 			t.Errorf("%s should be a known SPA route", path)
 		}
 	}
-	for _, path := range []string{"/nope", "/login/extra", "/jobs/123", "/@bad-name", "/admin", "/share/jobs/1"} {
+	for _, path := range []string{"/nope", "/login/extra", "/jobs/123", "/@bad-name", "/admin", "/share/jobs/1", "/settings", "/settings/other"} {
 		if isKnownSPARoute(path) {
 			t.Errorf("%s should NOT be a known SPA route (must 404)", path)
 		}
