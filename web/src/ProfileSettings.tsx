@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { UNAUTHORIZED_EVENT, ViewSkeleton, api, btn, btnDanger, btnGhost, card, chip, input, responsiveImg, toast } from './ui'
 import { LanguageToggle, useI18n } from './i18n'
 import type { MePatch } from './Profile'
+import { track } from './analytics'
 
 // Professional Profile Settings page (/settings/profile).
 //
@@ -274,7 +275,7 @@ export default function ProfileSettingsPage({ me, onMeUpdated, onViewProfile, on
         bio: fresh.form.bio, location: fresh.form.location,
         status: fresh.form.status, avatarUrl: fresh.avatarUrl,
       })
-      toast(L.saved, 'success')
+      track('profile_complete', { fields_filled_count: [form.headline, form.skills, form.bio, form.location].filter((v) => v && String(v).trim()).length }); toast(L.saved, 'success')
     } catch (e) {
       const message = e instanceof Error ? e.message : 'Could not save your profile settings'
       setError(message)

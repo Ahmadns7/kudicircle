@@ -2,6 +2,8 @@ import { Suspense, lazy, useEffect, useState, useSyncExternalStore } from 'react
 import { clearInstallPrompt, getInstallPrompt, subscribeInstallPrompt } from './install'
 import { btnBase, card, responsiveImg } from './ui'
 import { VerifiedBadgePage } from './Trust'
+import { LanguageToggle, useI18n } from './i18n'
+import { funnelProps, track } from './analytics'
 
 const FeesPage = lazy(() => import('./AdminOps').then((m) => ({ default: m.FeesPage })))
 const TestimonialsWall = lazy(() => import('./Autopilot').then((m) => ({ default: m.TestimonialsWall })))
@@ -201,7 +203,7 @@ function FreelancerCard({ f, preview, onSignup }: { f: LandingFreelancer; previe
           <p className="truncate text-xs text-slate-500 dark:text-slate-400">@{f.username}{f.online ? ' · online now' : ''}</p>
         </div>
         {f.featured && <span className="shrink-0 rounded-full bg-amber-700 px-2.5 py-1 text-[11px] font-bold text-white">Featured</span>}
-        {preview && <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-500 dark:bg-slate-800">Sample</span>}
+        {(preview || f.username.startsWith('demo_')) && <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-500 dark:bg-slate-800">Illustration</span>}
       </div>
       {f.headline && <p className="mt-3 text-sm leading-relaxed">{f.headline}</p>}
       <SkillChips skills={f.skills} />
@@ -224,7 +226,7 @@ function ServiceCard({ s, preview, onSignup }: { s: LandingService; preview: boo
       <div className="flex items-start justify-between gap-2">
         <h3 className="font-extrabold leading-snug text-slate-900 dark:text-white">{s.title}</h3>
         {s.featured && <span className="shrink-0 rounded-full bg-amber-700 px-2.5 py-1 text-[11px] font-bold text-white">Featured</span>}
-        {preview && <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-500 dark:bg-slate-800">Sample</span>}
+        {(preview || s.username.startsWith('demo_')) && <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-500 dark:bg-slate-800">Illustration</span>}
       </div>
       <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">by {s.freelancer} · @{s.username}</p>
       {s.description && <p className="mt-2 line-clamp-3 text-sm leading-relaxed">{s.description}</p>}
@@ -302,6 +304,10 @@ function InstallBanner() {
 }
 
 export default function Landing({ onSignup, onLogin, onJobs }: { onSignup: () => void; onLogin: () => void; onJobs?: () => void }) {
+  const { lang } = useI18n()
+  const ha = lang === 'ha'
+  useEffect(() => { track('landing_view', funnelProps(lang)) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const signup = (cta: string) => { track('cta_click', { cta_id: cta, ...funnelProps(lang) }); onSignup() }
   const [data, setData] = useState<LandingData | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [showFees, setShowFees] = useState(false)
@@ -351,7 +357,8 @@ export default function Landing({ onSignup, onLogin, onJobs }: { onSignup: () =>
                 link is in the desktop nav above. */}
             <a href="/verify" aria-label="Verify transaction" title="Verify transaction" className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-full hover:bg-slate-100 active:scale-[0.98] xl:hidden dark:hover:bg-slate-800"><span aria-hidden="true">🔎</span></a>
             <button type="button" onClick={onLogin} aria-label="Log in to KudiCircle" className="inline-flex min-h-11 items-center rounded-full px-2.5 py-2 text-sm font-bold text-slate-800 hover:bg-slate-100 min-[400px]:px-4 dark:text-white dark:hover:bg-slate-800">Log in</button>
-            <button type="button" onClick={onSignup} className={`${btnPrimary} px-3.5 min-[400px]:px-6`}>Join free</button>
+            <LanguageToggle compact />
+            <button type="button" onClick={() => signup('header_signup')} className={`${btnPrimary} px-3.5 min-[400px]:px-6`}>{ha ? 'Shiga kyauta' : 'Join free'}</button>
           </div>
         </div>
       </header>
@@ -370,29 +377,21 @@ export default function Landing({ onSignup, onLogin, onJobs }: { onSignup: () =>
                 Live — wallet &amp; escrow, contract payments via Paystack
               </p>
               <h1 id="hero-heading" className="mt-5 text-4xl font-extrabold leading-[1.08] tracking-tight text-slate-900 sm:text-5xl dark:text-white">
-                Your circle. Your hustle. <span className="bg-gradient-to-r from-amber-500 to-orange-600 bg-clip-text text-transparent">One KudiCircle.</span>
+                {ha ? <>Ɗauki ma'aikata. Karɓi kuɗinka lafiya. <span className="bg-gradient-to-r from-amber-500 to-orange-600 bg-clip-text text-transparent">KudiCircle ɗaya.</span></>
+                    : <>Hire freelancers. Get paid safely. <span className="bg-gradient-to-r from-amber-500 to-orange-600 bg-clip-text text-transparent">One KudiCircle.</span></>}
               </h1>
               <p className="mt-5 max-w-xl text-base leading-relaxed sm:text-lg">
-                KudiCircle is a social network and freelancing marketplace in one place:
-                post and join groups with your people, hire trusted freelancers or sell your
-                own services, and pay through a wallet with escrow holding funds safely
-                until the work is done.
+                {ha ? "Kasuwar aikin kai ta Najeriya: saka aiki ko sayar da hidimarka, yi hira da Turanci ko Hausa, escrow zai riƙe kuɗin har sai an amince da aikin."
+                    : "Nigeria's social freelancing marketplace: post a job or sell your service, chat in English or Hausa, and escrow holds the money until work is approved."}
               </p>
               <div className="mt-7 flex flex-wrap gap-3">
-                <button type="button" onClick={onSignup} aria-label="Create free account to get started" className={`${btnPrimary} px-7 py-3 text-base`}>Create free account</button>
-                <button type="button" onClick={onLogin} aria-label="Log in to your account" className={`${btnGhost} px-7 py-3 text-base`}>Log in</button>
+                <button type="button" onClick={() => signup('hero_signup')} aria-label="Create free account to get started" className={`${btnPrimary} px-7 py-3 text-base`}>{ha ? 'Shiga kyauta — minti 2' : 'Join free — 2 minutes'}</button>
+                <a href="/jobs" onClick={(e) => { track('cta_click', { cta_id: 'hero_jobs', ...funnelProps(lang) }); if (onJobs) { e.preventDefault(); onJobs() } }} className={`${btnGhost} inline-flex items-center px-7 py-3 text-base`}>{ha ? 'Duba ayyukan da ke buɗe' : 'Browse open jobs'}</a>
               </div>
-              <p className="mt-4 text-sm font-semibold">
-                <a href="/jobs" onClick={onJobs ? (e) => { e.preventDefault(); onJobs() } : undefined}
-                  className="inline-flex min-h-11 items-center text-amber-700 underline-offset-2 hover:underline dark:text-amber-400">
-                  💼 Browse open jobs — no account needed
-                </a>
+              <p className="mt-4 text-sm font-semibold text-slate-600 dark:text-slate-400">
+                {ha ? 'Shiga kyauta · Escrow a kowane oda · Za ka ga kuɗin hidima kafin biya · Fitar da kuɗi zuwa bankinka'
+                    : 'Free to join · Escrow on every order · Fees shown before you pay · Cash out to your bank'}
               </p>
-              <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold text-slate-600 dark:text-slate-400">
-                <li>✓ Free to join</li>
-                <li>✓ Escrow on every order</li>
-                <li>✓ Works on any phone</li>
-              </ul>
               <p className="mt-5 text-sm text-slate-500 dark:text-slate-400">
                 Built by{' '}
                 <a href="https://mercurealtechsolutions.gt.tc" target="_blank" rel="noreferrer"
@@ -403,44 +402,43 @@ export default function Landing({ onSignup, onLogin, onJobs }: { onSignup: () =>
               </p>
             </div>
 
-            {/* Hero art: composed mock cards, inline SVG/CSS only. */}
-            <div aria-hidden="true" className="relative mx-auto w-full max-w-md lg:max-w-none">
-              <svg viewBox="0 0 100 100" className="absolute -right-4 -top-10 h-40 w-40 opacity-25 sm:h-56 sm:w-56" focusable="false">
+            {/* Real founder card (QW1): no mock testimonials or balances. */}
+            <div className="relative mx-auto w-full max-w-md lg:max-w-none">
+              <svg viewBox="0 0 100 100" aria-hidden="true" className="absolute -right-4 -top-10 h-40 w-40 opacity-25 sm:h-56 sm:w-56" focusable="false">
                 <circle cx="50" cy="50" r="46" fill="none" stroke="#f59e0b" strokeWidth="2" strokeDasharray="4 5" />
                 <circle cx="50" cy="50" r="32" fill="none" stroke="#ea580c" strokeWidth="2" />
               </svg>
               <div className={`${card} animate-fade-up relative`}>
                 <div className="flex items-center gap-3">
-                  <span className="grid h-11 w-11 place-items-center rounded-full bg-amber-100 font-extrabold text-amber-700 dark:bg-amber-950 dark:text-amber-300">A</span>
-                  <div>
-                    <p className="font-extrabold text-slate-900 dark:text-white">Adaeze sells design</p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">@adaeze · in Designers Hub</p>
+                  {(() => { const f = data?.freelancers.find((x) => x.username === 'sadiqahmadnasir7'); const av = f ? safeAvatar(f.avatarUrl) : ''; return av
+                    ? <img src={av} alt="Ahmad Nasir Sadiq" width={56} height={56} loading="lazy" decoding="async" className="h-14 w-14 shrink-0 rounded-full object-cover" />
+                    : <span aria-hidden="true" className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-amber-100 text-xl font-extrabold text-amber-700 dark:bg-amber-950 dark:text-amber-300">A</span> })()}
+                  <div className="min-w-0">
+                    <p className="font-extrabold text-slate-900 dark:text-white">Ahmad Nasir Sadiq</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">{ha ? 'Wanda ya kafa KudiCircle · Kano' : 'Founder · Kano'} · @sadiqahmadnasir7</p>
                   </div>
-                  <span className="ml-auto rounded-full bg-green-100 px-2.5 py-1 text-[11px] font-bold text-green-700 dark:bg-green-950 dark:text-green-300">● online</span>
                 </div>
-                <p className="mt-3 text-sm leading-relaxed">Just delivered a brand pack for a new bakery in the circle. Escrow released, five stars. Who is next?</p>
-                <p className="mt-3 text-xs font-semibold text-slate-500 dark:text-slate-400">❤️ 48 · Comments (12) · ★ 5.0</p>
+                <p className="mt-3 text-sm leading-relaxed">
+                  {ha ? "Na gina KudiCircle domin ma'aikatan Hausa da Turanci su sami aiki kuma su karɓi kuɗinsu lafiya — escrow zai riƙe kuɗin har sai an amince da aikin."
+                      : 'I built KudiCircle so Hausa and English freelancers can find work and get paid safely — escrow holds the money until work is approved.'}
+                </p>
+                <a href="/@sadiqahmadnasir7" className="mt-3 inline-flex min-h-11 items-center text-sm font-bold text-amber-700 underline-offset-2 hover:underline dark:text-amber-400">
+                  {ha ? 'Duba bayanin wanda ya kafa shi ›' : 'View founder profile ›'}
+                </a>
               </div>
-              <div className={`${card} animate-float relative ml-6 mt-4 sm:ml-16`}>
-                <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                  <svg viewBox="0 0 24 24" className="h-5 w-5 text-amber-500" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" focusable="false">
+              <div className={`${card} relative ml-6 mt-4 sm:ml-16`}>
+                <p className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5 text-amber-500" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" focusable="false">
                     <path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6Z" /><path d="m9 11.5 2.2 2.2L15.5 9.5" />
                   </svg>
-                  Escrow · 
+                  Escrow
+                  <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold normal-case tracking-normal text-slate-500 dark:bg-slate-800">{ha ? 'Misali ne — yadda KudiCircle ke aiki' : 'Illustration — how KudiCircle works'}</span>
                 </p>
-                <p className="mt-2 text-2xl font-extrabold text-slate-900 dark:text-white">₦25,000.00 held safely</p>
-                <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
-                  <div className="h-full w-2/3 rounded-full bg-gradient-to-r from-amber-400 to-orange-600" />
-                </div>
-                <p className="mt-2 text-xs font-semibold text-slate-500 dark:text-slate-400">Milestone 2 of 3 delivered — awaiting client approval</p>
-              </div>
-              <div className={`${card} relative mt-4 flex items-center gap-3 sm:mr-16`}>
-                <Logo size="h-10 w-10 shrink-0" />
-                <p className="text-sm">
-                  <span className="block font-extrabold text-slate-900 dark:text-white">Wallet balance</span>
-                  <span className="text-slate-500 dark:text-slate-400">Live via Paystack · every movement recorded</span>
-                </p>
-                <span className="ml-auto font-extrabold text-slate-900 dark:text-white">₦80,500</span>
+                <ol className="mt-3 space-y-1.5 text-sm font-semibold">
+                  <li>1. {ha ? 'Abokin ciniki ya biya cikin escrow' : 'Client pays into escrow'}</li>
+                  <li>2. {ha ? "Ma'aikaci ya yi aikin" : 'Freelancer delivers the work'}</li>
+                  <li>3. {ha ? 'An amince, an saki kuɗin' : 'Approved — money is released'}</li>
+                </ol>
               </div>
             </div>
           </div>
@@ -459,6 +457,10 @@ export default function Landing({ onSignup, onLogin, onJobs }: { onSignup: () =>
                     <span aria-hidden="true" className="text-xs font-bold text-amber-700 dark:text-amber-400">View ›</span>
                   </a>
                 ))}
+                <p className="col-span-2 mt-1 text-sm font-semibold text-slate-600 sm:col-span-4 dark:text-slate-400">
+                  {ha ? `Da'irar farko: membobi ${stats.users} cikin 100 na farko sun shiga. Membobin farko za su sami lambar girmamawa ta Early Adopter.`
+                      : `Founding circle: ${stats.users} of first 100 members joined. Early members get the Early Adopter badge.`}
+                </p>
               </dl>
             </div>
           )}
@@ -584,7 +586,7 @@ export default function Landing({ onSignup, onLogin, onJobs }: { onSignup: () =>
                 escrow, with contract payments protected by Paystack.
               </p>
               <div className="mt-7 flex flex-wrap justify-center gap-3">
-                <button type="button" onClick={onSignup} aria-label="Create free account and join your circle"
+                <button type="button" onClick={() => signup('footer_signup')} aria-label="Create free account and join your circle"
                   className="inline-flex min-h-11 items-center justify-center rounded-full bg-white px-7 py-3 text-base font-bold text-orange-700 transition hover:bg-amber-50">
                   Create free account
                 </button>
