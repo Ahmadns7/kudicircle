@@ -833,7 +833,7 @@ export function WalletView({ me }: { me: Me }) {
               {searchingTxs
                 ? 'Searching your 100 most recent transactions…'
                 : 'Searched your 100 most recent transactions.'}
-              <button type="button" className={smallBtn + ' kc-compact min-h-7 px-2 text-[11px]'}
+              <button type="button" className={smallBtn + ' min-h-11 px-3 text-[11px]'}
                 onClick={() => setTxQuery('')}>Clear search</button>
             </p>
           )}

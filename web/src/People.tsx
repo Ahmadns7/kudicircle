@@ -299,7 +299,7 @@ export default function PeoplePage({ me, openChat, goProfile, refreshSide }: {
                   <div className="flex items-start gap-3">
                     <button type="button" aria-label={`View ${person.name}'s profile`}
                       onClick={() => goProfile(person.id)}
-                      className="kc-compact shrink-0 rounded-full">
+                      className="kc-compact -m-1.5 shrink-0 rounded-full p-1.5">
                       <PersonAvatar person={person} />
                     </button>
                     <div className="min-w-0 flex-1">
