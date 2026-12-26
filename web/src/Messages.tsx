@@ -5,6 +5,7 @@ import { ReportBlockMenu } from './Trust'
 import { CallButton } from './Autopilot'
 import { useI18n } from './i18n'
 import { GuidedEmptyState } from './Onboarding'
+import { TranslateButton } from './Translate'
 
 // Dedicated Messages page (Messenger-style): conversation list is its own
 // full page on mobile; opening a thread swaps to a full-screen view with a
@@ -940,7 +941,7 @@ export default function MessagesPage({ me, initialPeer, onInitialPeerConsumed, g
                       ))}
                       {m.deleted
                         ? <em className="opacity-70">Message deleted</em>
-                        : m.body && <span className={hasMedia ? 'block px-2 pb-1 pt-1.5' : undefined}>{m.body}</span>}
+                         : m.body && <><span className={hasMedia ? 'block px-2 pb-1 pt-1.5' : undefined}>{m.body}</span><TranslateButton text={m.body} context="message" /></>}
                       {(m.editedAt || m.pinned) && !m.deleted && (
                         <span className={`mt-0.5 block text-[11px] ${hasMedia ? 'px-2 pb-1' : ''} ${mine ? 'text-amber-100' : 'text-slate-500'}`}>
                           {m.editedAt ? 'edited' : ''}{m.editedAt && m.pinned ? ' · ' : ''}{m.pinned ? '📌 pinned' : ''}

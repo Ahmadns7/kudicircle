@@ -7,6 +7,7 @@ import type { MePatch } from './Profile'
 import { ReportBlockMenu, VerifiedBadgePage } from './Trust'
 import type { ChatPeer } from './Messages'
 import { VideoPicker, VideoPlayer, type VideoRef } from './Video'
+import { TranslateButton } from './Translate'
 
 // Code-split (item 2 audit): every heavy view is its own chunk —
 // Freelance/Wallet, Auth, Landing, Admin/Growth/AdminOps, Security,
@@ -1845,7 +1846,7 @@ function PostList({ me, posts, reload, goProfile, empty, listKey = '', groupCont
             ? <EditPost post={p} done={async () => { setEditFor(null); await reload() }} />
             : <>
               {p.title && <h2 className="mt-4 text-xl font-extrabold text-slate-900 dark:text-white">{p.title}</h2>}
-              {p.body && <p className="mt-3 whitespace-pre-wrap break-words leading-relaxed"><RichText text={p.body} /></p>}
+              {p.body && <><p className="mt-3 whitespace-pre-wrap break-words leading-relaxed"><RichText text={p.body} /></p><TranslateButton text={p.body} context="post" /></>}
               {p.imageUrl && <img src={p.imageUrl} {...responsiveImg(p.imageUrl)} alt={p.title ? `Photo for ${p.title}` : `Photo shared by ${p.author}`} loading="lazy" decoding="async" className="mt-4 aspect-[16/10] max-h-[28rem] w-full rounded-2xl object-cover" />}
               {p.videoUrl && <VideoPlayer src={p.videoUrl} poster={p.videoPosterUrl} label={`Video shared by ${p.author}`} className="mt-4" />}
               {p.sharedPost && <SharedEmbed post={p.sharedPost} goProfile={goProfile} meId={me.id} />}
