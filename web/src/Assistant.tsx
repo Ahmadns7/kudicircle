@@ -22,8 +22,8 @@ function KudiAvatar({ className = 'h-10 w-10' }: { className?: string }) {
 }
 
 const SUGGESTIONS: Record<string, string[]> = {
-  en: ['How does escrow work?', 'What are the fees?', 'How do I verify a transaction?', 'How do I earn badges?', 'How do I hire a freelancer?', 'Is the money real?'],
-  ha: ['Yaya escrow ke aiki?', 'Menene cajin kuɗi?', 'Yaya zan tabbatar da mu\'amala?', 'Yaya zan samu badges?', 'Yaya zan ɗauki freelancer?', 'Kuɗin na gaske ne?'],
+  en: ['How does escrow work?', 'My wallet balance', 'My escrow status', 'My proposals', 'What are the fees?', 'Cash out stuck'],
+  ha: ['Yaya escrow ke aiki?', 'Balance dina nawa ne?', 'Matsayin escrow dina', 'Proposals dina', 'Menene cajin kuɗi?', 'Cash out ya makale'],
 }
 
 // --- Compact safe markdown for dialogue cards ---------------------------
@@ -212,11 +212,27 @@ export default function AssistantWidget() {
     setMsgs((m) => [...m, { id: idRef.current++, role: 'user', content: q, at: Date.now() }])
     setBusy(true)
     try {
-      const res = await api<{ answer: string; suggestions?: string[] }>('/api/assistant/chat', {
-        method: 'POST',
-        body: JSON.stringify({ message: q, lang, history }),
-      })
-      setMsgs((m) => [...m, { id: idRef.current++, role: 'assistant', content: res.answer, at: Date.now() }])
+      // Signed-in support agent first (own-account read-only tools +
+      // tickets); raw fetch so a guest 401 falls back to public FAQ
+      // without firing the global unauthorized handler.
+      type SupportRes = { answer: string; suggestions?: string[]; ticketId?: number }
+      let res: SupportRes | null = null
+      try {
+        const r = await fetch('/api/support/chat', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: q, lang, history }),
+        })
+        if (r.ok) res = (await r.json()) as SupportRes
+      } catch { /* fall through to public assistant */ }
+      if (!res) {
+        res = await api<SupportRes>('/api/assistant/chat', {
+          method: 'POST',
+          body: JSON.stringify({ message: q, lang, history }),
+        })
+      }
+      const content = res.ticketId ? `${res.answer}\n\n🎫 Ticket #${res.ticketId}` : res.answer
+      setMsgs((m) => [...m, { id: idRef.current++, role: 'assistant', content, at: Date.now() }])
       if (res.suggestions?.length) setSuggestions(res.suggestions)
     } catch {
       setMsgs((m) => [...m, {
@@ -240,8 +256,8 @@ export default function AssistantWidget() {
   }
 
   const greeting = ha
-    ? 'Sannu! Ni **Kudi** ne, mataimakin KudiCircle.\n\nTambaye ni game da:\n- Escrow da kuɗaɗe\n- Badges da ayyuka\n- Ƙungiyoyi da tabbatar da mu\'amala'
-    : 'Sannu! I\'m **Kudi**, your KudiCircle assistant.\n\nAsk me about:\n- Escrow and fees\n- Badges and jobs\n- Groups and verifying a transaction'
+    ? 'Sannu! Ni **Kudi** ne, mataimakin AI na KudiCircle.\n\nTambaye ni game da:\n- Escrow da kuɗaɗe\n- Wallet/escrow/jobs ɗinka (idan ka shiga)\n- Matsalar kuɗi — zan buɗe ticket ga admin'
+    : 'Sannu! I\'m **Kudi**, KudiCircle\'s AI support assistant.\n\nAsk me about:\n- Escrow and fees\n- Your wallet/escrow/jobs (signed in, read-only)\n- Money problems — I\'ll open a ticket for the admin'
 
   const assistantCard = (m: Msg) => (
     <div key={m.id} className="msg-in flex items-start gap-2.5">
@@ -372,7 +388,7 @@ export default function AssistantWidget() {
               </button>
             </form>
             <p className="px-4 pb-3 text-center text-[11px] text-slate-500 dark:text-slate-400">
-              {ha ? 'Kudi na iya yin kuskure. Ba ya shiga asusu ko motsa kuɗi.' : 'Kudi can make mistakes. It cannot access accounts or move money.'}
+              {ha ? 'Kudi mataimakin AI ne, na iya yin kuskure. Ba ya motsa kuɗi ko neman password/OTP.' : 'Kudi is an AI assistant and can make mistakes. It never moves money or asks for passwords/OTPs.'}
             </p>
           </div>
         </div>,

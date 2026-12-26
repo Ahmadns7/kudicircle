@@ -623,6 +623,12 @@ func (s *Server) dispatchTelegramCommand(ctx context.Context, msg *tgMessage, cm
 		s.telegramDailyReply(ctx, msg, link)
 	case "fees":
 		_ = s.telegramSend(ctx, msg.Chat.ID, s.telegramFeesText(), s.keyboardFor(link != nil, private))
+	case "support":
+		if !private {
+			_ = s.telegramSend(ctx, msg.Chat.ID, "🛟 Support is private — message me directly: @"+s.telegramBotUsername(), nil)
+			return
+		}
+		s.telegramSupportReply(ctx, msg, arg, link)
 	case "ask":
 		if !private {
 			return
@@ -732,6 +738,7 @@ func (s *Server) telegramHelpText() string {
 📱 Mini App button below opens KudiCircle in Telegram
 💬 In any chat, type @%s jobs — or paste a KC-TXN ID — to share inline
 🤖 /ask — ask Kudi anything (EN/Hausa), or just type
+🛟 /support — support agent: own wallet/escrow/jobs (linked), tickets for money problems
 🔔 /link — connect your account for alerts
 👛 /balance · 🔐 /escrow · 🔗 /refer — linked accounts
 🔕 /stop — pause notifications

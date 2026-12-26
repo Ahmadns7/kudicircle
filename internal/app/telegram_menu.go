@@ -56,6 +56,7 @@ var telegramPublicMenuFallback = []tgBotCommand{
 	{Command: "escrow", Description: "Escrow status (linked)"},
 	{Command: "fees", Description: "Current fees"},
 	{Command: "ask", Description: "Ask Kudi (EN/Hausa)"},
+	{Command: "support", Description: "Support agent (EN/Hausa)"},
 	{Command: "link", Description: "Link your account"},
 	{Command: "stop", Description: "Pause notifications"},
 }
