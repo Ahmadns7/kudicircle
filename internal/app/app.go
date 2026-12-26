@@ -458,7 +458,7 @@ CREATE TABLE IF NOT EXISTS shouts(
 	if err := s.migrateGrowth(); err != nil {
 		return err
 	}
-	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migrateGroups, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage, s.migrateProfile, s.migrateStories, s.migrateVideo, s.migratePerf, s.migrateAbuse, s.migrateTxnRefs, s.migrateEscrowAdmin, s.migrateBadges, s.migrateMaster, s.migrateAutoFollow, s.migrateFun, s.migrateOAuth, s.migrateAuditFixes, s.migrateTelegram, s.migrateTelegram2, s.migrateTelegramChannel, s.migrateTelegramWelcome, s.migrateAffiliate, s.migratePasskeys, s.migrateExtras, s.migrateChatMedia, s.migrateAnalytics, s.migrateReferralPlan, s.migrateOpsEvents, s.migrateMoneyRecon, s.migrateFraudFlags} {
+	for _, m := range []func() error{s.migrateSecurity2, s.migrateDiscovery, s.migrateWork2, s.migrateSocial2, s.migrateGroups, s.migratePlatform, s.migrateTrust58, s.migrateOnboarding, s.migrateAdminOps, s.migrateEngage, s.migrateProfile, s.migrateStories, s.migrateVideo, s.migratePerf, s.migrateAbuse, s.migrateTxnRefs, s.migrateEscrowAdmin, s.migrateBadges, s.migrateMaster, s.migrateAutoFollow, s.migrateFun, s.migrateOAuth, s.migrateAuditFixes, s.migrateTelegram, s.migrateTelegram2, s.migrateTelegramChannel, s.migrateTelegramWelcome, s.migrateAffiliate, s.migratePasskeys, s.migrateExtras, s.migrateChatMedia, s.migrateAnalytics, s.migrateReferralPlan, s.migrateOpsEvents, s.migrateMoneyRecon, s.migrateFraudFlags, s.migrateSupport} {
 		if err := m(); err != nil {
 			return err
 		}
@@ -612,6 +612,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerTrustBadgesRoutes(mux)     // trust signals (trust_badges.go)
 	s.registerSitemapRoutes(mux)         // dynamic sitemap.xml (sitemap.go)
 	s.registerTranslateRoutes(mux)       // content translation ha/yo/ig/pcm/en (translate.go)
+	s.registerSupportRoutes(mux)         // support agent: tools+tickets (support_agent.go)
 	mux.HandleFunc("GET /uploads/", s.serveUpload)
 	mux.Handle("/", s.static())
 	return s.securityHeaders(s.apiGuard(mux))

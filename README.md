@@ -256,8 +256,12 @@ Contract escrow payments are processed via Paystack — see above.
   notifications, group commands, inline search, Mini App groundwork) and
   the @KudiCircleJobs channel, where new open jobs are posted; following
   the channel is an optional onboarding step that earns Kudi Points
-- Ask Kudi: in-site AI assistant with a curated KudiCircle knowledge base
-  (English/Hausa), grounded answers, no access to private account data
+- Ask Kudi / support agent: in-site AI assistant + Telegram `/support`
+  with a curated KudiCircle knowledge base (English/Hausa). Signed-in
+  (or Telegram-linked) users can check their own wallet, jobs, proposals,
+  escrow and profile read-only; money/dispute problems open a support
+  ticket and alert admins. It never moves money, bans/freezes anyone, or
+  asks for passwords/OTPs/bank details
 - Fun hub: daily check-in streaks, quiz, bonus wheel, weekly challenges
   and a leaderboard using non-withdrawable Kudi Points
 
