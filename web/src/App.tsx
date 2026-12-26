@@ -1261,7 +1261,7 @@ function AppInner() {
             <ul className="mt-3 space-y-3">
               {people.map((person) => (
                 <li key={person.id} className="flex items-center gap-3">
-                  <button className="kc-compact shrink-0 rounded-full" aria-label={`View ${person.name}'s profile`} onClick={() => goProfile(person.id)}><Avatar user={person} size="h-9 w-9" /></button>
+                  <button className="kc-compact -m-1.5 shrink-0 rounded-full p-1.5" aria-label={`View ${person.name}'s profile`} onClick={() => goProfile(person.id)}><Avatar user={person} size="h-9 w-9" /></button>
                   <span className="min-w-0 flex-1">
                     <button onClick={() => goProfile(person.id)} className="block truncate font-semibold text-slate-900 dark:text-white">{person.name}</button>
                     <span className="block truncate text-xs text-slate-500">@{person.username}{person.status ? ` · ${person.status}` : ''}{person.online ? ' · online' : ''}</span>
@@ -1816,7 +1816,7 @@ function PostList({ me, posts, reload, goProfile, empty, listKey = '', groupCont
         return (
         <article key={p.id} className={`${card} list-in kc-cv`}>
           <div className="flex items-center gap-3">
-            <button className="kc-compact shrink-0 rounded-full" aria-label={`View ${p.author}'s profile`} onClick={() => goProfile(p.authorId)}><Avatar user={{ name: p.author, avatarUrl: p.authorAvatar }} /></button>
+            <button className="kc-compact -m-1.5 shrink-0 rounded-full p-1.5" aria-label={`View ${p.author}'s profile`} onClick={() => goProfile(p.authorId)}><Avatar user={{ name: p.author, avatarUrl: p.authorAvatar }} /></button>
             <div className="min-w-0 flex-1">
               <button onClick={() => goProfile(p.authorId)} className="font-bold text-slate-900 dark:text-white">{p.author}</button>
               <ProfileLink userId={p.authorId} username={p.authorUsername} name={p.author} className="ml-1.5 text-xs text-slate-500">@{p.authorUsername}</ProfileLink>
@@ -1939,7 +1939,7 @@ function SharedEmbed({ post, goProfile, meId }: { post: Post; goProfile: (id: nu
   return (
     <div className="mt-4 rounded-2xl border border-slate-200 p-4 dark:border-slate-800">
       <div className="flex items-center gap-2.5">
-        <button className="kc-compact shrink-0 rounded-full" aria-label={`View ${post.author}'s profile`} onClick={() => goProfile(post.authorId)}><Avatar user={{ name: post.author, avatarUrl: post.authorAvatar }} size="h-8 w-8" /></button>
+        <button className="kc-compact -m-1.5 shrink-0 rounded-full p-1.5" aria-label={`View ${post.author}'s profile`} onClick={() => goProfile(post.authorId)}><Avatar user={{ name: post.author, avatarUrl: post.authorAvatar }} size="h-8 w-8" /></button>
         <span className="min-w-0 flex-1 text-sm">
           <button onClick={() => goProfile(post.authorId)} className="font-bold text-slate-900 dark:text-white">{post.author}</button>
           <ProfileLink userId={post.authorId} username={post.authorUsername} name={post.author} className="ml-1.5 text-xs text-slate-500">@{post.authorUsername}</ProfileLink><span className="text-xs text-slate-500"> · {post.createdAt} UTC</span>

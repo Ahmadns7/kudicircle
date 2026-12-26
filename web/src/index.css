@@ -303,14 +303,31 @@ p, li, td, th, dd, dt, span, div, h1, h2, h3 { overflow-wrap: anywhere; }
 @media (max-width: 639px) {
   input, select, textarea { font-size: 16px; }
 }
-/* Touch devices: every tappable control is at least 44px tall,
-   except .kc-compact controls whose visual size is the design
-   (badge chips, switch toggles, avatar/camera buttons) — inflating
-   those to 44px breaks the layouts they sit in. Primary actions
-   keep the full 44px hit area. */
+/* Touch devices: every tappable control has a 44px hit area.
+   .kc-compact controls (badge chips, switch toggles, avatar/camera
+   buttons) keep their visual size and get an invisible centred
+   44px hit area instead — inflating them breaks their layouts.
+   Inline/standalone links get the same invisible vertical hit area
+   (py-2/-my-2 equivalent) so paragraph flow is unchanged.
+   Checkbox/radio rows are 44px tall via their label. */
 @media (pointer: coarse) {
   button:not(.kc-compact), select, [role="button"]:not(.kc-compact), summary { min-height: 44px; }
+  .kc-compact:not(.absolute) { position: relative; }
+  .kc-compact::after {
+    content: ""; position: absolute; left: 50%; top: 50%;
+    width: max(100%, 44px); height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+  a[href] { position: relative; }
+  a[href]::after {
+    content: ""; position: absolute; left: 0; right: 0; top: 50%;
+    height: max(100%, 44px); transform: translateY(-50%);
+  }
   input[type="checkbox"], input[type="radio"] { min-width: 24px; min-height: 24px; }
+  label:has(> input[type="checkbox"]), label:has(> input[type="radio"]),
+  label:has(input[type="checkbox"]), label:has(input[type="radio"]) {
+    min-height: 44px; align-items: center;
+  }
 }
 /* Very small phones: reclaim padding so content keeps breathing room. */
 @media (max-width: 360px) {
