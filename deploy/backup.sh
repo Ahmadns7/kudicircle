@@ -468,10 +468,15 @@ if [ -n "$OFFVM_TARGET" ]; then
 fi
 
 # --- rotation: keep the newest RETENTION_COUNT backup sets ------------------
-# A "set" is one database backup (circle-<token>.db.gz, or legacy
-# circle-<token>.db / .db.unverified) plus the uploads archives and
-# checksum sidecars sharing its <token>. Only files matching this
-# script's own naming scheme are ever deleted.
+# A "set" is one daily database backup made by this script
+# (circle-YYYYMMDDTHHMMSSZ.db.gz, or the same timestamped token with a
+# legacy .db / .db.unverified suffix) plus the uploads archives and
+# checksum sidecars sharing its token. The token must start with a
+# digit: pre-deploy/manual snapshots such as circle-pre-*.db live in
+# the same directory but are NOT daily backups. They must never count
+# toward retention (lexically, "circle-pre" sorts after "circle-2026",
+# so counting them once rotated out every real daily backup) and this
+# script must never delete them.
 delete_set() {
   local db_file="$1" base token f
   base="$(basename "$db_file")"
@@ -516,12 +521,14 @@ if [ "$RETENTION_COUNT" -eq 0 ]; then
   log "count rotation disabled (RETENTION_COUNT=0)"
 else
   # Newest first: the UTC timestamp in the name sorts chronologically.
+  # Digit-leading token only, so circle-pre-*.db snapshots are excluded
+  # from both the count and deletion (see rotation note above).
   mapfile -t DB_BACKUPS < <(
     find "$BACKUP_DIR" -maxdepth 1 -type f \
-      \( -name 'circle-*.db.gz' -o -name 'circle-*.db' \
-         -o -name 'circle-*.db.unverified' \) -print | sort -r
+      \( -name 'circle-[0-9]*.db.gz' -o -name 'circle-[0-9]*.db' \
+         -o -name 'circle-[0-9]*.db.unverified' \) -print | sort -r
   )
-  log "rotation: keeping newest $RETENTION_COUNT backup set(s); ${#DB_BACKUPS[@]} present"
+  log "rotation: keeping newest $RETENTION_COUNT daily backup set(s); ${#DB_BACKUPS[@]} present"
   if [ "${#DB_BACKUPS[@]}" -gt "$RETENTION_COUNT" ]; then
     for old in "${DB_BACKUPS[@]:$RETENTION_COUNT}"; do
       delete_set "$old"
@@ -533,20 +540,22 @@ fi
 if [ -n "$RETENTION_DAYS" ] && [ "$RETENTION_DAYS" -gt 0 ]; then
   RETENTION_MINUTES=$((RETENTION_DAYS * 1440))
   log "also rotating backups older than $RETENTION_DAYS day(s) in $BACKUP_DIR"
+  # Digit-leading timestamp token only: age rotation likewise never
+  # touches circle-pre-*.db snapshots or other manual files.
   find "$BACKUP_DIR" -maxdepth 1 -type f \
-    \( -name 'circle-*.db.gz' -o -name 'circle-*.db.gz.sha256' \
-       -o -name 'circle-*.db' -o -name 'circle-*.db.sha256' \
-       -o -name 'circle-*.db.unverified' \
-       -o -name 'circle-*.db.unverified.sha256' \
-       -o -name 'uploads-*.tar.gz' -o -name 'uploads-*.tar.gz.sha256' \
-       -o -name 'private_uploads-*.tar.gz' \
-       -o -name 'private_uploads-*.tar.gz.sha256' \
-       -o -name 'circle-*.age' -o -name 'circle-*.age.sha256' \
-       -o -name 'circle-*.enc' -o -name 'circle-*.enc.sha256' \
-       -o -name 'uploads-*.age' -o -name 'uploads-*.age.sha256' \
-       -o -name 'uploads-*.enc' -o -name 'uploads-*.enc.sha256' \
-       -o -name 'private_uploads-*.age' -o -name 'private_uploads-*.age.sha256' \
-       -o -name 'private_uploads-*.enc' -o -name 'private_uploads-*.enc.sha256' \) \
+    \( -name 'circle-[0-9]*.db.gz' -o -name 'circle-[0-9]*.db.gz.sha256' \
+       -o -name 'circle-[0-9]*.db' -o -name 'circle-[0-9]*.db.sha256' \
+       -o -name 'circle-[0-9]*.db.unverified' \
+       -o -name 'circle-[0-9]*.db.unverified.sha256' \
+       -o -name 'uploads-[0-9]*.tar.gz' -o -name 'uploads-[0-9]*.tar.gz.sha256' \
+       -o -name 'private_uploads-[0-9]*.tar.gz' \
+       -o -name 'private_uploads-[0-9]*.tar.gz.sha256' \
+       -o -name 'circle-[0-9]*.age' -o -name 'circle-[0-9]*.age.sha256' \
+       -o -name 'circle-[0-9]*.enc' -o -name 'circle-[0-9]*.enc.sha256' \
+       -o -name 'uploads-[0-9]*.age' -o -name 'uploads-[0-9]*.age.sha256' \
+       -o -name 'uploads-[0-9]*.enc' -o -name 'uploads-[0-9]*.enc.sha256' \
+       -o -name 'private_uploads-[0-9]*.age' -o -name 'private_uploads-[0-9]*.age.sha256' \
+       -o -name 'private_uploads-[0-9]*.enc' -o -name 'private_uploads-[0-9]*.enc.sha256' \) \
     -mmin +"$RETENTION_MINUTES" -print -delete |
     while IFS= read -r deleted; do
       log "rotated out (age): $deleted"
