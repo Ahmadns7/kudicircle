@@ -611,6 +611,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerActivationRoutes(mux)      // activation segments, no sending (activation_segments.go)
 	s.registerTrustBadgesRoutes(mux)     // trust signals (trust_badges.go)
 	s.registerSitemapRoutes(mux)         // dynamic sitemap.xml (sitemap.go)
+	s.registerTranslateRoutes(mux)       // content translation ha/yo/ig/pcm/en (translate.go)
 	mux.HandleFunc("GET /uploads/", s.serveUpload)
 	mux.Handle("/", s.static())
 	return s.securityHeaders(s.apiGuard(mux))

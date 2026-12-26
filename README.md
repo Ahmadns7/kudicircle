@@ -235,6 +235,16 @@ Contract escrow payments are processed via Paystack — see above.
 
 ## Latest additions (Dec 2026)
 
+- Content translation: signed-in users can tap **🌐 Translate** on
+  posts, jobs/services and messages to read them in Hausa, Yoruba,
+  Igbo, Nigerian Pidgin or English (source auto-detected, original
+  always one tap away). Text is sent to a translation provider only
+  after that tap; public translations are cached by content hash,
+  private message translations are not cached. Providers: Gemini
+  when `GEMINI_API_KEY` is configured in the server environment,
+  otherwise keyless MyMemory (Hausa/Yoruba/Igbo/English, limited
+  anonymous quota) with a keyless fallback for Nigerian Pidgin.
+
 - Social sign-in: Google and GitHub live (Facebook/X supported in code,
   enabled when their OAuth keys are configured), with secure account
   linking and a set-password step in onboarding for social signups

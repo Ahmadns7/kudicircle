@@ -10,6 +10,7 @@ import { SaveSearchForm, SavedSearchesPanel } from './Engage'
 import { budgetBucket, track } from './analytics'
 import { VideoPicker, VideoPlayer } from './Video'
 import { DisputeEvidence } from './Autopilot'
+import { TranslateButton } from './Translate'
 
 // All Market UI is a separate chunk, loaded when Freelance first opens
 // (a static import of any Market export would defeat the split).
@@ -1219,7 +1220,7 @@ function ServicesTab({ me, goProfile, focusServiceId, goMine, goJobs }: { me: Me
             <p className="text-xl font-extrabold text-slate-900 dark:text-white">{naira(sv.priceKobo)}
               {sv.featured && <span className="ml-2 rounded-full bg-amber-700 px-2 py-0.5 text-[11px] font-bold text-white">Featured</span>}</p>
             <h3 className="mt-1 font-bold text-slate-900 dark:text-white">{sv.title}</h3>
-            <p className="mt-1 text-sm">{sv.description}</p>
+            <p className="mt-1 text-sm">{sv.description}</p><TranslateButton text={sv.description} context="job" />
             <p className="mt-2 text-xs text-slate-500">{sv.deliveryDays}-day delivery · {sv.skills.join(', ')}</p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <button onClick={() => goProfile(sv.freelancerId)} className="text-sm font-semibold">{sv.freelancer}</button>
@@ -1367,7 +1368,7 @@ function JobsTab({ me, goProfile, openChat, goMine, openJobId }: {
             <p className="text-lg font-extrabold text-slate-900 dark:text-white">{naira(j.budgetKobo)}
               {j.featured && <span className="ml-2 rounded-full bg-amber-700 px-2 py-0.5 text-[11px] font-bold text-white">Featured</span>}</p>
             <h3 className="mt-1 font-bold text-slate-900 dark:text-white">{j.title}</h3>
-            <p className="mt-1 text-sm">{j.description}</p>
+            <p className="mt-1 text-sm">{j.description}</p><TranslateButton text={j.description} context="job" />
             <p className="mt-2 text-xs text-slate-500">{j.skills.join(', ')}{j.deadline ? ` · deadline ${j.deadline}` : ''} · {j.proposalCount} proposals</p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <button onClick={() => goProfile(j.clientId)} className="text-sm font-semibold">{j.client}</button>
@@ -1420,7 +1421,7 @@ function JobDetail({ me, job, close, reload, openChat, goMine }: {
           <button className={chip} onClick={close} aria-label={`Close job ${job.title}`}>Close</button>
         </span>
       </div>
-      <p className="mt-2 text-sm">{job.description}</p>
+      <p className="mt-2 text-sm">{job.description}</p><TranslateButton text={job.description} context="job" />
       {job.status === 'open' && (
         <div className="mt-3">
           <ShareButtons path={`/share/jobs/${job.id}`} label="Share this job"
