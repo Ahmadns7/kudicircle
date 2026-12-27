@@ -1,7 +1,19 @@
 User-agent: *
 Allow: /
+# Rendering only: public landing data + guest session probe
+# (200 {"user":null} for guests). API responses also send
+# X-Robots-Tag: noindex, so they never index standalone.
+Allow: /api/public/landing$
+Allow: /api/public/testimonials$
+Allow: /api/me$
 Disallow: /api/
-Disallow: /uploads/
+# Public profile/post/service images + videos, so Googlebot can render
+# pages that embed them. Private DM/delivery/evidence files live in
+# private_uploads/ and are never under /uploads/. Upload responses send
+# X-Robots-Tag: noindex, so crawling for rendering does not put
+# user media (incl. friends/only-me post images sharing this folder)
+# into image search.
+Allow: /uploads/
 Disallow: /admin
 Disallow: /wallet
 Disallow: /messages

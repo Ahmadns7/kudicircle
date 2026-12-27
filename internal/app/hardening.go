@@ -92,6 +92,10 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 			// with a deliberate public policy (the landing payload)
 			// override this with their own Cache-Control.
 			h.Set("Cache-Control", "private, no-store")
+			// robots.txt allows the public landing/testimonials and
+			// guest /api/me fetches so Googlebot can render the page;
+			// noindex keeps every API response out of the index itself.
+			h.Set("X-Robots-Tag", "noindex")
 		}
 		if requestIsHTTPS(r) {
 			// No includeSubDomains/preload: this may be served from a
