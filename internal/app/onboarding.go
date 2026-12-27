@@ -22,6 +22,12 @@ import (
 func (s *Server) migrateOnboarding() error {
 	s.addColumn("users", "onboarding_dismissed", "INTEGER NOT NULL DEFAULT 0")
 	s.addColumn("users", "onboarding_password_skipped", "INTEGER NOT NULL DEFAULT 0")
+	// Escrow game (optional onboarding): demo-only learning game.
+	// completed_at '' = never finished; score is the best demo score
+	// kept across replays; skipped hides the checklist step only.
+	s.addColumn("users", "escrow_game_completed_at", "TEXT NOT NULL DEFAULT ''")
+	s.addColumn("users", "escrow_game_score", "INTEGER NOT NULL DEFAULT 0")
+	s.addColumn("users", "escrow_game_skipped", "INTEGER NOT NULL DEFAULT 0")
 	return nil
 }
 
@@ -30,6 +36,8 @@ func (s *Server) registerOnboardingRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/me/onboarding/dismiss", s.requireAuth(s.dismissOnboarding))
 	mux.HandleFunc("POST /api/me/onboarding/skip-password", s.requireAuth(s.skipOnboardingPassword))
 	mux.HandleFunc("POST /api/me/onboarding/skip-channel", s.requireAuth(s.skipOnboardingChannel))
+	mux.HandleFunc("POST /api/me/onboarding/escrow-game/complete", s.requireAuth(s.completeEscrowGame))
+	mux.HandleFunc("POST /api/me/onboarding/escrow-game/skip-game", s.requireAuth(s.skipEscrowGame))
 	// Share-preview pages (sharemeta.go): server-rendered Open Graph /
 	// Twitter meta injected into the SPA shell so WhatsApp & co. render
 	// a rich card. Registered here so Handler() needs one call for both.
@@ -44,13 +52,23 @@ type onboardingStep struct {
 	Done   bool   `json:"done"`
 }
 
+// escrowGameState is the demo escrow game's per-user progress. It is
+// learning-only: no real money, points or wallet state is touched.
+type escrowGameState struct {
+	Completed   bool   `json:"completed"`
+	Skipped     bool   `json:"skipped"`
+	Score       int    `json:"score"`
+	CompletedAt string `json:"completedAt"`
+}
+
 type onboardingState struct {
-	Steps     []onboardingStep `json:"steps"`
-	Completed int              `json:"completed"`
-	Total     int              `json:"total"`
-	Percent   int              `json:"percent"`
-	AllDone   bool             `json:"allDone"`
-	Dismissed bool             `json:"dismissed"`
+	Steps      []onboardingStep `json:"steps"`
+	Completed  int              `json:"completed"`
+	Total      int              `json:"total"`
+	Percent    int              `json:"percent"`
+	AllDone    bool             `json:"allDone"`
+	Dismissed  bool             `json:"dismissed"`
+	EscrowGame escrowGameState  `json:"escrowGame"`
 }
 
 // onboardingFor computes the checklist from live rows. A paused service
@@ -58,14 +76,18 @@ type onboardingState struct {
 // proposal does not count as "applied"; everything else is existence.
 func (s *Server) onboardingFor(userID int64) onboardingState {
 	var verified, dismissed, hasProfile, hasService, hasProposal, hasPassword, passwordSkipped int
+	var gameScore, gameSkipped int
+	var gameCompletedAt string
 	_ = s.db.QueryRow(`
 SELECT email_verified, onboarding_dismissed,
  EXISTS(SELECT 1 FROM freelancer_profiles WHERE user_id=users.id AND headline<>''),
  EXISTS(SELECT 1 FROM services WHERE freelancer_id=users.id AND status='active'),
  EXISTS(SELECT 1 FROM proposals WHERE freelancer_id=users.id AND status<>'withdrawn'),
- has_password, onboarding_password_skipped
+ has_password, onboarding_password_skipped,
+ escrow_game_completed_at, escrow_game_score, escrow_game_skipped
 FROM users WHERE id=?`, userID).
-		Scan(&verified, &dismissed, &hasProfile, &hasService, &hasProposal, &hasPassword, &passwordSkipped)
+		Scan(&verified, &dismissed, &hasProfile, &hasService, &hasProposal, &hasPassword, &passwordSkipped,
+			&gameCompletedAt, &gameScore, &gameSkipped)
 
 	steps := []onboardingStep{
 		{Key: "verify_email", Label: "Verify your email",
@@ -80,6 +102,18 @@ FROM users WHERE id=?`, userID).
 		{Key: "apply_job", Label: "Apply to a job",
 			Hint:   "Send your first proposal to an open job.",
 			Target: "freelance:jobs", Done: hasProposal == 1},
+	}
+	// Optional escrow game: learn fund → deliver → release with demo
+	// money (6 demo jobs, 5% commission, cash-out min ₦500 / fee ₦100).
+	// Shown unless skipped; a completed game stays visible as done.
+	// It never blocks anything and is excluded from the progress
+	// totals below, so allDone never waits on the game.
+	if gameSkipped == 0 || gameCompletedAt != "" {
+		steps = append(steps, onboardingStep{
+			Key: "escrow_game", Label: "Play the escrow game (optional, 2 min)",
+			Hint:   "Learn escrow by playing: 6 demo jobs, demo money only. Skip anytime — nothing is blocked, and you can replay it later from More.",
+			Target: "escrow_game", Done: gameCompletedAt != "",
+		})
 	}
 	// Step 5, social sign-ups only: prompt to set a first password.
 	// Present only while they have none and have not skipped it, so it
@@ -107,19 +141,34 @@ FROM users WHERE id=?`, userID).
 			})
 		}
 	}
-	completed := 0
+	// Progress totals exclude the optional escrow game (never blocks).
+	completed, total := 0, 0
 	for _, step := range steps {
+		if step.Key == "escrow_game" {
+			continue
+		}
+		total++
 		if step.Done {
 			completed++
 		}
 	}
+	percent := 0
+	if total > 0 {
+		percent = completed * 100 / total
+	}
 	return onboardingState{
 		Steps:     steps,
 		Completed: completed,
-		Total:     len(steps),
-		Percent:   completed * 100 / len(steps),
-		AllDone:   completed == len(steps),
+		Total:     total,
+		Percent:   percent,
+		AllDone:   total > 0 && completed == total,
 		Dismissed: dismissed == 1,
+		EscrowGame: escrowGameState{
+			Completed:   gameCompletedAt != "",
+			Skipped:     gameSkipped == 1,
+			Score:       gameScore,
+			CompletedAt: gameCompletedAt,
+		},
 	}
 }
 
@@ -168,6 +217,63 @@ func (s *Server) skipOnboardingPassword(w http.ResponseWriter, r *http.Request, 
 // offer remains available in Security → Telegram and via /channel.
 func (s *Server) skipOnboardingChannel(w http.ResponseWriter, r *http.Request, user *User) {
 	if _, err := s.db.Exec(`UPDATE users SET onboarding_channel_skipped=1 WHERE id=?`, user.ID); err != nil {
+		fail(w, 500, "could not save")
+		return
+	}
+	writeJSON(w, 200, s.onboardingFor(user.ID))
+}
+
+// Escrow game result bounds. The game has 6 demo jobs (+ a delivery
+// scene when job 1 is funded first) and a final cash-out scene, so a
+// finished run makes 7–8 scoring decisions (cash-out retries are
+// neutral and can add more, capped here). Score is demo naira kept
+// (cashed out + left in wallet); a perfect run keeps at most ₦55,100.
+const (
+	escrowGameMaxScore     = 55100
+	escrowGameMaxCorrect   = 8
+	escrowGameMinDecisions = 7
+	escrowGameMaxDecisions = 50
+)
+
+// completeEscrowGame records a finished demo run for the signed-in
+// user only (the row is keyed by the session user, never a client-
+// supplied id). Idempotent: replaying keeps the best score and the
+// first completion time, and clears any earlier skip. Demo only —
+// no wallet, escrow, points or cash-out state is touched.
+func (s *Server) completeEscrowGame(w http.ResponseWriter, r *http.Request, user *User) {
+	var in struct {
+		Score     *int `json:"score"`
+		Correct   *int `json:"correct"`
+		Decisions *int `json:"decisions"`
+	}
+	if err := readJSON(r, &in); err != nil || in.Score == nil || in.Correct == nil || in.Decisions == nil {
+		fail(w, 400, "send score, correct and decisions")
+		return
+	}
+	if *in.Score < 0 || *in.Score > escrowGameMaxScore ||
+		*in.Correct < 0 || *in.Correct > escrowGameMaxCorrect ||
+		*in.Decisions < escrowGameMinDecisions || *in.Decisions > escrowGameMaxDecisions ||
+		*in.Correct > *in.Decisions {
+		fail(w, 400, "escrow game result out of range")
+		return
+	}
+	if _, err := s.db.Exec(`UPDATE users SET
+		escrow_game_completed_at=CASE WHEN escrow_game_completed_at='' THEN datetime('now') ELSE escrow_game_completed_at END,
+		escrow_game_score=MAX(escrow_game_score, ?),
+		escrow_game_skipped=0
+		WHERE id=?`, *in.Score, user.ID); err != nil {
+		fail(w, 500, "could not save")
+		return
+	}
+	writeJSON(w, 200, s.onboardingFor(user.ID))
+}
+
+// skipEscrowGame hides the optional game step. Skipping costs nothing
+// and blocks nothing; the game stays replayable from More → Escrow
+// game. A completed game is never hidden by a later skip (replay).
+func (s *Server) skipEscrowGame(w http.ResponseWriter, r *http.Request, user *User) {
+	if _, err := s.db.Exec(`UPDATE users SET escrow_game_skipped=1
+		WHERE id=? AND escrow_game_completed_at=''`, user.ID); err != nil {
 		fail(w, 500, "could not save")
 		return
 	}
