@@ -9,14 +9,41 @@
 @theme {
   --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 
-  /* Brand (amber/orange identity already used across the app) */
-  --color-brand-50: #fffbeb;
-  --color-brand-100: #fef3c7;
-  --color-brand-400: #fbbf24;
-  --color-brand-500: #f59e0b;
-  --color-brand-600: #d97706;
-  --color-brand-700: #b45309;
-  --color-brand-950: #451a03;
+  /* Hybrid gold identity (2026-12-27): pale gold #FFEB97 -> deep
+     brown #583714 primary; orange classes stay for alerts/sparing
+     CTA, green stays success. Amber + slate scales remapped here so
+     every component inherits with no layout/class changes.
+     Contrast: white on #583714 = 10.65:1; #583714 on #FFEB97 =
+     8.92:1; gold #e3b93e on dark surface = 9.17:1. */
+  --color-brand-50: #fff8e1;
+  --color-brand-100: #ffeb97;
+  --color-brand-400: #e3b93e;
+  --color-brand-500: #9a741f;
+  --color-brand-600: #7d5e18;
+  --color-brand-700: #583714;
+  --color-brand-950: #2a1908;
+  --color-amber-50: #fff8e1;
+  --color-amber-100: #ffeb97;
+  --color-amber-200: #f9de7e;
+  --color-amber-300: #efd05f;
+  --color-amber-400: #e3b93e;
+  --color-amber-500: #9a741f;
+  --color-amber-600: #7d5e18;
+  --color-amber-700: #583714;
+  --color-amber-800: #4a2e10;
+  --color-amber-900: #3b240c;
+  --color-amber-950: #2a1908;
+  --color-slate-50: #fbf6ea;
+  --color-slate-100: #f3ead3;
+  --color-slate-200: #e7dcc3;
+  --color-slate-300: #d8c9a8;
+  --color-slate-400: #8a795c;
+  --color-slate-500: #71624a;
+  --color-slate-600: #5c4e38;
+  --color-slate-700: #453a28;
+  --color-slate-800: #332818;
+  --color-slate-900: #241a0e;
+  --color-slate-950: #180f06;
 
   /* Shape + spacing tokens */
   --radius-card: 1.5rem;
@@ -26,33 +53,33 @@
 
 :root {
   color-scheme: light;
-  --kc-bg: #f8fafc;            /* slate-50  */
+  --kc-bg: #fbf6ea;            /* slate-50  */
   --kc-surface: #ffffff;
-  --kc-surface-muted: #f1f5f9; /* slate-100 */
-  --kc-border: #e2e8f0;        /* slate-200 */
-  --kc-text: #334155;          /* slate-700 */
-  --kc-text-strong: #0f172a;   /* slate-900 */
-  --kc-text-muted: #64748b;    /* slate-500 */
-  --kc-shadow-card: 0 1px 2px rgb(15 23 42 / 0.04);
-  --kc-brand: #f59e0b;
-  --kc-brand-strong: #d97706;
-  --kc-focus: #b45309;         /* amber-700: visible on light + white */
-  --kc-skeleton: #e2e8f0;
-  --kc-skeleton-shine: #f8fafc;
+  --kc-surface-muted: #f3ead3; /* slate-100 */
+  --kc-border: #e7dcc3;        /* slate-200 */
+  --kc-text: #453a28;          /* slate-700 */
+  --kc-text-strong: #241a0e;   /* slate-900 */
+  --kc-text-muted: #71624a;    /* slate-500 */
+  --kc-shadow-card: 0 1px 2px rgb(36 26 14 / 0.06);
+  --kc-brand: #9a741f;
+  --kc-brand-strong: #583714;
+  --kc-focus: #583714;         /* amber-700: visible on light + white */
+  --kc-skeleton: #e7dcc3;
+  --kc-skeleton-shine: #fbf6ea;
 }
 
 :root.dark {
     color-scheme: dark;
-    --kc-bg: #020617;            /* slate-950 */
-    --kc-surface: #0f172a;       /* slate-900 */
-    --kc-surface-muted: #1e293b; /* slate-800 */
-    --kc-border: #1e293b;
-    --kc-text: #cbd5e1;          /* slate-300 */
+    --kc-bg: #180f06;            /* slate-950 */
+    --kc-surface: #241a0e;       /* slate-900 */
+    --kc-surface-muted: #332818; /* slate-800 */
+    --kc-border: #332818;
+    --kc-text: #e7dcc3;          /* slate-300 */
     --kc-text-strong: #ffffff;
-    --kc-text-muted: #94a3b8;    /* slate-400 */
-    --kc-focus: #fbbf24;         /* amber-400 on dark */
-    --kc-skeleton: #1e293b;
-    --kc-skeleton-shine: #334155;
+    --kc-text-muted: #b8a888;    /* slate-400 */
+    --kc-focus: #e3b93e;         /* amber-400 on dark */
+    --kc-skeleton: #332818;
+    --kc-skeleton-shine: #453a28;
 }
 
 :root { --kc-header-h: 7.5rem; }
@@ -84,7 +111,7 @@ h1, h2, h3 {
   text-wrap: balance;
 }
 p { text-wrap: pretty; }
-::placeholder { color: #94a3b8; opacity: 1; }
+::placeholder { color: #8a795c; opacity: 1; }
 
 #root { min-width: 0; }
 
@@ -261,8 +288,8 @@ html.kc-data-saver .decorative{display:none}
    viewport; intrinsic size keeps the scrollbar stable. */
 .kc-cv { content-visibility: auto; contain-intrinsic-size: auto 220px; }
 /* Contrast: slate-400 placeholder/muted text on white is ~2.6:1. */
-::placeholder { color: #64748b; }
-:root.dark ::placeholder { color: #94a3b8; }
+::placeholder { color: #71624a; }
+:root.dark ::placeholder { color: #b8a888; }
 /* Tap feedback audit: links and summary rows get the same no-flash /
    no-double-tap-zoom treatment buttons already had. */
 a, summary, label { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
@@ -272,7 +299,7 @@ a:active { opacity: 0.75; }
 :focus-visible {
   outline: 3px solid var(--kc-focus);
   outline-offset: 2px;
-  box-shadow: 0 0 0 5px rgb(245 158 11 / 0.25);
+  box-shadow: 0 0 0 5px rgb(154 116 31 / 0.30);
 }
 @media (prefers-reduced-motion: reduce) {
   .animate-spin { animation: none; }
