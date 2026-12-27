@@ -8,7 +8,7 @@ import { track } from './analytics'
 // step from real rows (email verified, freelancer profile, active service,
 // non-withdrawn proposal) — nothing here is client-side guesswork.
 
-export type OnboardingTarget = 'verify' | 'freelance:mine' | 'freelance:jobs' | 'set_password' | 'telegram_channel' | 'security'
+export type OnboardingTarget = 'verify' | 'freelance:mine' | 'freelance:jobs' | 'set_password' | 'telegram_channel' | 'security' | 'escrow_game'
 
 /** Where a checklist step / shared link should land inside Freelance. */
 export type FreelanceTarget = { tab: 'jobs' | 'services' | 'mine'; jobId?: number; serviceId?: number }
@@ -17,6 +17,7 @@ type Step = { key: string; label: string; hint: string; target: OnboardingTarget
 type OnboardingState = {
   steps: Step[]; completed: number; total: number; percent: number
   allDone: boolean; dismissed: boolean
+  escrowGame?: { completed: boolean; skipped: boolean; score: number; completedAt: string }
 }
 
 const STEP_ICON: Record<string, string> = {
@@ -26,6 +27,7 @@ const STEP_ICON: Record<string, string> = {
   apply_job: '💼',
   set_password: '🔑',
   follow_channel: '📣',
+  escrow_game: '🎮',
 }
 
 export function OnboardingChecklist({ onNavigate }: {
@@ -118,6 +120,17 @@ export function OnboardingChecklist({ onNavigate }: {
     try {
       setState(await api<OnboardingState>('/api/me/onboarding/skip-channel', { method: 'POST' }))
       toast('Skipped — no wahala, the offer stays in Security → Telegram')
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not skip', 'error')
+    } finally { setBusy('') }
+  }
+
+  async function skipGame() {
+    setBusy('skip_game')
+    try {
+      track('escrow_game_skip', { lang, surface: 'checklist' })
+      setState(await api<OnboardingState>('/api/me/onboarding/escrow-game/skip-game', { method: 'POST' }))
+      toast(lang === 'ha' ? 'An tsallake — za ka iya sake wasa daga More → Escrow game' : 'Skipped — replay anytime from More → Escrow game')
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Could not skip', 'error')
     } finally { setBusy('') }
@@ -229,7 +242,17 @@ export function OnboardingChecklist({ onNavigate }: {
                 <button type="button" className={`${btnGhost} min-h-11 flex-1 sm:flex-none`} disabled={busy === 'skip_channel'} onClick={skipChannel}>{t('onb.skip')}</button>
               </span>
             )}
-            {!step.done && step.key !== 'set_password' && step.key !== 'follow_channel' && (
+            {!step.done && step.key === 'escrow_game' && (
+              <span className="flex w-full gap-2 sm:w-auto">
+                <button type="button" className={`${btn} min-h-11 flex-1 sm:flex-none`} onClick={() => act(step)}>
+                  {t('onb.playGame')}
+                </button>
+                <button type="button" className={`${btnGhost} min-h-11 flex-1 sm:flex-none`} disabled={busy === 'skip_game'} onClick={skipGame}>
+                  {t('onb.skip')}
+                </button>
+              </span>
+            )}
+            {!step.done && step.key !== 'set_password' && step.key !== 'follow_channel' && step.key !== 'escrow_game' && (
               <button type="button" className={btn} disabled={busy === step.key} onClick={() => act(step)}>
                 {step.target === 'verify'
                   ? (busy === step.key ? t('onb.sending') : t('onb.resendEmail'))

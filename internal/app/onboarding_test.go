@@ -12,7 +12,7 @@ import (
 func onboardingSteps(t *testing.T, body map[string]any) map[string]bool {
 	t.Helper()
 	steps, ok := body["steps"].([]any)
-	if !ok || len(steps) != 4 {
+	if !ok || len(steps) != 5 { // 4 core + optional escrow_game (excluded from totals)
 		t.Fatalf("steps missing/wrong: %v", body)
 	}
 	out := map[string]bool{}
@@ -310,10 +310,10 @@ func TestOnboardingSetPasswordStep(t *testing.T) {
 	}
 	_, body = user.do("GET", "/api/me/onboarding", nil, "")
 	steps := body["steps"].([]any)
-	if len(steps) != 5 || body["total"].(float64) != 5 {
-		t.Fatalf("social user steps = %d total %v, want 5", len(steps), body["total"])
+	if len(steps) != 6 || body["total"].(float64) != 5 {
+		t.Fatalf("social user steps = %d total %v, want 6 steps / total 5 (game excluded)", len(steps), body["total"])
 	}
-	last := steps[4].(map[string]any)
+	last := steps[5].(map[string]any)
 	if last["key"] != "set_password" || last["target"] != "set_password" || last["done"].(bool) {
 		t.Fatalf("step 5 wrong: %v", last)
 	}

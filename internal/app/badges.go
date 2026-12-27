@@ -195,6 +195,7 @@ var badgeCatalogDefs = []badgeDef{
 	{"jobs_50", "Elite Freelancer", "🚀", "50 contracts completed", "Complete 50 contracts", "work", "gold", false, false},
 	{"top_rated", "Top Rated", "🌟", "Loved by clients", "Average 4.8★+ across 5+ reviews", "work", "gold", false, false},
 	{"skill_tested", "Skill Tested", "🧪", "Passed a KudiCircle skill test", "Score 80%+ on any skill test", "work", "silver", false, false},
+	{"escrow_graduate", "Escrow Graduate", "🎮", "Finished the demo escrow game", "Complete the escrow game (More → Escrow game) — demo money only", "work", "bronze", false, false},
 	{"repeat_clients", "Repeat Clients", "🔁", "Clients come back for more", "Complete 2+ contracts for the same client", "work", "silver", false, false},
 	{"trusted_client", "Trusted Client", "🤝", "Hires and pays reliably", "Complete 3+ contracts as a client", "work", "silver", false, false},
 	// Community.
@@ -236,6 +237,7 @@ type badgeStats struct {
 	biggestGroup                                                int
 	completedEscrows                                            int // strict: status='completed' only
 	bankVerified                                                bool
+	escrowGameDone                                              bool
 	hasReadme                                                   bool
 	completion                                                  int
 	earlyRank                                                   int // rank among real users, 0 = unknown
@@ -286,6 +288,11 @@ func (s *Server) loadBadgeStats(userID int64) (badgeStats, bool) {
 	_ = s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM bank_accounts
 		WHERE user_id=? AND verified=1)`, userID).Scan(&bankVerified)
 	st.bankVerified = bankVerified == 1
+	// Escrow Graduate: computed from the onboarding game completion
+	// stamp (separate query so a pre-game DB cannot zero other stats).
+	var gameDone int
+	_ = s.db.QueryRow(`SELECT escrow_game_completed_at<>'' FROM users WHERE id=?`, userID).Scan(&gameDone)
+	st.escrowGameDone = gameDone == 1
 	// Early adopter rank among real (non-test, non-demo) accounts.
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM users WHERE id<=? AND is_test=0
 		AND lower(email) NOT LIKE '%@demo.kudicircle.local' AND lower(username) NOT LIKE 'demo\_%' ESCAPE '\'`,
@@ -362,6 +369,12 @@ func autoBadge(key string, st badgeStats) (bool, *badgeProgress) {
 			prog(st.ratingCount, 5, fmt.Sprintf("%.1f★ average · %d/5 reviews", st.ratingAvg, st.ratingCount))
 	case "skill_tested":
 		return st.skillTests >= 1, nil
+	case "escrow_graduate":
+		done := 0
+		if st.escrowGameDone {
+			done = 1
+		}
+		return st.escrowGameDone, prog(done, 1, "escrow game completed")
 	case "repeat_clients":
 		return st.repeatClients >= 1, nil
 	case "trusted_client":

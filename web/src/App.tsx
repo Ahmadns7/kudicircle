@@ -37,6 +37,7 @@ const loadFun = () => import('./Fun')
 const loadMasterAdmin = () => import('./MasterAdmin')
 const loadExtras = () => import('./Extras')
 const loadPublicPages = () => import('./PublicPages')
+const loadEscrowGame = () => import('./EscrowGame')
 const loadAutopilot = () => import('./Autopilot')
 const AutopilotHub = lazy(() => loadAutopilot().then((m) => ({ default: m.AutopilotHub })))
 const IncomingCalls = lazy(() => loadAutopilot().then((m) => ({ default: m.IncomingCalls })))
@@ -74,6 +75,7 @@ const ProfileSettingsPage = lazy(loadProfileSettings)
 const StoryTray = lazy(() => loadStories().then((m) => ({ default: m.StoryTray })))
 const PublicJobs = lazy(() => loadPublicPages().then((m) => ({ default: m.PublicJobs })))
 const NotFound = lazy(() => loadPublicPages().then((m) => ({ default: m.NotFound })))
+const EscrowGame = lazy(loadEscrowGame)
 
 type User = { id: number; email?: string; emailVerified?: boolean; name: string; username: string; bio: string; location: string; status: string; avatarUrl: string; online: boolean; isAdmin: boolean; staffRole?: string; friendStatus?: string; followers: number; following: number; isFollowing: boolean }
 type PollOption = { id: number; label: string; votes: number; percent: number }
@@ -157,6 +159,11 @@ function isProfileSettingsRoute(pathname: string): boolean {
   return /^\/settings\/profile\/?$/.test(pathname)
 }
 
+/** Escrow learning game: /escrow-game (signed-in; demo money only). */
+function isEscrowGameRoute(pathname: string): boolean {
+  return /^\/escrow-game\/?$/.test(pathname)
+}
+
 /** Public open-jobs board: /jobs. */
 function isJobsRoute(pathname: string): boolean {
   return /^\/jobs\/?$/.test(pathname)
@@ -166,19 +173,19 @@ function isJobsRoute(pathname: string): boolean {
  *  server returns the shell with HTTP 404 and we render NotFound. */
 function isKnownRoute(pathname: string): boolean {
   return pathname === '/' || authRouteOf(pathname) !== null || isJobsRoute(pathname) || /^\/(freelancers|services)\/?$/.test(pathname)
-    || isPeopleRoute(pathname) || parseProfileRoute(pathname) !== null || isProfileSettingsRoute(pathname)
+    || isPeopleRoute(pathname) || parseProfileRoute(pathname) !== null || isProfileSettingsRoute(pathname) || isEscrowGameRoute(pathname)
     || /^\/share\/(jobs|services)\/\d+\/?$/.test(pathname)
     || /^\/share\/profile\/[A-Za-z0-9_]+\/?$/.test(pathname)
 }
 
-type View = { kind: 'home' } | { kind: 'messages' } | { kind: 'people' } | { kind: 'groups' } | { kind: 'group'; group: Group } | { kind: 'profile'; userId: number; username?: string } | { kind: 'saved' } | { kind: 'search'; q: string } | { kind: 'events' } | { kind: 'marketplace' } | { kind: 'freelance' } | { kind: 'wallet' } | { kind: 'admin' } | { kind: 'fees' } | { kind: 'more'; tab: string } | { kind: 'profileSettings' }
+type View = { kind: 'home' } | { kind: 'messages' } | { kind: 'people' } | { kind: 'groups' } | { kind: 'group'; group: Group } | { kind: 'profile'; userId: number; username?: string } | { kind: 'saved' } | { kind: 'search'; q: string } | { kind: 'events' } | { kind: 'marketplace' } | { kind: 'freelance' } | { kind: 'wallet' } | { kind: 'admin' } | { kind: 'fees' } | { kind: 'more'; tab: string } | { kind: 'profileSettings' } | { kind: 'escrowGame' }
 
 /** Warm the lazy chunk for a view before navigation (item 2). */
 function prefetchView(v: View) {
   const loaders: Partial<Record<View['kind'], () => Promise<unknown>>> = {
     home: loadStories, messages: loadMessages, people: loadPeople,
     freelance: loadFreelance, wallet: loadFreelance, admin: loadMasterAdmin,
-    fees: loadAdminOps, profile: loadProfile, profileSettings: loadProfileSettings,
+    fees: loadAdminOps, profile: loadProfile, profileSettings: loadProfileSettings, escrowGame: loadEscrowGame,
   }
   if (v.kind === 'more') {
     const tabLoaders: Record<string, () => Promise<unknown>> = {
@@ -376,6 +383,10 @@ function AppInner() {
       if (!isProfileSettingsRoute(window.location.pathname)) {
         window.history.pushState(null, '', '/settings/profile')
       }
+    } else if (v.kind === 'escrowGame') {
+      if (!isEscrowGameRoute(window.location.pathname)) {
+        window.history.pushState(null, '', '/escrow-game')
+      }
     } else if (v.kind === 'people') {
       if (!isPeopleRoute(window.location.pathname)) {
         window.history.pushState(null, '', '/people')
@@ -481,7 +492,7 @@ function AppInner() {
       group: view.kind === 'group' ? view.group.name : 'Group',
       profile: view.kind === 'profile' && view.username ? `@${view.username}` : 'Profile',
       saved: 'Saved posts', search: 'Search', events: 'Events', marketplace: 'Marketplace',
-      freelance: 'Freelance', wallet: 'Wallet', admin: 'Admin', fees: 'Fees', profileSettings: 'Profile settings',
+      freelance: 'Freelance', wallet: 'Wallet', admin: 'Admin', fees: 'Fees', profileSettings: 'Profile settings', escrowGame: 'Escrow game',
       more: view.kind === 'more' ? (MORE_TAB_LABELS[view.tab]?.replace(/^\S+ /, '') ?? 'More') : 'More',
     }
     document.title = `${titles[view.kind] ?? 'KudiCircle'} · KudiCircle`
@@ -590,6 +601,8 @@ function AppInner() {
         void go({ kind: 'profileSettings' })
       } else if (isPeopleRoute(path)) {
         void go({ kind: 'people' })
+      } else if (isEscrowGameRoute(path)) {
+        void go({ kind: 'escrowGame' })
       } else if (auth || path === '/') {
         if (viewRef.current.kind !== 'home') void go({ kind: 'home' })
       }
@@ -660,6 +673,9 @@ function AppInner() {
         } else if (peopleRoute) {
           clearShareTarget()
           void go({ kind: 'people' })
+        } else if (isEscrowGameRoute(window.location.pathname)) {
+          clearShareTarget()
+          void go({ kind: 'escrowGame' })
         } else if (securityAnchor) {
           clearShareTarget()
           const hash = window.location.hash
@@ -808,6 +824,9 @@ function AppInner() {
     } else if (isPeopleRoute(window.location.pathname)) {
       clearShareTarget()
       void go({ kind: 'people' })
+    } else if (isEscrowGameRoute(window.location.pathname)) {
+      clearShareTarget()
+      void go({ kind: 'escrowGame' })
     } else {
       const target = shareTarget ?? captureShareTarget()
       if (target) void applyShareTarget(target)
@@ -840,10 +859,10 @@ function AppInner() {
         onPosted={async () => { await loadPosts(view) }} />
     : null
   const postSection = !me ? null
-    : postsLoading && !['groups', 'events', 'marketplace', 'freelance', 'wallet', 'admin', 'fees', 'messages', 'more', 'people', 'profileSettings'].includes(view.kind)
+    : postsLoading && !['groups', 'events', 'marketplace', 'freelance', 'wallet', 'admin', 'fees', 'messages', 'more', 'people', 'profileSettings', 'escrowGame'].includes(view.kind)
       ? <ViewSkeleton label="Loading posts…" />
       : <>
-          {!['groups', 'search', 'events', 'marketplace', 'freelance', 'wallet', 'admin', 'fees', 'messages', 'more', 'people', 'profileSettings'].includes(view.kind) && (
+          {!['groups', 'search', 'events', 'marketplace', 'freelance', 'wallet', 'admin', 'fees', 'messages', 'more', 'people', 'profileSettings', 'escrowGame'].includes(view.kind) && (
             <PostList me={me} posts={posts}
               groupContext={view.kind === 'group' ? { groupId: view.group.id, myRole: view.group.myRole ?? '' } : undefined}
               listKey={`${view.kind}-${view.kind === 'group' ? view.group.id : view.kind === 'profile' ? view.userId : ''}`}
@@ -1112,6 +1131,7 @@ function AppInner() {
           {view.kind === 'home' && (
             <OnboardingChecklist onNavigate={(target: OnboardingTarget) =>
               target === 'security' ? void go({ kind: 'more', tab: 'security' })
+                : target === 'escrow_game' ? void go({ kind: 'escrowGame' })
                 : goFreelance({ tab: target === 'freelance:jobs' ? 'jobs' : 'mine' })} />
           )}
           {view.kind === 'home' && <ErrorBoundary fallback={null}><Suspense fallback={<ViewSkeleton label="Loading stories…" />}><StoryTray me={me} goProfile={goProfile} /></Suspense></ErrorBoundary>}
@@ -1142,6 +1162,7 @@ function AppInner() {
             </ErrorBoundary>
           )}
           {view.kind === 'fees' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading fees…" />}><FeesPage /></Suspense></ErrorBoundary>}
+          {view.kind === 'escrowGame' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading escrow game…" />}><EscrowGame onExit={() => void go({ kind: 'home' })} /></Suspense></ErrorBoundary>}
           {view.kind === 'more' && (<>
             {view.tab === 'menu' || view.tab === '' ? (
               <MoreMenu me={me} isStaff={isStaff} staffRole={staffRole} go={go} />
@@ -1342,6 +1363,7 @@ function moreCategories(me: User, isStaff: boolean, staffRole: string | null): M
         { id: 'work-hub', icon: '🛠️', label: 'Work hub', desc: 'Your work dashboard & tools', keywords: 'dashboard analytics', target: { kind: 'more', tab: 'work' } },
         { id: 'marketplace', icon: '🛍️', label: 'Marketplace', desc: 'Buy and sell listings', keywords: 'shop sell buy market', target: { kind: 'marketplace' } },
         { id: 'grow', icon: '🚀', label: 'Grow & trust', desc: 'Invite friends, job alerts, business verification, testimonials', keywords: 'invite whatsapp contacts digest alerts verify business testimonials portfolio calls', target: { kind: 'more', tab: 'grow' } },
+        { id: 'escrow-game', icon: '🎮', label: 'Escrow game', desc: 'Learn escrow by playing — demo money, EN/HA', keywords: 'escrow game learn help play graduate badge demo', target: { kind: 'escrowGame' } },
         { id: 'tools-work', icon: '🧰', label: 'Work tools', desc: 'Tasks, proposals, rates, invoices', keywords: 'todo proposal rate invoice brief checklist', target: { kind: 'more', tab: 'tools-work' } },
       ],
     },

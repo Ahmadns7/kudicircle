@@ -82,6 +82,15 @@
       "questionHA": "Yaya escrow ke aiki?"
     },
     {
+      "category": "Getting started",
+      "en": "**Play the escrow game to learn how escrow protects your pay** — it is part of getting started after you register, in English or Hausa, about 2 minutes.\n1. Open the Getting started checklist on Home → **Play the escrow game**, or go to https://kudicircle.qd.je/escrow-game (sign in first).\n2. Six demo jobs: choose fund-escrow-first, direct pay, or decline; deliver inside KudiCircle; handle dispute/scam offers; then demo cash-out.\n3. Finishing saves your best demo score and earns the 🎮 **Escrow Graduate** badge. Replay anytime from More → Work → Escrow game.\nLimits: all money and clients in the game are **DEMO play money** — no real money moves and your wallet is untouched. Real contract commission is {commission}; real cash-out minimum is {cashoutMin} with {cashout} fee, admin-approved. The game is optional: tap Skip and use the whole site normally; it never blocks jobs, wallet or cash-out.",
+      "ha": "**Ka buga wasan escrow domin koyon yadda escrow ke kare albashinka** — ɓangare ne na fara amfani bayan rajista, da Turanci ko Hausa, kusan minti 2.\n1. Buɗe jerin Getting started a Home → **Buga wasan escrow**, ko je https://kudicircle.qd.je/escrow-game (ka shiga asusu da farko).\n2. Ayyukan wasa 6: zaɓi saka escrow da farko, biya kai tsaye, ko ƙi; ka miƙa aiki a cikin KudiCircle; ka fuskanci dispute da tayin zamba; sannan cire kuɗin wasa.\n3. Kammalawa na ajiye mafi kyawun makinka na wasa, ka samu badge 🎮 **Escrow Graduate**. Ka sake wasa kowane lokaci daga More → Work → Escrow game.\nIyaka: duk kuɗi da masu aiki a wasan **kuɗin wasa ne (DEMO)** — babu kuɗi na gaske da zai motsa, wallet ɗinka ba zai taɓu ba. Kwamishin contract na gaske {commission} ne; mafi ƙarancin cire kuɗi na gaske {cashoutMin} da kuɗin cirewa {cashout}, admin na amincewa. Wasan zaɓi ne: danna Tsallake ka yi amfani da duka site yadda ka saba; ba ya toshe ayyuka, wallet ko cire kuɗi.",
+      "id": "escrow-game",
+      "keywords": "escrow game play learn onboarding getting started badge graduate demo wasa koyi escrow wasan",
+      "questionEN": "What is the escrow game in onboarding?",
+      "questionHA": "Menene wasan escrow a fara amfani?"
+    },
+    {
       "category": "Contracts & escrow",
       "en": "First message the other person and request changes if delivery missed the agreed scope. If you still cannot agree, open a dispute from the contract, write a clear statement and attach evidence. Escrow stays frozen while an admin reviews both sides and releases, refunds or splits with a written reason. Admins cannot resolve their own contracts. I can open a support ticket, but I cannot decide the dispute.",
       "ha": "Da farko aika saƙo ga ɗayan ka nemi gyara idan aikin bai cika scope ba. Idan ba ku yarda ba, buɗe dispute daga contract, rubuta bayani a sarari ka haɗa shaida. Escrow zai daskare har admin ya duba ɓangarori biyu ya saki, ya mayar, ko ya raba da dalili a rubuce. Admin ba zai yanke contract ɗinsa ba. Zan iya buɗe support ticket, amma ba zan yanke dispute ba.",
@@ -380,5 +389,5 @@
     }
   ],
   "updatedAt": "2026-12-27",
-  "version": "2026.12.27.5"
+  "version": "2026.12.27.6"
 }
