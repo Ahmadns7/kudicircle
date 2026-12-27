@@ -1352,8 +1352,8 @@ export function ReferralCard() {
       <h3 className={`${sectionTitle} mt-6`}>🛡️ KudiCircle Protect</h3>
       <p className="mt-1 text-sm leading-relaxed text-slate-500">
         {tx(
-          'Doing a deal outside a contract? Hold the money in Protect escrow (fee 2.5%, minimum ₦500, halved on your first deal) and release it only when you receive what was agreed. .',
-          'Kana yin yarjejeniya a wajen contract? Riƙe kuɗin a Protect escrow (kuɗin sabis 2.5%, aƙalla ₦500, rabi a yarjejeniyarka ta farko), ka saki shi ne kawai idan ka karɓi abin da aka yarda. .',
+          'Doing a deal outside a contract? Hold the money in Protect escrow (fee 2.5%, minimum ₦500, halved on your first deal) and release it only when you receive what was agreed. Money is live via Paystack.',
+          'Kana yin yarjejeniya a wajen contract? Riƙe kuɗin a Protect escrow (kuɗin sabis 2.5%, aƙalla ₦500, rabi a yarjejeniyarka ta farko), ka saki shi ne kawai idan ka karɓi abin da aka yarda. Kuɗi na aiki ta Paystack.',
         )}
       </p>
       <form onSubmit={createProtect} className="mt-3 grid gap-3 rounded-2xl bg-slate-50 p-4 dark:bg-slate-800/60 sm:grid-cols-2">

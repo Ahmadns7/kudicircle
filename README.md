@@ -212,7 +212,7 @@ notes, delivery versions, message reactions/edit/typing/receipts/pins/
 search, quick replies, interviews); social/wallet (hashtags, bookmarks,
 pinned/quote/drafts/scheduled posts, group rules/roles, event reminders,
 comment reactions/edit, wallet search/CSV/statement, escrow explainer,
-fee calculator, savings goals + payment requests + invoices in ,
+fee calculator, savings goals, payment requests and invoices,
 trust score, scam detector); platform/design (notification prefs/quiet
 hours/grouping/digest, admin users/audit/announcements/maintenance/flags,
 feedback, help/rules/transparency, light/dark/system theme, text size,
@@ -257,7 +257,9 @@ Contract escrow payments are processed via Paystack — see above.
   the @KudiCircleJobs channel, where new open jobs are posted; following
   the channel is an optional onboarding step that earns Kudi Points
 - Ask Kudi / support agent: in-site AI assistant + Telegram `/support`
-  with a curated KudiCircle knowledge base (English/Hausa). Signed-in
+  with a versioned knowledge base (`internal/app/support_kb.json`,
+  English/Hausa) that also generates the public Help FAQ — every
+  feature PR must update it (see `docs/support-kb.md`). Signed-in
   (or Telegram-linked) users can check their own wallet, jobs, proposals,
   escrow and profile read-only; money/dispute problems open a support
   ticket and alert admins. It never moves money, bans/freezes anyone, or

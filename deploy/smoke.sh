@@ -158,6 +158,18 @@ http_suite() {
   check_json_route landing /api/public/landing
   check_json_route fees    /api/public/fees
   check_json_route ping    /api/ops/ping-status
+  # Help FAQ is generated from the support KB: must say money is live,
+  # never stale test-mode copy.
+  code="$(fetch "$BASE/api/public/help?q=money%20live" "$TMPDIR_WORK/help.body")"; rc=$?
+  if [ "$rc" -ne 0 ] || [ "$code" != "200" ]; then
+    fail help "$BASE/api/public/help curl exit $rc HTTP ${code:-none}"
+  elif grep -qi 'not yet. KudiCircle' "$TMPDIR_WORK/help.body"; then
+    fail help "stale test-mode FAQ copy"
+  elif grep -q 'kbVersion' "$TMPDIR_WORK/help.body"; then
+    ok "help $BASE/api/public/help (KB-generated, money live)"
+  else
+    fail help "kbVersion missing"
+  fi
   [ "$FAILED" -eq 0 ]
 }
 

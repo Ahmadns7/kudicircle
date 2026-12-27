@@ -1,0 +1,384 @@
+{
+ "entries": [
+  {
+   "category": "Getting started",
+   "en": "**KudiCircle is live** — a Nigerian social network + freelancing marketplace by MercuReal Tech Solutions, founded by Ahmad Nasir Sadiq.\n- Post, follow people, join groups and message friends.\n- Hire freelancers, post jobs, sell services, or list items in Marketplace.\n- Money is real and live through Paystack, protected by escrow on contracts.\nNext: create a free account, verify email, complete your profile, then open Freelance or Wallet. https://kudicircle.qd.je",
+   "ha": "**KudiCircle yana aiki kai tsaye** — dandalin sada zumunta da kasuwar freelance na Najeriya daga MercuReal Tech Solutions, wanda Ahmad Nasir Sadiq ya kafa.\n- Wallafa, bi mutane, shiga ƙungiyoyi, aika saƙo ga abokai.\n- Ɗauki freelancer, wallafa job, sayar da service, ko saka kaya a Marketplace.\n- Kuɗi na gaske ne kuma yana aiki ta Paystack, escrow na kare contract.\nNa gaba: buɗe asusu kyauta, tabbatar da email, cika profile, sannan buɗe Freelance ko Wallet. https://kudicircle.qd.je",
+   "id": "what",
+   "keywords": "what about platform social freelancing marketplace menene dandali kasuwa",
+   "questionEN": "What is KudiCircle?",
+   "questionHA": "Menene KudiCircle?"
+  },
+  {
+   "category": "Money",
+   "en": "**Yes — KudiCircle money is live, not test mode.** Deposits, contract escrow and cash-outs use real naira through Paystack.\n- Deposit from {depositMin}; deposit fee {deposit}.\n- Cash out from {cashoutMin}; flat fee {cashout}, admin approval required.\n- Contract commission is {commission} from the freelancer's share on release.\nCard details belong only on Paystack checkout. Bank payout details belong only in Wallet → Cash out. Never pay a stranger outside escrow because they claim to represent KudiCircle.",
+   "ha": "**I — kuɗin KudiCircle na gaske ne, ba test mode ba.** Deposit, escrow na contract da cash-out duk na naira ne ta Paystack.\n- Deposit daga {depositMin}; cajin deposit {deposit}.\n- Cash-out daga {cashoutMin}; caji {cashout}, sai admin ya amince.\n- Commission na contract {commission} daga rabon freelancer idan an saki escrow.\nBayanan kati a Paystack checkout kaɗai. Bayanan banki a Wallet → Cash out kaɗai. Kada ka biya baƙo a wajen escrow saboda ya ce shi ne KudiCircle.",
+   "id": "money-live",
+   "keywords": "real money live test mode demo paystack payment gateway launch kuɗin gaske gwaji",
+   "questionEN": "Is the money real or test mode?",
+   "questionHA": "Kuɗin na gaske ne ko test mode?"
+  },
+  {
+   "category": "Money",
+   "en": "**Current status: {maintenanceStatus}.** Money remains live through Paystack.\nMaintenance/test banners are controlled by the admin only. If a banner appears, follow its message; maintenance can pause non-admin writes, while a test banner is a warning and does not turn real money into demo money. I cannot switch either mode.",
+   "ha": "**Matsayi yanzu: {maintenanceStatus}.** Kuɗi na ci gaba da aiki ta Paystack.\nAdmin kaɗai ke sarrafa maintenance/test banner. Idan banner ya bayyana, bi saƙonsa; maintenance na iya dakatar da rubutu ga waɗanda ba admin ba, test banner gargadi ne kawai kuma ba ya mai da kuɗin gaske demo. Ba zan iya canza mode ba.",
+   "id": "maintenance",
+   "keywords": "maintenance test mode down banner available status gyara tsayawa",
+   "questionEN": "Is KudiCircle in maintenance or test mode now?",
+   "questionHA": "KudiCircle na maintenance ko test mode yanzu?"
+  },
+  {
+   "category": "Getting started",
+   "en": "**{realUsers} real registered users**, including **{verifiedUsers} email-verified**, counted live from the database. Test, demo, banned and deactivated accounts are excluded. KudiCircle is early and growing toward 100 real users — I will not inflate the number.",
+   "ha": "**Masu amfani na gaske {realUsers}**, ciki har da **{verifiedUsers} da suka tabbatar da email**, ana ƙirgawa kai tsaye daga database. Ba a haɗa test, demo, banned ko deactivated ba. KudiCircle na farko ne kuma yana girma zuwa masu amfani 100 na gaske — ba zan ƙara lamba ba.",
+   "id": "users-count",
+   "keywords": "how many users members traction count real verified masu amfani mutane nawa",
+   "questionEN": "How many real users does KudiCircle have?",
+   "questionHA": "Mutane nawa na gaske ke KudiCircle?"
+  },
+  {
+   "category": "Money",
+   "en": "**Current live fees** (loaded from settings, not guessed):\n- Contract commission: {commission}, from the freelancer's share when escrow is released.\n- Deposit: {deposit}; minimum {depositMin}.\n- Cash-out: {cashout} flat; minimum {cashoutMin}, admin approval, verified email and account at least {cashoutAge} hours old.\n- Featured service/job: {featured} for {featuredDays} days.\nFees are shown before confirmation. Open More → Fees for the worked example.\nMoney is live through Paystack — these are real naira fees, not test credits.",
+   "ha": "**Cajin yanzu kai tsaye** (daga settings, ba zato ba):\n- Commission na contract: {commission}, daga rabon freelancer idan an saki escrow.\n- Deposit: {deposit}; mafi ƙanƙanta {depositMin}.\n- Cash-out: {cashout}; mafi ƙanƙanta {cashoutMin}, amincewar admin, tabbataccen email, asusu ya kai awa {cashoutAge}.\n- Featured service/job: {featured} na kwana {featuredDays}.\nAna nuna caji kafin tabbatarwa. Buɗe More → Fees don misali.\nKuɗi na aiki ta Paystack — cajin naira na gaske ne, ba test credits ba.",
+   "id": "fees",
+   "keywords": "fees fee charge commission cost price calculator caji kaso",
+   "questionEN": "What fees does KudiCircle charge?",
+   "questionHA": "Menene cajin KudiCircle?"
+  },
+  {
+   "category": "Money",
+   "en": "**To deposit real money:**\n1. Open Wallet → Add money.\n2. Enter at least {depositMin}; the {deposit} deposit fee and net credit are shown.\n3. Continue to Paystack checkout and pay there — never enter card details inside KudiCircle chat or forms.\n4. Return to Wallet and check history/KC-TXN reference.\nIf Paystack succeeded but Wallet did not update, do not pay again; ask me to open a ticket with the time and reference (never card details).",
+   "ha": "**Don saka kuɗin gaske:**\n1. Buɗe Wallet → Add money.\n2. Shigar da aƙalla {depositMin}; za a nuna cajin {deposit} da abin da zai shiga.\n3. Ci gaba zuwa Paystack checkout ka biya a can — kada ka saka bayanan kati a chat ko form na KudiCircle.\n4. Koma Wallet ka duba history/lambar KC-TXN.\nIdan Paystack ya yi nasara amma Wallet bai canza ba, kada ka sake biya; ce in buɗe ticket da lokaci da reference (ba bayanan kati ba).",
+   "id": "deposit",
+   "keywords": "deposit add money fund wallet top up saka kuɗi ƙara",
+   "questionEN": "How do I deposit money?",
+   "questionHA": "Yaya zan saka kuɗi?"
+  },
+  {
+   "category": "Money",
+   "en": "**Cash-out steps:**\n1. Verify email and wait until your account is at least {cashoutAge} hours old.\n2. Open Wallet → Cash out, enter at least {cashoutMin}, and add your payout bank details only on that screen.\n3. Confirm the {cashout} flat fee. An admin must approve; you can cancel while pending, and rejection refunds in full.\nOnly one cash-out can wait for review at a time. I cannot approve or speed it up; if it is stuck, ask me to open a ticket.",
+   "ha": "**Matakan cash-out:**\n1. Tabbatar da email, asusunka ya kai aƙalla awa {cashoutAge}.\n2. Buɗe Wallet → Cash out, shigar da aƙalla {cashoutMin}, saka bayanan banki a wannan shafi kaɗai.\n3. Tabbatar da cajin {cashout}. Sai admin ya amince; za ka iya sokewa yayin jira, ƙi kuma yana mayar da kuɗi gaba ɗaya.\nCash-out ɗaya kaɗai zai iya jira a lokaci guda. Ba zan iya amincewa ko gaggauta shi ba; idan ya makale, ce in buɗe ticket.",
+   "id": "cashout",
+   "keywords": "cash out cashout withdraw withdrawal bank payout cire kuɗi banki",
+   "questionEN": "How do I cash out to my bank?",
+   "questionHA": "Yaya zan cire kuɗi zuwa banki?"
+  },
+  {
+   "category": "Money",
+   "en": "Wallet shows **available balance**, money held in escrow, money owed to you in escrow, pending cash-outs and paginated history. Tap a transaction for its KC-TXN detail, share/print receipt and verification link.\nMoney moves between users only through contracts/Protect escrow — there is no direct user-to-user transfer. Signed in, ask “my wallet balance” and I will read only your own figures; I cannot move money.",
+   "ha": "Wallet yana nuna **balance da ke akwai**, kuɗin escrow, kuɗin da ake bin ka a escrow, cash-out mai jira da history. Danna mu'amala don bayanin KC-TXN, receipt da link na tabbatarwa.\nKuɗi na tafiya tsakanin masu amfani ta contract/Protect escrow kaɗai — babu tura kuɗi kai tsaye. Idan ka shiga, tambaya “balance dina” zan karanta naka kaɗai; ba zan iya motsa kuɗi ba.",
+   "id": "wallet",
+   "keywords": "wallet balance history available held earning jakar kuɗi balance tarihi",
+   "questionEN": "How does my wallet work?",
+   "questionHA": "Yaya wallet ɗina ke aiki?"
+  },
+  {
+   "category": "Contracts & escrow",
+   "en": "**Escrow protects both sides.**\n1. Client hires and funds escrow before work starts.\n2. Freelancer delivers through the contract.\n3. Client reviews and releases; {commission} commission comes from the freelancer's share.\n4. If they disagree, either side opens a dispute and escrow freezes for admin review.\nThere is no auto-release. Keep scope, files and payment inside KudiCircle so the evidence is clear.",
+   "ha": "**Escrow na kare ɓangarori biyu.**\n1. Client ya ɗauki aiki ya cika escrow kafin aiki ya fara.\n2. Freelancer ya miƙa aiki ta contract.\n3. Client ya duba ya saki; commission {commission} daga rabon freelancer.\n4. Idan sun saɓa, ɗaya zai buɗe dispute, escrow ya daskare don admin ya duba.\nBabu auto-release. Ka riƙe scope, files da biya a cikin KudiCircle don shaida ta bayyana.",
+   "id": "escrow",
+   "keywords": "escrow hold release refund dispute contract safe tsaro riƙe saki",
+   "questionEN": "How does escrow work?",
+   "questionHA": "Yaya escrow ke aiki?"
+  },
+  {
+   "category": "Contracts & escrow",
+   "en": "First message the other person and request changes if delivery missed the agreed scope. If you still cannot agree, open a dispute from the contract, write a clear statement and attach evidence. Escrow stays frozen while an admin reviews both sides and releases, refunds or splits with a written reason. Admins cannot resolve their own contracts. I can open a support ticket, but I cannot decide the dispute.",
+   "ha": "Da farko aika saƙo ga ɗayan ka nemi gyara idan aikin bai cika scope ba. Idan ba ku yarda ba, buɗe dispute daga contract, rubuta bayani a sarari ka haɗa shaida. Escrow zai daskare har admin ya duba ɓangarori biyu ya saki, ya mayar, ko ya raba da dalili a rubuce. Admin ba zai yanke contract ɗinsa ba. Zan iya buɗe support ticket, amma ba zan yanke dispute ba.",
+   "id": "dispute",
+   "keywords": "dispute refund problem client freelancer delivered changes admin decide jayayya matsala",
+   "questionEN": "What if a contract goes wrong?",
+   "questionHA": "Idan contract ya samu matsala fa?"
+  },
+  {
+   "category": "Contracts & escrow",
+   "en": "Protect is escrow for a deal outside a normal job/service contract. In More → Refer & Earn → KudiCircle Protect, enter the other username, amount and description. The fee is 2.5% (minimum ₦500; halved on your first deal, shown before you confirm). Release only when you receive what was agreed; use refund/dispute routes if it goes wrong. Never release early because someone pressures you.",
+   "ha": "Protect escrow ne don yarjejeniya a wajen contract na job/service. A More → Refer & Earn → KudiCircle Protect, saka username na ɗayan, adadi da bayani. Caji 2.5% ne (aƙalla ₦500; rabi a yarjejeniya ta farko, ana nunawa kafin tabbatarwa). Ka saki ne kawai idan ka karɓi abin da aka yarda; yi amfani da refund/dispute idan matsala ta faru. Kada ka saki da wuri saboda matsin lamba.",
+   "id": "protect",
+   "keywords": "protect deal outside contract escrow seller buyer kariya yarjejeniya",
+   "questionEN": "What is KudiCircle Protect?",
+   "questionHA": "Menene KudiCircle Protect?"
+  },
+  {
+   "category": "Freelancing",
+   "en": "Clients post a job with budget, skills and optional deadline. Freelancers send **one proposal per job**, editable/withdrawable while pending; proposals are private to the client, that freelancer and admins. Hiring funds escrow and notifies other applicants. Public open jobs are at https://kudicircle.qd.je/jobs — sign in to apply. Complete your freelancer profile first so clients can judge skills, portfolio and ratings.",
+   "ha": "Clients suna wallafa job da kasafi, ƙwarewa da deadline idan akwai. Freelancers suna aika **proposal ɗaya ga kowane job**, za a iya gyara/sokewa yayin jira; proposal sirri ne ga client, freelancer ɗin da admins. Ɗaukar aiki na cika escrow ya sanar da sauran masu nema. Ayyuka a https://kudicircle.qd.je/jobs — shiga don nema. Cika freelancer profile tukuna don clients su ga ƙwarewa, portfolio da ratings.",
+   "id": "jobs",
+   "keywords": "job jobs post hire proposal apply work aiki nema proposal",
+   "questionEN": "How do jobs and proposals work?",
+   "questionHA": "Yaya jobs da proposals ke aiki?"
+  },
+  {
+   "category": "Freelancing",
+   "en": "Freelancers create services from ₦500–₦1,000,000 with 1–90 day delivery, up to 3 images, packages, add-ons and service FAQ. When a client hires, escrow is funded; accept to start or decline for a full client refund. Feature a service/job for {featured}/{featuredDays} days to appear first with a Featured label. Keep delivery files and discussion in the contract.",
+   "ha": "Freelancers suna ƙirƙirar services daga ₦500–₦1,000,000, delivery kwana 1–90, hotuna har 3, packages, add-ons da FAQ na service. Idan client ya ɗauka, escrow ya cika; karɓa don farawa ko ƙi don client ya samu refund gaba ɗaya. Featured service/job {featured} na kwana {featuredDays} don fitowa farko da alamar Featured. Riƙe files da tattaunawa a contract.",
+   "id": "services",
+   "keywords": "service services sell offer gig package addons faq sabis sayarwa",
+   "questionEN": "How do services work?",
+   "questionHA": "Yaya services ke aiki?"
+  },
+  {
+   "category": "Contracts & escrow",
+   "en": "Contracts can be fixed-price, milestone-based (partial escrow release per approved milestone), hourly with a work diary and escrow cap, custom offers/quotes, or contests with prize escrow. Delivery files are private and access-checked. Request changes inside the contract so versions and evidence stay together. No auto-release; after delivery, a freelancer can ask an admin to decide if the client stays silent for 3 days.",
+   "ha": "Contract na iya zama fixed-price, milestone (sakin escrow kaɗan-kaɗan idan an amince), hourly da work diary da iyakar escrow, custom offer/quote, ko contest da escrow na kyauta. Delivery files sirri ne ana duba damar shiga. Nemi gyara a cikin contract don versions da shaida su kasance tare. Babu auto-release; bayan delivery, freelancer na iya neman admin ya yanke idan client ya yi shiru kwana 3.",
+   "id": "contracts",
+   "keywords": "contract milestone hourly diary contest custom offer delivery revisions kwangila",
+   "questionEN": "What contract options are there?",
+   "questionHA": "Waɗanne zaɓuɓɓukan contract akwai?"
+  },
+  {
+   "category": "Money",
+   "en": "Every transaction has a unique **KC-TXN** reference. Verify free, without an account, at https://kudicircle.qd.je/verify or Telegram @KudiCircleBot with `/verify KC-TXN-…`. It shows type, amount, fee, status and date — never private bank/card details. Invoice QR codes open their own verification page. If a reference does not verify, do not trust a screenshot of it.",
+   "ha": "Kowace mu'amala tana da lambar **KC-TXN** ta musamman. Tabbatar kyauta ba tare da asusu ba a https://kudicircle.qd.je/verify ko Telegram @KudiCircleBot da `/verify KC-TXN-…`. Yana nuna nau'i, adadi, caji, matsayi da kwanan wata — ba bayanan banki/kati na sirri ba. QR na invoice na buɗe shafinsa na tabbatarwa. Idan reference bai tabbata ba, kada ka amince da screenshot ɗinsa.",
+   "id": "verify-txn",
+   "keywords": "verify transaction kc-txn reference receipt qr invoice tabbatar lamba",
+   "questionEN": "How do I verify a transaction?",
+   "questionHA": "Yaya zan tabbatar da mu'amala?"
+  },
+  {
+   "category": "Money",
+   "en": "Invoices show amount, parties and status, carry a QR/link to verification, and can be shared or printed from the invoice view. A bare invoice number proves nothing — use the full QR/link with its code at https://kudicircle.qd.je/verify. Payment requests/invoices do not replace escrow for contract work.",
+   "ha": "Invoice na nuna adadi, ɓangarori da matsayi, tana da QR/link na tabbatarwa, za a iya raba ko buga ta daga invoice view. Lambar invoice kaɗai ba shaida ba ce — yi amfani da cikakken QR/link da code ɗinsa a https://kudicircle.qd.je/verify. Payment request/invoice ba ya maye gurbin escrow na contract.",
+   "id": "invoice",
+   "keywords": "invoice bill receipt qr payment request daftari rasit",
+   "questionEN": "How do invoices work?",
+   "questionHA": "Yaya invoices ke aiki?"
+  },
+  {
+   "category": "Refer & Earn",
+   "en": "Share your link/QR/code from More → Refer & Earn. **No bonus for signup alone.** You both earn Kudi Credit after real business — for example a first completed contract (scaled, up to ₦500 each), verification, Plus/Pro, boost, marketplace sale or Protect deal — after the safety/cooling period shown on the page.\nKudi Credit is spendable only inside KudiCircle, never withdrawable or transferable, and expires 90 days after release. Caps and anti-fraud rules apply; self-referrals and fake contracts earn nothing.",
+   "ha": "Raba link/QR/code daga More → Refer & Earn. **Babu bonus don rajista kaɗai.** Dukanku za ku samu Kudi Credit bayan aiki na gaske — misali contract na farko da ya kammala (har ₦500 ga kowa), verification, Plus/Pro, boost, sayarwar marketplace ko Protect deal — bayan lokacin tsaro da aka nuna.\nKudi Credit a cikin KudiCircle kaɗai ake kashewa, ba a cirewa ko turawa, yana ƙarewa kwana 90 bayan saki. Akwai iyaka da dokokin hana damfara; self-referral da contract na ƙarya ba su da lada.",
+   "id": "referral",
+   "keywords": "referral invite earn bonus kudi credit gayyata lada credit",
+   "questionEN": "How does referral earning work?",
+   "questionHA": "Yaya referral ke ba da lada?"
+  },
+  {
+   "category": "Refer & Earn",
+   "en": "In More → Refer & Earn: **Plus ₦1,999/month, Pro ₦4,999/month, Identity Verified ₦1,500, Business Verified ₦5,000**. Eligible referred users may see first-month Plus ₦999 / Pro ₦2,999 where shown. Purchases charge wallet/Kudi Credit as displayed, and verification still needs admin review before the badge is granted. Never pay anyone outside KudiCircle for a badge.",
+   "ha": "A More → Refer & Earn: **Plus ₦1,999/wata, Pro ₦4,999/wata, Identity Verified ₦1,500, Business Verified ₦5,000**. Waɗanda suka cancanta ta referral na iya ganin watan farko Plus ₦999 / Pro ₦2,999 inda aka nuna. Saye na cirewa daga wallet/Kudi Credit kamar yadda aka nuna, verification kuma sai admin ya duba kafin badge. Kada ka biya kowa a wajen KudiCircle don badge.",
+   "id": "plans",
+   "keywords": "plus pro subscription plan premium price upgrade identity business verified",
+   "questionEN": "What are Plus, Pro and paid verification?",
+   "questionHA": "Menene Plus, Pro da verification na biya?"
+  },
+  {
+   "category": "Trust",
+   "en": "Email Verified means the email was confirmed. Identity/Business Verified means an admin reviewed the submitted details; it is a trust signal, not a guarantee of work or payment. Still check reviews, agree scope in writing and use escrow. Paid verification is bought only in More → Refer & Earn and granted after admin review.",
+   "ha": "Email Verified na nufin an tabbatar da email. Identity/Business Verified na nufin admin ya duba bayanan da aka shigar; alamar amana ce, ba tabbacin aiki ko biya ba. Har yanzu duba reviews, yarda da scope a rubuce, yi amfani da escrow. Verification na biya a More → Refer & Earn kaɗai, ana ba da badge bayan admin ya duba.",
+   "id": "verification-badge",
+   "keywords": "identity verified verification badge business email trust tabbatar",
+   "questionEN": "What do verified badges mean?",
+   "questionHA": "Menene verified badges ke nufi?"
+  },
+  {
+   "category": "Trust",
+   "en": "Badges recognise trust/activity: Founder, Admin, Verified, Email Verified, Early Adopter, Profile Star, Locked Down (2FA), First Job/Pro/Elite, Top Rated, Skill Tested, Community Voice, Connector, Group Founder, Top Fan/Social Star and admin honours. Open More → Badges for criteria/progress. Kudi Points from check-ins/quiz/challenges are for fun/leaderboards and are **not withdrawable money**. Earned badges are never sold.",
+   "ha": "Badges na nuna amana/aiki: Founder, Admin, Verified, Email Verified, Early Adopter, Profile Star, Locked Down (2FA), First Job/Pro/Elite, Top Rated, Skill Tested, Community Voice, Connector, Group Founder, Top Fan/Social Star da girmamawar admin. Buɗe More → Badges don sharudda/ci gaba. Kudi Points na check-in/quiz/challenge na nishaɗi/leaderboard ne, **ba kuɗin cirewa ba**. Ba a sayar da badge da aka samu ta aiki.",
+   "id": "badges",
+   "keywords": "badge badges founder admin verified top fan points earn lambar yabo maki",
+   "questionEN": "How do badges and Kudi Points work?",
+   "questionHA": "Yaya badges da Kudi Points ke aiki?"
+  },
+  {
+   "category": "Account",
+   "en": "Tap Sign up, enter name, choose an available username, email and strong password, solve the maths captcha, then verify email from the link sent. A referral code/link can be applied at signup and cannot be changed later. New members automatically follow the founder/admin and can unfollow anytime. Complete profile + freelancer profile before applying for work.",
+   "ha": "Danna Sign up, saka suna, zaɓi username da ke akwai, email da password mai ƙarfi, warware captcha, sannan tabbatar da email daga link. Ana iya saka referral code/link lokacin rajista, ba za a canza shi daga baya ba. Sabbin membobi suna bin founder/admin ta atomatik, za su iya daina bi. Cika profile + freelancer profile kafin neman aiki.",
+   "id": "signup",
+   "keywords": "sign up signup register create account join rajista buɗe asusu",
+   "questionEN": "How do I sign up?",
+   "questionHA": "Yaya zan yi rajista?"
+  },
+  {
+   "category": "Account",
+   "en": "Sign in with email **or username**, or use a social button only if shown — Google/GitHub are live; Facebook/X appear only when configured. Link/unlink social accounts in Settings → Security → Connected accounts.\nForgot password: use Forgot password; the email reset link expires in 1 hour and signs out all devices. Social-only users can set a password in Security. Repeated failures trigger captcha/lockout. I cannot see/reset passwords — never share password or OTP.",
+   "ha": "Shiga da email **ko username**, ko yi amfani da social button idan ya bayyana — Google/GitHub na aiki; Facebook/X sai idan an saita su. Haɗa/cire social a Settings → Security → Connected accounts.\nKa manta password: yi amfani da Forgot password; link na email na ƙarewa awa 1 ya fitar da duk na'urori. Masu social kaɗai na iya sa password a Security. Gazawa da yawa na kawo captcha/lockout. Ba zan iya gani/sake sa password ba — kada ka raba password ko OTP.",
+   "id": "login",
+   "keywords": "login sign in forgot password reset google github facebook x social shiga mantawa",
+   "questionEN": "How do I sign in or reset my password?",
+   "questionHA": "Yaya zan shiga ko canza password da na manta?"
+  },
+  {
+   "category": "Account",
+   "en": "Use a strong unique password, verify email, review sessions, then enable protection in Settings → Security:\n- **2FA:** scan QR with Google/Microsoft Authenticator, Authy, 1Password or Bitwarden; confirm 6-digit code; save 10 recovery codes offline.\n- **Passkey:** fingerprint/face/device PIN stays on your device; KudiCircle never sees biometrics/PIN, and passkeys work only on the real site.\nKudiCircle never asks for password, OTP, card or full bank details in chat. Report/block scammers.",
+   "ha": "Yi password mai ƙarfi na musamman, tabbatar da email, duba sessions, sannan kunna kariya a Settings → Security:\n- **2FA:** duba QR da Google/Microsoft Authenticator, Authy, 1Password ko Bitwarden; tabbatar da lamba 6; adana recovery codes 10 a waje mai tsaro.\n- **Passkey:** yatsa/fuska/PIN na na'ura na zama a na'urarka; KudiCircle ba ya ganin biometrics/PIN, passkey na aiki a shafin gaske kaɗai.\nKudiCircle ba ya neman password, OTP, kati ko cikakken bayanin banki a chat. Yi report/block ga masu damfara.",
+   "id": "security",
+   "keywords": "security safe 2fa two factor password hack scam tsaro passkey fingerprint face pin biometric authenticator",
+   "questionEN": "How do I secure my account with 2FA or passkey?",
+   "questionHA": "Yaya zan kare asusuna da 2FA ko passkey?"
+  },
+  {
+   "category": "Account",
+   "en": "Open your avatar or More → Profile settings (`/settings/profile`) for photo, cover, name, headline, bio, location, links, language and per-section privacy. Your public profile is `/@username`; About can use a safe GitHub-style README with templates/preview. Freelancers also complete headline, skills, availability and portfolio. Log out is in Profile settings behind confirmation, not the header avatar.",
+   "ha": "Buɗe avatar ko More → Profile settings (`/settings/profile`) don hoto, cover, suna, headline, bio, wuri, links, harshe da privacy na kowane sashe. Profile na jama'a `/@username` ne; About na iya amfani da README kamar GitHub mai tsaro da templates/preview. Freelancers su cika headline, ƙwarewa, availability da portfolio. Log out a Profile settings yake da tabbatarwa, ba avatar na sama ba.",
+   "id": "profile",
+   "keywords": "profile readme beautify edit complete settings privacy bayanin kai",
+   "questionEN": "How do I complete my profile?",
+   "questionHA": "Yaya zan cika profile ɗina?"
+  },
+  {
+   "category": "Social",
+   "en": "Find people in People/Search. **Add Friend** is two-way and opens messaging after acceptance; **Follow** is one-way for posts. New signups auto-follow the founder/admin and can unfollow. Block/mute from a profile or post menu; blocks stop messages. Privacy settings control discoverability and who can message you.",
+   "ha": "Nemi mutane a People/Search. **Add Friend** na ɓangarori biyu ne, saƙo na buɗewa bayan karɓa; **Follow** na ɓangare ɗaya ne don posts. Sabbin masu rajista suna bin founder/admin ta atomatik, za su iya daina bi. Block/mute daga profile ko post menu; block na dakatar da saƙo. Privacy na sarrafa ganuwa da wanda zai iya aika maka saƙo.",
+   "id": "friends",
+   "keywords": "friend friends follow request add people aboki bi mutane",
+   "questionEN": "How do friends and follows work?",
+   "questionHA": "Yaya abokai da follow ke aiki?"
+  },
+  {
+   "category": "Social",
+   "en": "Message friends, existing conversations and active contract parties. Search in Chats; non-friends show Add Friend first, and blocks always stop messages.\nAttach photos (5MB), video (25MB, up to 2 minutes), voice notes (up to 5 minutes) or documents PDF/Word/ZIP etc. (10MB). Only the two conversation participants can open attachments; photo location metadata is removed. Never send passwords, OTPs or card details.",
+   "ha": "Aika saƙo ga abokai, tattaunawar da ke akwai da ɓangarorin contract mai aiki. Nema a Chats; waɗanda ba abokai ba za su nuna Add Friend tukuna, block kuma na dakatar da saƙo.\nHaɗa hoto (5MB), video (25MB, har minti 2), voice note (har minti 5) ko document PDF/Word/ZIP (10MB). Masu tattaunawa biyu kaɗai za su buɗe attachment; ana cire location daga hoto. Kada ka aika password, OTP ko bayanan kati.",
+   "id": "messages",
+   "keywords": "message messages chat dm friends photo video voice note file document attach media saƙo hira hoto murya",
+   "questionEN": "How do messages and attachments work?",
+   "questionHA": "Yaya saƙo da attachments ke aiki?"
+  },
+  {
+   "category": "Social",
+   "en": "Open a friend/contract chat and tap the call button; allow microphone/camera in the browser. Calls are peer-to-peer WebRTC. Current limit: STUN-only routing, so some strict mobile/NAT networks may fail to connect until TURN relay is configured. If a call fails, retry on another network or use voice notes/messages — do not share account codes with anyone claiming to fix calls.",
+   "ha": "Buɗe chat na aboki/contract ka danna call, ka ba da izinin microphone/camera a browser. Kira WebRTC ne tsakanin na'urori. Iyaka yanzu: STUN kaɗai, wasu network masu tsanani na iya ƙin haɗuwa har sai an saita TURN relay. Idan kira ya gaza, gwada wani network ko yi voice note/saƙo — kada ka raba code na asusu da mai da'awar gyara kira.",
+   "id": "calls",
+   "keywords": "call calls voice video phone ring camera microphone kira murya bidiyo",
+   "questionEN": "How do voice and video calls work?",
+   "questionHA": "Yaya kiran murya da video ke aiki?"
+  },
+  {
+   "category": "Social",
+   "en": "Create/join groups from Groups, read group rules, and post inside the group. Owners can set join approval and grant admin/moderator rights to pin/remove posts, manage members/requests and edit rules. Group staff cannot access site admin, wallets or private data. Report abuse from post/profile menus.",
+   "ha": "Ƙirƙiri/shiga ƙungiya daga Groups, karanta dokokin ƙungiya, wallafa a ciki. Mai ƙungiya na iya sa amincewar shiga ya ba admin/moderator damar pin/remove post, sarrafa membobi/buƙatu da gyara doka. Staff na ƙungiya ba za su shiga site admin, wallet ko bayanan sirri ba. Yi report na cin zarafi daga post/profile menu.",
+   "id": "groups",
+   "keywords": "group groups create rules admin moderator join ƙungiya doka",
+   "questionEN": "How do groups work?",
+   "questionHA": "Yaya ƙungiyoyi ke aiki?"
+  },
+  {
+   "category": "Social",
+   "en": "Post text/photos/short video (MP4/WebM up to 50MB/2 minutes), choose public/friends/only-me, add polls, react/comment/share/save. Stories last 24 hours with replies/reactions. Events support going/interested RSVPs. Edit/delete your own content where shown; report/block from the ••• menu.",
+   "ha": "Wallafa rubutu/hoto/video gajere (MP4/WebM har 50MB/minti 2), zaɓi public/friends/only-me, ƙara poll, react/comment/share/save. Stories na ɗaukar awa 24 da replies/reactions. Events na da going/interested RSVP. Gyara/goge naka inda aka nuna; report/block daga menu •••.",
+   "id": "posts-stories",
+   "keywords": "post posts story stories feed photo video poll event wallafa labari",
+   "questionEN": "How do posts, stories and events work?",
+   "questionHA": "Yaya posts, stories da events ke aiki?"
+  },
+  {
+   "category": "Marketplace",
+   "en": "Marketplace lists naira items with photos/categories; browse/search/filter, message the seller (friend rule may apply), and mark sold when done. A listing alone is not escrow protection. For services or valuable deals, use a contract or Protect escrow; meet in public, inspect goods, and never pay upfront to a stranger outside KudiCircle.",
+   "ha": "Marketplace na nuna kaya da farashin naira, hoto/category; bincika/nema/tace, aika saƙo ga mai sayarwa (dokar aboki na iya aiki), yi alamar sold idan an gama. Listing kaɗai ba kariyar escrow ba ce. Don service ko yarjejeniya mai daraja, yi contract ko Protect escrow; haɗu a wurin jama'a, duba kaya, kada ka biya baƙo a wajen KudiCircle tukuna.",
+   "id": "marketplace",
+   "keywords": "marketplace market buy sell listing kasuwa saye sayarwa kaya",
+   "questionEN": "How does Marketplace work safely?",
+   "questionHA": "Yaya Marketplace ke aiki cikin tsaro?"
+  },
+  {
+   "category": "Language",
+   "en": "Signed in, tap **🌐 Translate** on posts, jobs/services or messages and choose Hausa, Yoruba, Igbo, Nigerian Pidgin or English. Source language is auto-detected; text is sent to a translation provider only after your tap. Results say “Machine translation” and **Show original** is always available. Public translations may be cached by content hash; private message translations are not cached. The header EN/Hausa toggle changes app language.",
+   "ha": "Idan ka shiga, danna **🌐 Translate** a post, job/service ko saƙo ka zaɓi Hausa, Yoruba, Igbo, Nigerian Pidgin ko Turanci. Ana gane harshen asali ta atomatik; ana aika rubutu ga mai fassara bayan dannawarka kaɗai. Sakamako na cewa “Machine translation”, **Show original** kuma na akwai koyaushe. Ana iya cache fassarar jama'a da hash; ba a cache fassarar saƙon sirri. EN/Hausa a sama na canza harshen app.",
+   "id": "translate",
+   "keywords": "translate translation hausa yoruba igbo pidgin english fassara harshe",
+   "questionEN": "How does Translate work?",
+   "questionHA": "Yaya Translate ke aiki?"
+  },
+  {
+   "category": "Language",
+   "en": "Use the EN/Hausa toggle in the header or Profile settings. Ask Kudi answers in the language you use — ask in Hausa for a Hausa answer. For user-written posts/jobs/messages, use 🌐 Translate for Hausa, Yoruba, Igbo, Pidgin or English.",
+   "ha": "Yi amfani da EN/Hausa a sama ko Profile settings. Ask Kudi na amsawa da harshen da ka yi amfani da shi — tambaya da Hausa don amsar Hausa. Don post/job/saƙon masu amfani, yi 🌐 Translate don Hausa, Yoruba, Igbo, Pidgin ko Turanci.",
+   "id": "language",
+   "keywords": "hausa english language change harshe turanci toggle",
+   "questionEN": "How do I change language?",
+   "questionHA": "Yaya zan canza harshe?"
+  },
+  {
+   "category": "Telegram",
+   "en": "Use **@KudiCircleBot** for `/verify`, `/jobs`, `/services`, `/market`, `/fees`, `/ask` and `/support`. Link from signed-in KudiCircle Security → Telegram to unlock own `/balance`, `/escrow`, `/refer`, profile and alerts; never link by typing email/password in chat. @KudiCircleJobs posts job alerts; following is optional. Telegram support uses this same knowledge and ticket escalation.",
+   "ha": "Yi amfani da **@KudiCircleBot** don `/verify`, `/jobs`, `/services`, `/market`, `/fees`, `/ask` da `/support`. Haɗa daga KudiCircle da ka shiga Security → Telegram don buɗe `/balance`, `/escrow`, `/refer`, profile da alerts naka; kada ka haɗa ta rubuta email/password a chat. @KudiCircleJobs na wallafa job alerts; bi zaɓi ne. Support na Telegram na amfani da wannan ilimi da ticket escalation.",
+   "id": "telegram",
+   "keywords": "telegram bot channel link jobs support ask verify alerts",
+   "questionEN": "How does KudiCircle on Telegram work?",
+   "questionHA": "Yaya KudiCircle a Telegram ke aiki?"
+  },
+  {
+   "category": "AikiKudi",
+   "en": "**AikiKudi** at https://kudicircle.qd.je/earn/ is a separate MercuReal earn-from-tasks product: join/follow campaigns, submit proof, earn points after review/hold; advertisers create moderated campaigns.\nImportant distinction: AikiKudi points/funding are currently **test credits, no real payout yet**, unlike live KudiCircle Paystack money. Demo campaigns are labelled DEMO, earnings are not guaranteed, and fake engagement/bots/multi-accounts are banned.",
+   "ha": "**AikiKudi** a https://kudicircle.qd.je/earn/ wani samfuri ne na MercuReal na samun lada daga tasks: shiga/bi campaign, shigar da shaida, samu points bayan review/hold; advertisers na ƙirƙirar campaign da ake dubawa.\nBambanci mai muhimmanci: points/funding na AikiKudi **test credits ne yanzu, babu real payout tukuna**, ba kamar kuɗin KudiCircle na Paystack ba. Ana yi wa demo campaign alamar DEMO, ba a tabbatar da samu ba, fake engagement/bots/multi-account haramun ne.",
+   "id": "aikikudi",
+   "keywords": "aikikudi earn tasks join follow channel group points advertiser aiki samun",
+   "questionEN": "What is AikiKudi at /earn?",
+   "questionHA": "Menene AikiKudi a /earn?"
+  },
+  {
+   "category": "Account",
+   "en": "Open Settings → Notifications for in-app/push categories, quiet hours in your timezone, archive and digest preview. Quiet hours silence push buzz only; notifications still record in-app. Security alerts stay on. Job-match alerts are opt-in and Telegram alerts need a linked account with notifications enabled.",
+   "ha": "Buɗe Settings → Notifications don categories na in-app/push, quiet hours a timezone ɗinka, archive da digest preview. Quiet hours na kashe karar push kaɗai; notifications na ci gaba da rubutu a app. Security alerts na ci gaba. Job-match alerts zaɓi ne, Telegram alerts kuma sai an haɗa asusu an kunna notifications.",
+   "id": "notifications",
+   "keywords": "notification notifications push quiet hours digest alerts sanarwa",
+   "questionEN": "How do notifications and quiet hours work?",
+   "questionHA": "Yaya notifications da quiet hours ke aiki?"
+  },
+  {
+   "category": "Privacy",
+   "en": "Control profile-section visibility in Profile settings and discoverability/message policy in Security → Privacy. Security settings provide data export and deactivation; deactivation hides your profile and stops sign-in until you return. For permanent deletion help, use Feedback/support ticket. Draft privacy/terms pages are not final legal approval, so I will not invent legal promises — ask for a human ticket for legal/data questions. I cannot delete/export accounts myself.",
+   "ha": "Sarrafa ganuwar sassan profile a Profile settings, discoverability/message policy a Security → Privacy. Security settings na da data export da deactivation; deactivation na ɓoye profile ya dakatar da shiga har ka dawo. Don taimakon gogewa ta dindindin, yi Feedback/support ticket. Shafukan privacy/terms daftari ne ba amincewar doka ta ƙarshe ba, ba zan ƙirƙiri alkawarin doka ba — nemi human ticket don tambayar doka/data. Ba zan iya goge/export asusu da kaina ba.",
+   "id": "privacy-data",
+   "keywords": "privacy data export delete account deactivate close remove sirri goge asusu",
+   "questionEN": "How do privacy, data export and deletion work?",
+   "questionHA": "Yaya privacy, data export da gogewa ke aiki?"
+  },
+  {
+   "category": "Trust",
+   "en": "Keep payment in escrow, never pay upfront outside KudiCircle, and distrust urgency, gift-card/crypto requests, too-cheap offers and anyone asking password/OTP/card details. Rules: real identity, honest skills/prices, no scams/impersonation, respect people, protect private data, deliver agreed work, one account per person, report instead of retaliating. Report/block from post/profile/message menus; money/fraud problems can become a sev3 support ticket.",
+   "ha": "Riƙe biya a escrow, kada ka biya a wajen KudiCircle tukuna, kada ka amince da gaggawa, neman gift-card/crypto, tayi mai arha sosai ko mai neman password/OTP/kati. Doka: ainihin kai, gaskiya a ƙwarewa/farashi, babu damfara/ kwaikwayo, girmama mutane, kare bayanan sirri, miƙa aikin da aka yarda, asusu ɗaya ga mutum, report maimakon ramuwa. Report/block daga post/profile/message menu; matsalar kuɗi/damfara na iya zama sev3 support ticket.",
+   "id": "safety-rules",
+   "keywords": "scam fraud safety rules report block fake impersonation damfara doka",
+   "questionEN": "How do I avoid scams and what are the rules?",
+   "questionHA": "Yaya zan guje wa damfara, menene dokoki?"
+  },
+  {
+   "category": "Freelancing",
+   "en": "After a completed/resolved contract, client and freelancer can each leave one 1–5 star rating with a written review. Averages/counts show on freelancer profiles/services. Top Rated requires 4.8★ across 5+ reviews. Fake/self reviews and referral farming violate the rules.",
+   "ha": "Bayan contract ya kammala/an warware, client da freelancer kowanne na iya ba da tauraro 1–5 ɗaya da review a rubuce. Matsakaici/lamba na bayyana a freelancer profile/service. Top Rated na buƙatar 4.8★ a reviews 5+. Review na ƙarya/na kai da referral farming sun saɓa doka.",
+   "id": "ratings",
+   "keywords": "rating ratings review reviews stars top rated tauraro",
+   "questionEN": "How do ratings and reviews work?",
+   "questionHA": "Yaya ratings da reviews ke aiki?"
+  },
+  {
+   "category": "Support",
+   "en": "Ask me first for how-to help. Signed in, I can read only your own wallet/jobs/proposals/escrow/profile and open a ticket. Money, dispute, fraud or stuck cash-out problems escalate to admin with an ops alert; unknown questions also become tickets instead of guesses. On Telegram use `/support your question`. I never move money, ban/freeze, change settings, or ask password/OTP/bank details.",
+   "ha": "Tambaye ni tukuna don bayanin yadda ake yi. Idan ka shiga, zan iya karanta wallet/jobs/proposals/escrow/profile naka kaɗai in buɗe ticket. Matsalar kuɗi, dispute, damfara ko cash-out da ya makale na zuwa admin da ops alert; tambayar da ba a sani ba ma ticket ce maimakon zato. A Telegram yi `/support tambayarka`. Ba na motsa kuɗi, ban/freeze, canza settings, ko neman password/OTP/bayanin banki.",
+   "id": "support",
+   "keywords": "support help contact feedback bug report problem ticket human admin taimako matsala",
+   "questionEN": "How do I get human support?",
+   "questionHA": "Yaya zan samu taimakon mutum?"
+  },
+  {
+   "category": "Getting started",
+   "en": "Some early profiles/services/jobs are clearly labelled **(Demo)** so new users can see how KudiCircle works. Demo accounts cannot sign in and are excluded from real-user counts. Demo content does **not** mean KudiCircle money is demo: real deposits/escrow/cash-outs are live through Paystack. Always check the label before hiring or applying.",
+   "ha": "Wasu profiles/services/jobs na farko an yi musu alamar **(Demo)** a sarari don sabbin masu amfani su ga yadda KudiCircle ke aiki. Demo accounts ba za su shiga ba, ba a haɗa su a ƙididdigar masu amfani na gaske ba. Demo content ba ya nufin kuɗin KudiCircle demo ne: deposit/escrow/cash-out na gaske na aiki ta Paystack. Duba alama koyaushe kafin ɗaukar aiki ko nema.",
+   "id": "demo-content",
+   "keywords": "demo seed labelled example test account profile listing misali",
+   "questionEN": "What are demo profiles and listings?",
+   "questionHA": "Menene demo profiles da listings?"
+  },
+  {
+   "category": "Support",
+   "en": "KudiCircle was founded by **Ahmad Nasir Sadiq** of MercuReal Tech Solutions in Kano, Nigeria. Staff roles are master admin/founder, admins and moderators with scoped permissions. Admin money/content actions are audit-logged; admins cannot resolve their own contracts. I cannot reveal private staff/user data.",
+   "ha": "**Ahmad Nasir Sadiq** na MercuReal Tech Solutions a Kano, Najeriya ne ya kafa KudiCircle. Matsayoyin staff: master admin/founder, admins da moderators masu iyakantattun haƙƙoƙi. Ayyukan admin na kuɗi/content ana audit-log; admin ba zai warware contract ɗinsa ba. Ba zan bayyana bayanan sirri na staff/user ba.",
+   "id": "admin",
+   "keywords": "admin master panel moderator staff founder owner who",
+   "questionEN": "Who runs KudiCircle?",
+   "questionHA": "Wanene ke tafiyar da KudiCircle?"
+  },
+  {
+   "category": "Account",
+   "en": "Turn on Data saver in Settings → Display & accessibility for lighter pages/fewer images. KudiCircle is an installable PWA with an offline page; post/message drafts can queue on-device and send when back online. Money actions still need a live connection and confirmation — never assume a deposit/cash-out succeeded offline.",
+   "ha": "Kunna Data saver a Settings → Display & accessibility don shafuka masu sauƙi/hotuna kaɗan. KudiCircle PWA ne da ake install da offline page; drafts na post/message na iya jira a na'ura su tafi idan internet ya dawo. Ayyukan kuɗi sai da internet da tabbatarwa — kada ka ɗauka deposit/cash-out ya yi nasara offline.",
+   "id": "data-saver",
+   "keywords": "data saver slow connection offline draft pwa install adana data",
+   "questionEN": "How do I save data or use KudiCircle offline?",
+   "questionHA": "Yaya zan adana data ko amfani ba tare da internet ba?"
+  }
+ ],
+ "updatedAt": "2026-12-27",
+ "version": "2026.12.27.1"
+}

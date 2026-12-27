@@ -1285,31 +1285,15 @@ type helpArticle struct {
 	Answer   string `json:"answer"`
 }
 
-var helpArticles = []helpArticle{
-	{"escrow-how", "Contracts & escrow", "How does escrow work on KudiCircle?",
-		"When a contract starts, the client's payment is held in escrow . The freelancer delivers the work, the client reviews it, and only then is the money released, minus the platform fee shown before you confirm. If something goes wrong, either side can open a dispute and an admin reviews the contract statements before deciding."},
-	{"-wallet", "Wallet", "Is the wallet real money?",
-		"Not yet. KudiCircle's wallet, escrow and cashouts currently run in  so you can learn the flows safely. Balances are clearly labelled  and are not bank deposits. Never send real money to anyone who asks you to pay outside the platform."},
-	{"hire-freelancer", "Contracts & escrow", "How do I hire a freelancer?",
-		"Browse services or post a job, compare proposals, then start a contract. Agree the scope, price and delivery time in writing first, use milestones for larger work, and keep all communication and payment inside KudiCircle so escrow can protect you."},
-	{"get-hired", "Freelancing", "How do I get my first client?",
-		"Complete your profile, add a clear service with packages and honest delivery times, and send tailored proposals that answer the client's screening questions. Fast, polite replies and a verified profile help clients trust you."},
-	{"dispute", "Contracts & escrow", "What if a contract goes wrong?",
-		"Talk to the other person first and request revisions if the delivery misses the agreed scope. If you cannot agree, open a dispute from the contract page and add a clear statement with evidence. An admin reviews both sides and decides how the escrow is split."},
-	{"scams", "Safety", "How do I avoid scams?",
-		"Keep payment in escrow, never pay upfront outside KudiCircle, and be suspicious of anyone who rushes you, asks for gift cards or crypto, or offers a price far below market. Report suspicious accounts and messages so the team can act."},
-	{"verification", "Safety", "What does the verified badge mean?",
-		"It means an admin reviewed the freelancer's identity details. It is a trust signal, not a guarantee — still check reviews, agree scope in writing, and use escrow for every contract."},
-	{"notifications", "Account", "How do I control notifications?",
-		"Open Settings → Notifications to choose in-app and push alerts per category, set quiet hours in your timezone, archive notifications you are done with, and preview your last-24-hours digest. Security alerts always stay on."},
-	{"quiet-hours", "Account", "What are quiet hours?",
-		"Quiet hours pause push notifications during a window you choose (for example 22:00–07:00 in Africa/Lagos). Notifications are still recorded in the app and appear in your digest — only the push buzz is silenced."},
-	{"fees", "Wallet", "What fees does KudiCircle charge?",
-		"The platform fee is shown in full before you confirm any contract or payment, so there are no surprises. Use the fee calculator in the wallet to preview exactly what the freelancer receives."},
-	{"data-saver", "Account", "How do I save data on a slow connection?",
-		"Turn on Data saver in Settings → Display & accessibility. KudiCircle will load fewer images and lighter pages. You can also save post and message drafts offline; they queue on your device and can be sent when you are back online."},
-	{"feedback", "Account", "How do I report a bug or suggest a feature?",
-		"Use Settings → Feedback to send a bug report, feedback or idea. Include what you were doing and which page you were on. You can track the status of your reports in the same place."},
+// helpArticles is generated from support_kb.json — the same source
+// Ask Kudi and Telegram /support use — so Help FAQ can never drift
+// into stale test-mode copy again. Fees/counts/status are filled live.
+func (s *Server) helpArticles() []helpArticle {
+	out := make([]helpArticle, 0, len(assistantKB))
+	for _, e := range assistantKB {
+		out = append(out, helpArticle{e.ID, e.Category, e.QuestionEN, s.fillKnowledge(e.EN, "en")})
+	}
+	return out
 }
 
 func (s *Server) publicHelp(w http.ResponseWriter, r *http.Request) {
@@ -1321,16 +1305,27 @@ func (s *Server) publicHelp(w http.ResponseWriter, r *http.Request) {
 	out := []helpArticle{}
 	cats := []string{}
 	seen := map[string]bool{}
-	for _, a := range helpArticles {
+	for _, a := range s.helpArticles() {
 		if !seen[a.Category] {
 			seen[a.Category] = true
 			cats = append(cats, a.Category)
 		}
-		if q == "" || strings.Contains(strings.ToLower(a.Question+" "+a.Answer+" "+a.Category), q) {
+		hay := strings.ToLower(a.ID + " " + a.Question + " " + a.Answer + " " + a.Category)
+		match := q == ""
+		if !match {
+			match = true
+			for _, tok := range strings.Fields(q) {
+				if !strings.Contains(hay, tok) {
+					match = false
+					break
+				}
+			}
+		}
+		if match {
 			out = append(out, a)
 		}
 	}
-	writeJSON(w, 200, map[string]any{"articles": out, "categories": cats})
+	writeJSON(w, 200, map[string]any{"articles": out, "categories": cats, "kbVersion": supportKBVersion, "kbUpdatedAt": supportKBUpdatedAt})
 }
 
 func (s *Server) publicRules(w http.ResponseWriter, r *http.Request) {
@@ -1364,7 +1359,7 @@ func (s *Server) publicTransparency(w http.ResponseWriter, r *http.Request) {
 		return n
 	}
 	stats := map[string]int64{
-		"users":              count(`SELECT COUNT(*) FROM users WHERE is_banned=0`),
+		"users":              count(`SELECT COUNT(*) FROM users u WHERE ` + publicUser + ` AND lower(u.email) NOT LIKE '%@demo.kudicircle.local'`),
 		"freelancers":        count(`SELECT COUNT(*) FROM freelancer_profiles`),
 		"services":           count(`SELECT COUNT(*) FROM services`),
 		"jobs":               count(`SELECT COUNT(*) FROM jobs`),
@@ -1387,7 +1382,7 @@ func (s *Server) publicTransparency(w http.ResponseWriter, r *http.Request) {
 	sort.Strings(keys)
 	writeJSON(w, 200, map[string]any{
 		"stats": stats, "keys": keys,
-		"note": "Aggregate counts only. Wallet and escrow currently run in .",
+		"note": "Aggregate counts only; real users exclude test/demo/banned/deactivated. Wallet, escrow and cash-outs are live via Paystack.",
 		"asOf": time.Now().UTC().Format("2006-01-02"),
 	})
 }

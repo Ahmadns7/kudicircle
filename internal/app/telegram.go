@@ -1104,9 +1104,9 @@ func (s *Server) telegramAskReply(ctx context.Context, msg *tgMessage, question 
 		return
 	}
 	best := kb[0]
-	answer := s.fillFees(best.EN)
+	answer := s.fillKnowledge(best.EN, lang)
 	if lang == "ha" && best.HA != "" {
-		answer = s.fillFees(best.HA)
+		answer = s.fillKnowledge(best.HA, lang)
 	}
 	if llm := s.llmAnswer(ctx, lang, q, nil, kb); llm != "" {
 		answer = llm

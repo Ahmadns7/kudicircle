@@ -1347,7 +1347,7 @@ function moreCategories(me: User, isStaff: boolean, staffRole: string | null): M
     },
     {
       key: 'money', icon: '👛', title: 'Money',
-      desc: 'Wallet, escrow and fees — ',
+      desc: 'Wallet, live Paystack escrow and fees',
       items: [
         { id: 'wallet', icon: '👛', label: 'Wallet', desc: 'Balance, escrow, history ', keywords: 'balance cash out deposit', target: { kind: 'wallet' } },
         { id: 'verify', icon: '🔎', label: 'Verify transaction', desc: 'Check a KC-TXN reference publicly', keywords: 'receipt proof txn invoice qr', href: '/verify' },
