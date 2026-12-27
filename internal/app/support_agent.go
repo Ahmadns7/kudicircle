@@ -49,14 +49,18 @@ func (s *Server) registerSupportRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/support/chat", s.requireAuth(s.supportChat))
 	mux.HandleFunc("POST /api/support/feedback", s.requireAuth(s.supportFeedback))
 	mux.HandleFunc("GET /api/admin/support/tickets", s.requireAdmin(s.adminSupportTickets))
+	mux.HandleFunc("GET /api/admin/support/kb", s.requireAdmin(s.adminSupportKB))
 }
 
 // --- FAQ answer cache (KB answers only, never account data) ---
 
 var supportFAQCache sync.Map // key lang+"\x00"+normalized question -> string
 
-func supportCacheKey(lang, q string) string {
-	return lang + "\x00" + strings.Join(tokenize(q), " ")
+func (s *Server) supportCacheKey(lang, q string) string {
+	f := s.feeSettings()
+	return fmt.Sprintf("%s\x00%s\x00%d/%d/%d/%d/%d\x00%s", supportKBVersion, lang,
+		f.CommissionBps, f.DepositBps, f.CashoutFlatKobo, f.FeaturedFlatKobo, f.FeaturedDays,
+		strings.Join(tokenize(q), " "))
 }
 
 // --- intent / escalation classification ---
@@ -414,21 +418,24 @@ func (s *Server) supportAnswer(ctx context.Context, userID int64, channel, quest
 		return res
 	}
 	best := kb[0]
-	key := supportCacheKey(lang, question)
-	if cached, ok := supportFAQCache.Load(key); ok {
+	key := s.supportCacheKey(lang, question)
+	dynamic := strings.Contains(best.EN+best.HA, "{realUsers}") || strings.Contains(best.EN+best.HA, "{maintenanceStatus}")
+	if cached, ok := supportFAQCache.Load(key); ok && !dynamic {
 		res.Answer, res.Source, res.Topic = cached.(string), "knowledge-base-cache", best.ID
 		res.Suggest = followUpsFor(best.ID, lang)
 		return res
 	}
-	answer := s.fillFees(best.EN)
+	answer := s.fillKnowledge(best.EN, lang)
 	if lang == "ha" && best.HA != "" {
-		answer = s.fillFees(best.HA)
+		answer = s.fillKnowledge(best.HA, lang)
 	}
 	source := "knowledge-base"
 	if llm := s.llmAnswer(ctx, lang, question, history, kb); llm != "" {
 		answer, source = llm, "ai+knowledge-base"
 	}
-	supportFAQCache.Store(key, answer)
+	if !dynamic {
+		supportFAQCache.Store(key, answer)
+	}
 	res.Answer, res.Source, res.Topic = answer, source, best.ID
 	res.Suggest = followUpsFor(best.ID, lang)
 	return res
@@ -513,6 +520,18 @@ func (s *Server) adminSupportTickets(w http.ResponseWriter, r *http.Request, use
 		}
 	}
 	writeJSON(w, 200, map[string]any{"tickets": tickets})
+}
+
+func (s *Server) adminSupportKB(w http.ResponseWriter, r *http.Request, user *User) {
+	ids := make([]string, 0, len(assistantKB))
+	for _, e := range assistantKB {
+		ids = append(ids, e.ID)
+	}
+	writeJSON(w, 200, map[string]any{
+		"version": supportKBVersion, "updatedAt": supportKBUpdatedAt,
+		"entries": len(assistantKB), "entryIds": ids,
+		"source": "internal/app/support_kb.json (embedded; deploy to update)",
+	})
 }
 
 // --- Telegram /support ---
