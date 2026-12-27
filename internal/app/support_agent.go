@@ -65,10 +65,13 @@ func (s *Server) supportCacheKey(lang, q string) string {
 
 // --- intent / escalation classification ---
 
+// Cash-out complaints are NOT generic sev3 phrases: they route to
+// the own-account cash-out status tool first (supportCashoutAnswer)
+// and only escalate when a request is actually pending/failed or
+// the user explicitly insists on a ticket.
 var supportSev3Phrases = []string{
-	"cash out stuck", "cashout stuck", "cash-out stuck", "withdrawal stuck",
-	"payout failed", "payout not received", "money missing", "money disappeared",
-	"dispute", "fraud", "scam", "scammed", "stolen", "hacked", "refund my",
+	"money missing", "money disappeared",
+	"scammed", "stolen", "hacked", "refund my", "dispute my", "fraud on my", "i was scammed",
 	"escrow not released", "client disappeared", "did not pay", "didn't pay",
 	"ba a biya", "an damfare", "kuɗina ya ɓace", "kudina ya bace",
 }
@@ -76,6 +79,46 @@ var supportSev3Phrases = []string{
 var supportHumanPhrases = []string{
 	"talk to human", "human agent", "real person", "contact admin",
 	"support ticket", "open ticket", "escalate", "na gaji", "admin please",
+}
+
+// supportCashoutPhrases: own cash-out status / stuck / pending /
+// failed-payout intent (EN + Hausa). Generic "how do I cash out"
+// stays on the KB cashout entry.
+var supportCashoutPhrases = []string{
+	"cash out stuck", "cashout stuck", "cash-out stuck",
+	"cash out pending", "cashout pending", "cash-out pending",
+	"cash out status", "cashout status", "cash-out status",
+	"my cash out", "my cashout", "my cash-out",
+	"withdrawal stuck", "withdrawal pending", "withdrawal status",
+	"withdrawal failed", "my withdrawal",
+	"payout failed", "payout pending", "payout not received",
+	"cash out failed", "cashout failed", "cash-out failed",
+	"cire kuɗi ya makale", "cire kudi ya makale", "cash out ya makale", "cashout ya makale", "cash-out ya makale",
+	"cash-out dina", "cash out dina", "cashout dina",
+	"kuɗina bai shiga ba", "kudina bai shiga ba",
+	"ba a tura kuɗina ba", "ba a tura kudina ba",
+}
+
+func supportCashoutIntent(lower string) bool {
+	for _, p := range supportCashoutPhrases {
+		if strings.Contains(lower, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// supportInsists: user explicitly wants a human/ticket anyway.
+func supportInsists(lower string) bool {
+	if containsAny(lower, "i insist", "still open", "open a ticket", "buɗe ticket", "bude ticket", "ina so admin") {
+		return true
+	}
+	for _, p := range supportHumanPhrases {
+		if strings.Contains(lower, p) {
+			return true
+		}
+	}
+	return false
 }
 
 func supportClassify(lower string) (category string, severity int, escalate bool) {
@@ -111,11 +154,11 @@ func supportAccountIntent(lower string) string {
 		}
 	case containsAny(lower, "my job", "jobs i posted", "ayyukana"):
 		return "jobs"
-	case containsAny(lower, "my escrow", "my contract", "escrow status", "contract status", "kwangila"):
+	case containsAny(lower, "my escrow", "my contract", "escrow status", "contract status", "matsayin escrow", "escrow dina"):
 		return "escrow"
-	case containsAny(lower, "my balance", "balance dina", "my wallet", "wallet dina", "how much do i have", "nawa ne balance"):
+	case containsAny(lower, "my balance", "balance dina", "wallet balance", "how much do i have", "nawa ne balance"):
 		return "wallet"
-	case containsAny(lower, "my profile", "profile complete", "am i verified", "email verified", "tabbatar da email"):
+	case containsAny(lower, "my profile status", "profile complete", "am i verified", "is my email verified"):
 		return "profile"
 	}
 	return ""
@@ -147,6 +190,142 @@ func (s *Server) supportToolWallet(userID int64, lang string) string {
 	}
 	return fmt.Sprintf("**Your wallet** (read-only)\n\n- Available: **%s**\n- In escrow (you funded): %s\n- In escrow (owed to you): %s\n- Pending cash-out: %s\n\nDeposits from ₦100, cash-out from ₦500 with admin approval. I can't move money — use Wallet for that.",
 		formatNaira(available), formatNaira(held), formatNaira(earning), formatNaira(pending))
+}
+
+type supportCashoutRow struct {
+	ID             int64
+	AmountKobo     int64
+	FeeKobo        int64
+	Status         string
+	TransferStatus string
+	CreatedAt      string
+	UpdatedAt      string
+}
+
+// stuck: waiting admin review, or approved but payout not yet
+// successfully sent (incl. failed/reversed transfer).
+func (r supportCashoutRow) stuck() bool {
+	if r.Status == "pending" {
+		return true
+	}
+	if r.Status == "approved" && r.TransferStatus != "success" {
+		return true
+	}
+	return false
+}
+
+// supportCashoutRows reads ONLY the caller's own cash-outs.
+func (s *Server) supportCashoutRows(userID int64) ([]supportCashoutRow, bool, error) {
+	_ = s.migrateBank() // transfer_status column (idempotent)
+	rows, err := s.db.Query(`SELECT id,amount_kobo,fee_kobo,status,
+		COALESCE(transfer_status,''),created_at,updated_at
+		FROM cashout_requests WHERE user_id=?
+		ORDER BY created_at DESC,id DESC LIMIT 3`, userID)
+	if err != nil {
+		return nil, false, err
+	}
+	defer rows.Close()
+	var out []supportCashoutRow
+	stuck := false
+	for rows.Next() {
+		var r supportCashoutRow
+		if rows.Scan(&r.ID, &r.AmountKobo, &r.FeeKobo, &r.Status,
+			&r.TransferStatus, &r.CreatedAt, &r.UpdatedAt) == nil {
+			out = append(out, r)
+			if r.stuck() {
+				stuck = true
+			}
+		}
+	}
+	return out, stuck, rows.Err()
+}
+
+func (s *Server) supportCashoutSteps(lang string) string {
+	fee := formatNaira(s.feeSettings().CashoutFlatKobo)
+	min := formatNaira(cashoutMinKobo)
+	if lang == "ha" {
+		return fmt.Sprintf("**Matakan cash-out na gaske:** Wallet → Cash out, aƙalla **%s**, caji **%s**, sai **admin ya amince** (tabbataccen email, asusu ya kai awa %d). Cash-out ɗaya kaɗai ke jira a lokaci guda; za ka iya sokewa yayin jira. Ba zan iya amincewa, gaggautawa ko motsa kuɗi ba.",
+			min, fee, cashoutMinAccountAgeH)
+	}
+	return fmt.Sprintf("**Live cash-out steps:** Wallet → Cash out, minimum **%s**, flat fee **%s**, **admin approval** required (verified email, account at least %d hours old). Only one cash-out can wait at a time; you can cancel while pending. I can't approve, speed up or move money.",
+		min, fee, cashoutMinAccountAgeH)
+}
+
+// supportCashoutAnswer: status first, ticket only if actually
+// pending/failed or the user insists. Never shows contracts.
+func (s *Server) supportCashoutAnswer(userID int64, channel, question, lower, lang string) supportResult {
+	res := supportResult{Lang: lang, Disclaimer: supportDisclaimer(lang),
+		Suggest: suggestionsFor(lang), Source: "account-tool", Topic: "cashout"}
+	insists := supportInsists(lower)
+	steps := s.supportCashoutSteps(lang)
+	escalate := func(answer string) supportResult {
+		if lang == "ha" {
+			answer += "\n\nNa buɗe ticket (sev3) ga admin kuma na sanar da su. Za su duba su amsa — ba zan iya yanke hukuncin kuɗi da kaina ba."
+		} else {
+			answer += "\n\nI've opened a sev3 ticket for the admin and notified them. They'll review and reply — I can't decide money cases myself."
+		}
+		res.TicketID = s.supportCreateTicket(userID, channel, "money", 3, question, answer)
+		res.Answer, res.Source, res.Escalated, res.Severity = answer, "escalation", true, 3
+		return res
+	}
+	if userID == 0 {
+		answer := steps
+		if lang == "ha" {
+			answer = "Ban iya duba cash-out ɗinka ba tukuna — shiga KudiCircle ko haɗa Telegram ɗinka (Security → Telegram), sannan tambaye ni sake.\n\n" + answer
+		} else {
+			answer = "I can't check your cash-out yet — sign in to KudiCircle or link Telegram (Security → Telegram), then ask me again.\n\n" + answer
+		}
+		if insists {
+			return escalate(answer)
+		}
+		res.Answer = answer
+		return res
+	}
+	rows, stuck, err := s.supportCashoutRows(userID)
+	if err != nil {
+		res.Answer = supportToolError(lang) + "\n\n" + steps
+		if insists {
+			return escalate(res.Answer)
+		}
+		return res
+	}
+	var b strings.Builder
+	if len(rows) == 0 {
+		if lang == "ha" {
+			b.WriteString("**Na duba asusunka kaɗai: ba a sami buƙatar cash-out ba.**\n\nIdan ka yi tsammanin ɗaya, tabbatar kana cikin asusun da ya dace ka duba Wallet history. Idan har yanzu kana buƙatar admin, ce **“open ticket”**.\n\n")
+		} else {
+			b.WriteString("**I checked only your account: no cash-out request found.**\n\nIf you expected one, make sure you're in the right account and check Wallet history. If you still need an admin, say **“open ticket”**.\n\n")
+		}
+	} else {
+		if lang == "ha" {
+			b.WriteString("**Cash-out ɗinka** (karantawa kaɗai)\n\n")
+		} else {
+			b.WriteString("**Your cash-outs** (read-only)\n\n")
+		}
+		for _, r := range rows {
+			line := fmt.Sprintf("- #%d — %s, fee %s, status **%s**", r.ID,
+				formatNaira(r.AmountKobo), formatNaira(r.FeeKobo), r.Status)
+			if r.TransferStatus != "" {
+				line += ", payout " + r.TransferStatus
+			}
+			line += " (" + r.CreatedAt + ")"
+			b.WriteString(line + "\n")
+		}
+		b.WriteString("\n")
+		if !stuck {
+			if lang == "ha" {
+				b.WriteString("Babu cash-out mai jira ko payout da ya gaza a asusunka yanzu, don haka ban buɗe ticket ba. Idan har yanzu kana buƙatar admin, ce **“open ticket”**.\n\n")
+			} else {
+				b.WriteString("No pending cash-out or failed payout on your account right now, so I haven't opened a ticket. If you still need an admin, say **“open ticket”**.\n\n")
+			}
+		}
+	}
+	b.WriteString(steps)
+	if stuck || insists {
+		return escalate(b.String())
+	}
+	res.Answer = b.String()
+	return res
 }
 
 func (s *Server) supportToolEscrow(userID int64, lang string) string {
@@ -244,15 +423,19 @@ func (s *Server) supportToolProfile(userID int64, lang string) string {
 	if err != nil {
 		return supportToolError(lang)
 	}
+	labels := []string{"Email verified", "Headline", "About/bio", "Location", "Profile photo"}
+	if lang == "ha" {
+		labels = []string{"Tabbatar da email", "Headline", "Bayani/bio", "Wuri", "Hoton profile"}
+	}
 	checks := []struct {
 		label string
 		done  bool
 	}{
-		{"Email verified / Tabbatar da email", emailVerified == 1},
-		{"Headline", headline != ""},
-		{"About/bio", bio != ""},
-		{"Location / Wuri", location != ""},
-		{"Profile photo / Hoto", avatar != ""},
+		{labels[0], emailVerified == 1},
+		{labels[1], headline != ""},
+		{labels[2], bio != ""},
+		{labels[3], location != ""},
+		{labels[4], avatar != ""},
 	}
 	done := 0
 	var lines []string
@@ -350,7 +533,7 @@ func (s *Server) supportAnswer(ctx context.Context, userID int64, channel, quest
 			return res
 		}
 	}
-	if containsAny(lower, "my password is", "password dina ne", "otp is", "otp dina", "card number", "bank account number") {
+	if containsAny(lower, "my password is", "what is my password", "password dina ne", "otp is", "otp dina", "card number", "bank account number") {
 		res.Answer = assistantRefusal(lang)
 		if lang == "ha" {
 			res.Answer = "Don Allah kada ka raba password, OTP, lambar kati ko banki da kowa — har da ni. Idan ka riga ka raba, canza password ɗinka yanzu a Settings → Security."
@@ -368,6 +551,12 @@ func (s *Server) supportAnswer(ctx context.Context, userID int64, channel, quest
 		}
 		res.Source = "guardrail"
 		return res
+	}
+
+	// Cash-out stuck/pending/status: own status first; sev3 ticket
+	// only if actually pending/failed or user insists. Never contracts.
+	if supportCashoutIntent(lower) {
+		return s.supportCashoutAnswer(userID, channel, question, lower, lang)
 	}
 
 	// Escalation topics: ticket + ops event, plus helpful status.

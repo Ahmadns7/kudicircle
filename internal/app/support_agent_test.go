@@ -61,17 +61,57 @@ func TestSupportAgentToolsScopingAndEscalation(t *testing.T) {
 	if res.Lang != "ha" || !strings.Contains(res.Answer, "Translate") {
 		t.Fatalf("hausa translate FAQ: %+v", res)
 	}
-	// Money escalation: ticket + sev3 ops event, no money moved.
+	// Cash-out stuck with NO cash-out on account: own status (none
+	// found) + live steps, NO ticket, never contracts.
 	before := s.balance(userAccount(alice.userID))
-	res = s.supportAnswer(ctx, alice.userID, "web", "my cash out stuck, payout failed", "en", nil)
+	res = s.supportAnswer(ctx, alice.userID, "web", "Cash out stuck", "en", nil)
+	if res.Escalated || res.TicketID != 0 || res.Topic != "cashout" ||
+		!strings.Contains(res.Answer, "no cash-out request found") ||
+		!strings.Contains(res.Answer, "₦500") || !strings.Contains(res.Answer, "₦100") ||
+		!strings.Contains(res.Answer, "admin approval") ||
+		strings.Contains(res.Answer, "contract") && strings.Contains(res.Answer, "Alice secret") {
+		t.Fatalf("cashout none-found routing: %+v", res)
+	}
+	// Hausa stuck, still none: Hausa status + steps, no ticket.
+	res = s.supportAnswer(ctx, alice.userID, "web", "Cire kuɗi ya makale", "ha", nil)
+	if res.Lang != "ha" || res.TicketID != 0 ||
+		!strings.Contains(res.Answer, "ba a sami buƙatar cash-out ba") ||
+		!strings.Contains(res.Answer, "₦500") {
+		t.Fatalf("hausa cashout routing: %+v", res)
+	}
+	// Guest: steps + sign-in prompt, no account data, no ticket.
+	res = s.supportAnswer(ctx, 0, "telegram", "withdrawal pending", "en", nil)
+	if res.TicketID != 0 || !strings.Contains(res.Answer, "sign in") ||
+		!strings.Contains(res.Answer, "₦500") {
+		t.Fatalf("guest cashout routing: %+v", res)
+	}
+	// Insisting with none found DOES escalate sev3.
+	res = s.supportAnswer(ctx, alice.userID, "web", "cash out stuck, open ticket", "en", nil)
 	if !res.Escalated || res.Severity != 3 || res.TicketID == 0 {
-		t.Fatalf("escalation: %+v", res)
+		t.Fatalf("cashout insist escalation: %+v", res)
+	}
+	// Actual pending cash-out: own status shown + sev3 ticket + ops.
+	if _, err := s.db.Exec(`INSERT INTO cashout_requests(user_id,amount_kobo,fee_kobo,status)
+		VALUES(?,?,?,'pending')`, alice.userID, 200000, 10000); err != nil {
+		t.Fatal(err)
+	}
+	res = s.supportAnswer(ctx, alice.userID, "web", "my cash out stuck, payout failed", "en", nil)
+	if !res.Escalated || res.Severity != 3 || res.TicketID == 0 ||
+		!strings.Contains(res.Answer, "₦2,000") || !strings.Contains(res.Answer, "pending") ||
+		strings.Contains(res.Answer, "Alice secret") {
+		t.Fatalf("pending cashout escalation: %+v", res)
 	}
 	var sev int
 	var typ string
 	if err := s.db.QueryRow(`SELECT severity,type FROM ops_events WHERE entity_type='support_ticket' AND entity_id=?`,
 		opsEntityID(res.TicketID)).Scan(&sev, &typ); err != nil || sev != 3 || typ != "support_ticket" {
 		t.Fatalf("ops event: sev=%d typ=%q err=%v", sev, typ, err)
+	}
+	// Scoping: Bob has no cash-out; Alice's pending never leaks to him.
+	res = s.supportAnswer(ctx, bob.userID, "web", "cash out stuck", "en", nil)
+	if res.TicketID != 0 || strings.Contains(res.Answer, "₦2,000") ||
+		!strings.Contains(res.Answer, "no cash-out request found") {
+		t.Fatalf("cashout scoping leak: %+v", res)
 	}
 	if after := s.balance(userAccount(alice.userID)); after != before {
 		t.Fatalf("money moved: %d -> %d", before, after)
