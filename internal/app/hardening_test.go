@@ -117,8 +117,23 @@ func TestSecurityHeaders(t *testing.T) {
 		}
 	}
 
+	// API responses are noindex (robots.txt only allows rendering fetches).
+	res, _ := get(t, ts.URL+"/api/me", nil)
+	if got := res.Header.Get("X-Robots-Tag"); got != "noindex" {
+		t.Errorf("/api/me X-Robots-Tag = %q, want noindex", got)
+	}
+	res, _ = get(t, ts.URL+"/", nil)
+	if got := res.Header.Get("X-Robots-Tag"); got != "" {
+		t.Errorf("/ X-Robots-Tag = %q, want absent", got)
+	}
+	// Guest session probe: 200 {"user":null}, never a 401 resource error.
+	res, body := get(t, ts.URL+"/api/me", nil)
+	if res.StatusCode != 200 || !strings.Contains(string(body), `"user":null`) {
+		t.Errorf("guest /api/me = %d %s, want 200 {user:null}", res.StatusCode, body)
+	}
+
 	// HSTS appears only when the request is HTTPS (here via proxy header).
-	res, _ := get(t, ts.URL+"/healthz", map[string]string{"X-Forwarded-Proto": "https"})
+	res, _ = get(t, ts.URL+"/healthz", map[string]string{"X-Forwarded-Proto": "https"})
 	if got := res.Header.Get("Strict-Transport-Security"); got != "max-age=31536000" {
 		t.Errorf("HSTS via X-Forwarded-Proto https = %q", got)
 	}
@@ -318,6 +333,9 @@ func TestUploadsServing(t *testing.T) {
 	res, body := get(t, ts.URL+"/uploads/abc123.png", nil)
 	if res.StatusCode != 200 || !bytes.HasPrefix(body, []byte("\x89PNG")) {
 		t.Fatalf("upload image: %d", res.StatusCode)
+	}
+	if res.Header.Get("X-Robots-Tag") != "noindex" {
+		t.Errorf("upload X-Robots-Tag = %q, want noindex (crawl for rendering, never index user media)", res.Header.Get("X-Robots-Tag"))
 	}
 	if res.Header.Get("Content-Type") != "image/png" ||
 		res.Header.Get("X-Content-Type-Options") != "nosniff" ||
