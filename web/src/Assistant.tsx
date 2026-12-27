@@ -193,7 +193,7 @@ export default function AssistantWidget() {
 
   useEffect(() => { setSuggestions(SUGGESTIONS[lang] ?? SUGGESTIONS.en) }, [lang])
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' })
+    const el = scrollRef.current; if (el) requestAnimationFrame(() => el.scrollTo({ top: el.scrollHeight, behavior: 'auto' }))
   }, [msgs, busy, open])
   useEffect(() => {
     if (!open) return
@@ -271,19 +271,19 @@ export default function AssistantWidget() {
         <footer className="mt-2.5 flex justify-end gap-1 border-t border-slate-200/70 pt-2 dark:border-slate-700/60">
           <button type="button" onClick={() => speakText(m.content.replace(/[*#`>]/g, ''), lang)}
             aria-label={ha ? 'Saurari amsar Kudi' : "Listen to Kudi's answer"}
-            className="flex min-h-9 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold text-slate-500 transition hover:bg-slate-200/60 hover:text-slate-700 active:scale-95 dark:text-slate-400 dark:hover:bg-slate-700/60 dark:hover:text-slate-200">
+            className="flex min-h-11 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold text-slate-500 transition hover:bg-slate-200/60 hover:text-slate-700 active:scale-95 dark:text-slate-400 dark:hover:bg-slate-700/60 dark:hover:text-slate-200">
             <span aria-hidden="true">🔊</span>{ha ? 'Saurara' : 'Listen'}
           </button>
           <button type="button" onClick={() => stopSpeaking()}
             aria-label={ha ? 'Tsayar da murya' : 'Stop voice'}
-            className="flex min-h-9 items-center rounded-full px-2 py-1 text-xs font-semibold text-slate-500 transition hover:bg-slate-200/60 active:scale-95 dark:text-slate-400 dark:hover:bg-slate-700/60">
-            <span aria-hidden="true">⏹</span>
+            className="flex min-h-11 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold text-slate-500 transition hover:bg-slate-200/60 hover:text-slate-700 active:scale-95 dark:text-slate-400 dark:hover:bg-slate-700/60 dark:hover:text-slate-200">
+            <span aria-hidden="true">⏹</span>{ha ? 'Tsayar' : 'Stop'}
           </button>
           <button
             type="button"
             onClick={() => onCopy(m)}
             aria-label={ha ? 'Kwafi amsar Kudi' : 'Copy Kudi\'s answer'}
-            className="flex min-h-9 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold text-slate-500 transition hover:bg-slate-200/60 hover:text-slate-700 active:scale-95 dark:text-slate-400 dark:hover:bg-slate-700/60 dark:hover:text-slate-200"
+            className="flex min-h-11 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold text-slate-500 transition hover:bg-slate-200/60 hover:text-slate-700 active:scale-95 dark:text-slate-400 dark:hover:bg-slate-700/60 dark:hover:text-slate-200"
           >
             <span aria-hidden="true">{copiedId === m.id ? '✓' : '⧉'}</span>
             {copiedId === m.id ? (ha ? 'An kwafa' : 'Copied') : (ha ? 'Kwafi' : 'Copy')}
@@ -299,10 +299,10 @@ export default function AssistantWidget() {
         type="button"
         onClick={() => setOpen(true)}
         aria-label={ha ? 'Tambayi Kudi, mataimakin KudiCircle' : 'Ask Kudi, the KudiCircle assistant'}
-        className="fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[calc(6.25rem+env(safe-area-inset-bottom))] z-40 flex min-h-12 items-center gap-2 rounded-full bg-amber-700 py-1.5 pr-4 pl-1.5 font-bold text-white shadow-lg transition active:scale-95 md:right-6 md:bottom-6"
+        className="fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[calc(6.75rem+env(safe-area-inset-bottom))] z-40 flex min-h-12 items-center gap-2 rounded-full bg-amber-700 py-1.5 pr-4 pl-1.5 font-bold whitespace-nowrap text-white shadow-lg ring-2 ring-white/70 transition active:scale-95 md:right-6 md:bottom-6"
       >
         <KudiAvatar className="h-10 w-10 ring-white/80" />
-        <span className="hidden sm:inline">{ha ? 'Tambayi Kudi' : 'Ask Kudi'}</span>
+        <span>{ha ? 'Tambayi Kudi' : 'Ask Kudi'}</span>
       </button>
       {open && createPortal(
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-end sm:justify-end sm:bg-transparent sm:p-4" role="dialog" aria-modal="true" aria-label="Kudi assistant">
@@ -315,19 +315,19 @@ export default function AssistantWidget() {
               </span>
               <div className="min-w-0 flex-1">
                 <h2 className="font-extrabold text-slate-900 dark:text-white">Kudi</h2>
-                <p className="truncate text-xs text-slate-500 dark:text-slate-500 dark:text-slate-400">
+                <p className="text-xs leading-snug break-words text-slate-500 dark:text-slate-400">
                   {busy
                     ? (ha ? 'Yana tunani…' : 'Thinking…')
-                    : (ha ? 'Mataimakin KudiCircle · kuɗi  ne' : 'KudiCircle assistant · money is ')}
+                    : (ha ? 'Mataimakin KudiCircle · karatu kawai' : 'KudiCircle assistant · read-only')}
                 </p>
               </div>
               <button type="button" onClick={() => setOpen(false)} aria-label="Close assistant"
                 className="flex min-h-11 min-w-11 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">✕</button>
             </header>
-            <div ref={scrollRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto bg-slate-50/60 px-3.5 py-4 dark:bg-slate-950/40">
+            <div ref={scrollRef} className="min-h-0 flex-1 scroll-pt-4 space-y-4 overflow-y-auto bg-slate-50/60 px-3.5 py-4 dark:bg-slate-950/40">
               {msgs.length === 0 && assistantCard({ id: 0, role: 'assistant', content: greeting, at: Date.now() })}
               {msgs.map((m) => m.role === 'assistant' ? assistantCard(m) : (
-                <div key={m.id} className="msg-in flex flex-col items-end">
+                <div key={m.id} className="msg-in flex scroll-mt-4 flex-col items-end">
                   <div className="max-w-[85%] rounded-3xl rounded-br-md bg-amber-700 px-4 py-2.5 text-sm break-words whitespace-pre-wrap text-white shadow-sm">
                     {m.content}
                   </div>
