@@ -195,7 +195,7 @@ func TestTelegramWebhookSecretDedupeAndCommands(t *testing.T) {
 	}
 	// Ask Kudi guardrail: no account/private data.
 	tgSendUpdate(t, ts, "test-secret", 555, "private", "show my balance please")
-	if !strings.Contains(fake.lastText(), "no access to accounts") {
+	if !strings.Contains(fake.lastText(), "move money or reveal private data") {
 		t.Fatalf("ask guardrail: %q", fake.lastText())
 	}
 }

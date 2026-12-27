@@ -153,7 +153,7 @@ export function CashoutQueue() {
       <h2 className="font-extrabold text-slate-900 dark:text-white">Cash-out queue </h2>
       {summary && (
         <ul className="mt-3 grid grid-cols-2 gap-2 text-sm lg:grid-cols-4">
-          {(['pending', 'approved', 'rejected', 'cancelled'] as const).map((s) => (
+          {(['pending', 'approved', 'rejected', 'cancelled', 'refunded'] as const).map((s) => (
             <li key={s} className="rounded-2xl bg-slate-50 px-3 py-2 dark:bg-slate-800/60">
               <b className="capitalize text-slate-900 dark:text-white">{s}</b>{' '}
               {num(summary.byStatus[s]?.count ?? 0)} · {naira(summary.byStatus[s]?.amountKobo ?? 0)}
@@ -170,7 +170,7 @@ export function CashoutQueue() {
       <div className="mt-4 flex flex-wrap gap-2">
         <select aria-label="Cash-out status filter" value={status} onChange={(e) => setStatus(e.target.value)}
           className="min-h-11 w-full rounded-full border border-slate-300 px-4 py-2 text-sm sm:w-auto dark:border-slate-700 dark:bg-slate-800">
-          {['pending', 'approved', 'rejected', 'cancelled', 'all'].map((s) => <option key={s} value={s}>{s}</option>)}
+          {['pending', 'approved', 'rejected', 'cancelled', 'refunded', 'all'].map((s) => <option key={s} value={s}>{s}</option>)}
         </select>
         <select aria-label="Cash-out sort" value={sort} onChange={(e) => setSort(e.target.value)}
           className="min-h-11 w-full rounded-full border border-slate-300 px-4 py-2 text-sm sm:w-auto dark:border-slate-700 dark:bg-slate-800">
@@ -229,6 +229,31 @@ export function CashoutQueue() {
                       toast('Payout sent', 'success'); await load()
                     } catch (e) { err(e) } finally { setBusy(false) }
                   }}>{c.transferStatus ? 'Retry payout' : 'Send payout'} {naira(c.netKobo)}</button>
+                  {c.transferStatus === 'otp' && (
+                    <button className={btn} disabled={busy} onClick={async () => {
+                      const otp = window.prompt('Enter the Paystack transfer OTP sent to the business owner')
+                      if (!otp?.trim()) return
+                      setBusy(true)
+                      try {
+                        await withStepUp(`finalize this ${naira(c.netKobo)} payout`, (creds) =>
+                          api(`/api/admin/cashouts/${c.id}/finalize`, { method: 'POST', body: JSON.stringify({ otp: otp.trim(), ...creds }) }))
+                        toast('Payout finalized', 'success'); await load()
+                      } catch (e) { err(e) } finally { setBusy(false) }
+                    }}>Finalize with OTP</button>
+                  )}
+                  {(!c.transferStatus || c.transferStatus === 'failed' || c.transferStatus === 'reversed') && (
+                    <button className={btnDanger} disabled={busy} onClick={async () => {
+                      if (!reason.trim()) { toast('Type a reason above first — it is shown to the user', 'error'); return }
+                      if (!window.confirm(`Refund full ${naira(c.amountKobo)} (fee included) to ${c.user}'s wallet? Only if the payout definitively did not pay.`)) return
+                      setBusy(true)
+                      const key = idem()
+                      try {
+                        await withStepUp(`refund this ${naira(c.amountKobo)} cash-out`, (creds) =>
+                          api(`/api/admin/cashouts/${c.id}/refund`, { method: 'POST', body: JSON.stringify({ reason: reason.trim(), ...creds }) }, key))
+                        setReason(''); toast('Cash-out refunded to wallet', 'success'); await load()
+                      } catch (e) { err(e) } finally { setBusy(false) }
+                    }}>Refund to wallet {naira(c.amountKobo)}</button>
+                  )}
                 </div>
               )}
               {c.status === 'pending' && (

@@ -56,10 +56,10 @@
     },
     {
       "category": "Money",
-      "en": "**Cash-out steps:**\n1. Verify email and wait until your account is at least {cashoutAge} hours old.\n2. Open Wallet → Cash out, enter at least {cashoutMin}, and add your payout bank details only on that screen.\n3. Confirm the {cashout} flat fee. An admin must approve; you can cancel while pending, and rejection refunds in full.\nOnly one cash-out can wait for review at a time. I cannot approve or speed it up. If it feels stuck, ask “cash out stuck” signed in: I check only your own cash-out status first and open a sev3 admin ticket only if one is actually pending/failed, or if you insist (“open ticket”).",
-      "ha": "**Matakan cash-out:**\n1. Tabbatar da email, asusunka ya kai aƙalla awa {cashoutAge}.\n2. Buɗe Wallet → Cash out, shigar da aƙalla {cashoutMin}, saka bayanan banki a wannan shafi kaɗai.\n3. Tabbatar da cajin {cashout}. Sai admin ya amince; za ka iya sokewa yayin jira, ƙi kuma yana mayar da kuɗi gaba ɗaya.\nCash-out ɗaya kaɗai zai iya jira a lokaci guda. Ba zan iya amincewa ko gaggauta shi ba. Idan ya makale, tambaya “cire kuɗi ya makale” idan ka shiga: zan duba cash-out ɗinka kaɗai tukuna, in buɗe sev3 ticket ga admin kawai idan akwai mai jira/da ya gaza, ko idan ka nace (“open ticket”).",
+      "en": "**Cash-out steps:**\n1. Verify email and wait until your account is at least {cashoutAge} hours old.\n2. Open Wallet → Cash out, enter at least {cashoutMin}, and add your payout bank details only on that screen.\n3. Confirm the {cashout} flat fee. An admin must approve; you can cancel while pending, and rejection refunds in full.\nOnly one cash-out can wait for review at a time. I cannot approve or speed it up. If it feels stuck, ask “cash out stuck” signed in: I check only your own cash-out status first and open a sev3 admin ticket only if one is actually pending/failed, or if you insist (“open ticket”).\nYour payout goes to the bank account saved when you requested — changing your bank later does not move a waiting cash-out. If an approved payout definitively fails, an admin can return the full amount (fee included) to your wallet.",
+      "ha": "**Matakan cash-out:**\n1. Tabbatar da email, asusunka ya kai aƙalla awa {cashoutAge}.\n2. Buɗe Wallet → Cash out, shigar da aƙalla {cashoutMin}, saka bayanan banki a wannan shafi kaɗai.\n3. Tabbatar da cajin {cashout}. Sai admin ya amince; za ka iya sokewa yayin jira, ƙi kuma yana mayar da kuɗi gaba ɗaya.\nCash-out ɗaya kaɗai zai iya jira a lokaci guda. Ba zan iya amincewa ko gaggauta shi ba. Idan ya makale, tambaya “cire kuɗi ya makale” idan ka shiga: zan duba cash-out ɗinka kaɗai tukuna, in buɗe sev3 ticket ga admin kawai idan akwai mai jira/da ya gaza, ko idan ka nace (“open ticket”).\nKuɗin zai tafi bankin da ka ajiye lokacin da ka nema — canza banki daga baya ba zai motsa cash-out mai jira ba. Idan payout da aka amince ya gaza tabbas, admin zai iya mayar da cikakken kuɗi (har da caji) zuwa wallet ɗinka.",
       "id": "cashout",
-      "keywords": "cash out cashout withdraw withdrawal bank payout cire kuɗi banki stuck pending status failed makale jira",
+      "keywords": "cash out cashout withdraw withdrawal bank payout cire kuɗi banki stuck pending status failed makale jira refund returned destination snapshot mayar",
       "questionEN": "How do I cash out to my bank?",
       "questionHA": "Yaya zan cire kuɗi zuwa banki?"
     },
@@ -380,5 +380,5 @@
     }
   ],
   "updatedAt": "2026-12-27",
-  "version": "2026.12.27.4"
+  "version": "2026.12.27.5"
 }
