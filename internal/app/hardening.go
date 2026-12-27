@@ -44,9 +44,10 @@ const contentSecurityPolicy = "default-src 'self'; " +
 	"manifest-src 'self'; frame-src 'none'; " +
 	"frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
 
+// Only features Chrome recognises: bluetooth/browsing-topics/interest-cohort
+// are unrecognized and logged console warnings (Search Console, 27 Dec 2026).
 const permissionsPolicy = "camera=(), microphone=(), geolocation=(), payment=(), " +
-	"usb=(), bluetooth=(), serial=(), hid=(), midi=(), display-capture=(), " +
-	"browsing-topics=(), interest-cohort=()"
+	"usb=(), serial=(), hid=(), midi=(), display-capture=()"
 
 // requestIsHTTPS reports whether this request arrived over HTTPS, directly
 // or via a TLS-terminating proxy/tunnel that sets X-Forwarded-Proto. Used
@@ -77,6 +78,14 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("X-Permitted-Cross-Domain-Policies", "none")
+		if strings.HasPrefix(r.URL.Path, "/uploads/") {
+			// robots.txt allows crawling public uploads so Googlebot
+			// can render pages embedding them; noindex keeps user
+			// media itself out of image/web search (friends/only-me
+			// post images share this public folder; truly private
+			// files live in private_uploads/ and are auth-served).
+			h.Set("X-Robots-Tag", "noindex")
+		}
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			// API responses carry per-user (authenticated) data and
 			// must never be stored by shared/browser caches. Handlers

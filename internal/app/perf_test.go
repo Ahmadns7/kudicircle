@@ -291,7 +291,7 @@ func TestHeadersTightenedAndCookieFlags(t *testing.T) {
 		}
 	}
 	pp := res.Header.Get("Permissions-Policy")
-	for _, feature := range []string{"camera=()", "usb=()", "bluetooth=()", "display-capture=()"} {
+	for _, feature := range []string{"camera=()", "usb=()", "display-capture=()"} {
 		if !strings.Contains(pp, feature) {
 			t.Errorf("Permissions-Policy missing %q: %s", feature, pp)
 		}
