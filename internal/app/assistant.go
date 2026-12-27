@@ -99,11 +99,10 @@ func assistantLang(q, hint string) string {
 	if hint == "ha" || hint == "en" {
 		return hint
 	}
-	hausa := []string{"yaya", "menene", "menene", "zan", "kudi", "kuɗi", "aboki", "aiki", "tabbatar", "sannu", "ina", "nawa", "don Allah", "gode"}
-	lower := strings.ToLower(q)
+	hausa := map[string]bool{"yaya": true, "menene": true, "zan": true, "kudi": true, "kuɗi": true, "aboki": true, "aiki": true, "tabbatar": true, "sannu": true, "nawa": true, "gode": true, "dina": true, "makale": true, "cire": true, "saka": true}
 	hits := 0
-	for _, w := range hausa {
-		if strings.Contains(lower, w) {
+	for _, t := range tokenize(q) {
+		if hausa[t] {
 			hits++
 		}
 	}
@@ -120,7 +119,7 @@ func tokenize(s string) []string {
 }
 
 func retrieveKB(q string, n int) []kbEntry {
-	stop := map[string]bool{"how": true, "do": true, "does": true, "i": true, "the": true, "a": true, "an": true, "is": true, "are": true, "what": true, "can": true, "to": true, "my": true, "yaya": true, "zan": true, "menene": true, "ne": true, "ce": true, "da": true}
+	stop := map[string]bool{"how": true, "do": true, "does": true, "i": true, "the": true, "a": true, "an": true, "is": true, "are": true, "what": true, "can": true, "to": true, "my": true, "yaya": true, "zan": true, "menene": true, "ne": true, "ce": true, "da": true, "na": true, "in": true, "of": true, "for": true, "me": true, "who": true, "when": true, "where": true}
 	qt := []string{}
 	for _, t := range tokenize(q) {
 		if !stop[t] {
@@ -164,6 +163,14 @@ func retrieveKB(q string, n int) []kbEntry {
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].score > out[j].score })
+	// Weak prefix-only matches (weather/football) are not answers.
+	filtered := out[:0]
+	for _, o := range out {
+		if o.score >= 3 {
+			filtered = append(filtered, o)
+		}
+	}
+	out = filtered
 	var res []kbEntry
 	for i, o := range out {
 		if i >= n {
@@ -250,9 +257,9 @@ var assistantRefuse = []string{
 
 func assistantRefusal(lang string) string {
 	if lang == "ha" {
-		return "Ba zan iya yin haka ba — ba ni da damar shiga asusu, motsa kuɗi, ko ganin bayanan sirri. Don taimako na musamman, yi amfani da More → Feedback. Zan iya bayyana yadda KudiCircle ke aiki, kuɗaɗe, escrow, badges da sauransu."
+		return "Ba zan iya motsa kuɗi ko bayyana bayanan sirri ba. Idan ka shiga, zan iya karanta wallet/jobs/proposals/escrow/profile naka kaɗai in buɗe ticket ga admin."
 	}
-	return "I can't do that — I have no access to accounts, money movement, or private data. For account-specific help use More → Feedback. I can explain how KudiCircle works: fees, escrow, badges, jobs, groups, verification and more."
+	return "I can't move money or reveal private data. Signed in, I can read only your own wallet/jobs/proposals/escrow/profile and open a ticket for the admin."
 }
 
 func assistantFallback(lang string) string {

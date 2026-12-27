@@ -517,7 +517,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/logout-all", s.requireAuth(s.logoutAll))
 	mux.HandleFunc("GET /api/admin/password-resets", s.requireAuth(s.adminPasswordResets))
 	mux.HandleFunc("POST /api/admin/backup/latest", s.requireAuth(s.adminLatestBackup))
-	mux.HandleFunc("GET /api/me", s.requireAuth(s.me))
+	mux.HandleFunc("GET /api/me", s.meSession)
 	mux.HandleFunc("PATCH /api/me", s.requireAuth(s.updateMe))
 	mux.HandleFunc("POST /api/me/avatar", s.requireAuth(s.uploadAvatar))
 	mux.HandleFunc("GET /api/posts", s.requireAuth(s.listPosts))
@@ -710,6 +710,30 @@ func (s *Server) notify(userID, actorID int64, kind, text string, refID int64) {
 	}
 	go s.dispatchPushQueue()
 	go s.dispatchTelegramQueue()
+}
+
+// meSession is the boot/session probe. Guests (no, expired or revoked
+// session) get 200 {"user":null} instead of 401: the landing page calls
+// this on every visit, and Search Console flagged the guest 401 as a
+// page-resource error. Signed-in responses keep the exact user-object
+// shape clients already consume; banned/deactivated keep their 403s.
+// This is a probe only — every other /api/me* route still requireAuth.
+func (s *Server) meSession(w http.ResponseWriter, r *http.Request) {
+	user, err := s.currentUser(r)
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"user": nil})
+		return
+	}
+	if user.IsBanned {
+		fail(w, 403, "this account is banned")
+		return
+	}
+	if s.accountDeactivated(user.ID) {
+		fail(w, 403, "this account is deactivated — sign in to reactivate it")
+		return
+	}
+	_, _ = s.db.Exec(`UPDATE users SET last_seen=datetime('now') WHERE id=?`, user.ID)
+	s.me(w, r, user)
 }
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request, user *User) {

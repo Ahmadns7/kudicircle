@@ -117,14 +117,29 @@ func TestChannelFollowSkipAndBot(t *testing.T) {
 		}
 	}
 	// Skipping never forfeits the offer: bot claim still pays once.
+	// Scan all texts, not lastText: the async self-notification
+	// ("+ 25 Kudi Points…") races the bot reply, so order varies.
 	fake.memberStatus = "administrator"
 	tgTapCallback(t, ts, 777002, "channel_claim")
-	if !strings.Contains(fake.lastText(), "+25 Kudi Points") || channelPoints(t, s, user.userID) != channelFollowPoints {
-		t.Fatalf("bot claim: %q points=%d", fake.lastText(), channelPoints(t, s, user.userID))
+	claimSeen := false
+	for _, text := range fake.texts() {
+		if strings.Contains(text, "+25 Kudi Points") {
+			claimSeen = true
+		}
+	}
+	if !claimSeen || channelPoints(t, s, user.userID) != channelFollowPoints {
+		t.Fatalf("bot claim: %q points=%d", fake.texts(), channelPoints(t, s, user.userID))
 	}
 	// Group /channel is a light public nudge, no personal claim.
+	before := len(fake.texts())
 	tgSendUpdate(t, ts, "test-secret", 999, "supergroup", "/channel@KudiCircleBot")
-	if !strings.Contains(fake.lastText(), "Job alerts") {
-		t.Fatalf("group channel: %q", fake.lastText())
+	groupSeen := false
+	for _, text := range fake.texts()[before:] {
+		if strings.Contains(text, "Job alerts") {
+			groupSeen = true
+		}
+	}
+	if !groupSeen {
+		t.Fatalf("group channel: %q", fake.texts()[before:])
 	}
 }
