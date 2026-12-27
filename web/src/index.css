@@ -336,3 +336,21 @@ p, li, td, th, dd, dt, span, div, h1, h2, h3 { overflow-wrap: anywhere; }
 
 /* Anchored panels clear the measured sticky header (audit 2026-12-16). */
 .scroll-mt-24 { scroll-margin-top: calc(var(--kc-header-h, 7.5rem) + 0.5rem) !important; }
+
+/* Escrow release success (motion-design: corporate-trust).
+   Shown ONLY after server confirms release. Transform/opacity only,
+   no bounce/confetti over money figures, amounts readable throughout.
+   Reduced-motion rules above collapse this to instant. */
+@keyframes escrow-success-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.escrow-success { animation: escrow-success-in 0.26s cubic-bezier(0.16, 1, 0.3, 1) both; }
+@keyframes escrow-check-in {
+  from { opacity: 0; transform: scale(0.8); }
+  to { opacity: 1; transform: scale(1); }
+}
+.escrow-success .escrow-check { animation: escrow-check-in 0.32s cubic-bezier(0.16, 1, 0.3, 1) 60ms both; }
+.escrow-success .escrow-line { animation: escrow-success-in 0.24s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.escrow-success .escrow-line-1 { animation-delay: 100ms; }
+.escrow-success .escrow-line-2 { animation-delay: 140ms; }

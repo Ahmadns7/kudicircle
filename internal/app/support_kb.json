@@ -74,8 +74,8 @@
     },
     {
       "category": "Contracts & escrow",
-      "en": "**Escrow protects both sides.**\n1. Client hires and funds escrow before work starts.\n2. Freelancer delivers through the contract.\n3. Client reviews and releases; {commission} commission comes from the freelancer's share.\n4. If they disagree, either side opens a dispute and escrow freezes for admin review.\nThere is no auto-release. Keep scope, files and payment inside KudiCircle so the evidence is clear.",
-      "ha": "**Escrow na kare ɓangarori biyu.**\n1. Client ya ɗauki aiki ya cika escrow kafin aiki ya fara.\n2. Freelancer ya miƙa aiki ta contract.\n3. Client ya duba ya saki; commission {commission} daga rabon freelancer.\n4. Idan sun saɓa, ɗaya zai buɗe dispute, escrow ya daskare don admin ya duba.\nBabu auto-release. Ka riƙe scope, files da biya a cikin KudiCircle don shaida ta bayyana.",
+      "en": "**Escrow protects both sides.**\n1. Client hires and funds escrow before work starts.\n2. Freelancer delivers through the contract.\n3. Client reviews and releases; {commission} commission comes from the freelancer's share.\n4. If they disagree, either side opens a dispute and escrow freezes for admin review.\nAfter release succeeds, a green confirmation shows the exact amount the freelancer received. There is no auto-release. Keep scope, files and payment inside KudiCircle so the evidence is clear.",
+      "ha": "**Escrow na kare ɓangarori biyu.**\n1. Client ya ɗauki aiki ya cika escrow kafin aiki ya fara.\n2. Freelancer ya miƙa aiki ta contract.\n3. Client ya duba ya saki; commission {commission} daga rabon freelancer.\n4. Idan sun saɓa, ɗaya zai buɗe dispute, escrow ya daskare don admin ya duba.\nBayan saki ya yi nasara, tabbaci kore zai nuna ainihin adadin da freelancer ya karɓa. Babu auto-release. Ka riƙe scope, files da biya a cikin KudiCircle don shaida ta bayyana.",
       "id": "escrow",
       "keywords": "escrow hold release refund dispute contract safe tsaro riƙe saki",
       "questionEN": "How does escrow work?",
@@ -389,5 +389,5 @@
     }
   ],
   "updatedAt": "2026-12-27",
-  "version": "2026.12.27.6"
+  "version": "2026.12.27.7"
 }
