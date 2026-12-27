@@ -60,6 +60,14 @@ CREATE TABLE IF NOT EXISTS bank_accounts(
 			"transfer_reference": "TEXT NOT NULL DEFAULT ''",
 			"transfer_code":      "TEXT NOT NULL DEFAULT ''",
 			"transfer_status":    "TEXT NOT NULL DEFAULT ''",
+			// Immutable payout-destination snapshot taken at request
+			// time (gap 2): later bank-account edits must not move a
+			// pending/approved cash-out. Encrypted like bank_accounts.
+			"bank_code":           "TEXT NOT NULL DEFAULT ''",
+			"account_name_enc":    "TEXT NOT NULL DEFAULT ''",
+			"account_number_enc":  "TEXT NOT NULL DEFAULT ''",
+			"recipient_code":      "TEXT NOT NULL DEFAULT ''",
+			"transfer_claimed_at": "TEXT NOT NULL DEFAULT ''",
 		}
 		existing := map[string]bool{}
 		rows, err := s.db.Query(`PRAGMA table_info(cashout_requests)`)
@@ -92,6 +100,8 @@ func (s *Server) registerBankRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/wallet/bank-account", s.requireAuth(s.getBankAccount))
 	mux.HandleFunc("PUT /api/wallet/bank-account", s.requireAuth(s.saveBankAccount))
 	mux.HandleFunc("POST /api/admin/cashouts/{id}/pay", s.requireAuth(s.adminPayCashout))
+	mux.HandleFunc("POST /api/admin/cashouts/{id}/finalize", s.requireAuth(s.adminFinalizeCashout))
+	mux.HandleFunc("POST /api/admin/cashouts/{id}/refund", s.requireAuth(s.adminRefundCashout))
 }
 
 // --- encryption at rest ---
@@ -318,17 +328,56 @@ func (s *Server) saveBankAccount(w http.ResponseWriter, r *http.Request, user *U
 
 // --- payout (admin approval only) ---
 
+// staleClaimMinutes: an 'initiating' claim older than this may be
+// recovered (after Paystack verify proves no live transfer exists).
+const staleClaimMinutes = 10
+
+// verifyTransfer asks Paystack about the deterministic reference.
+// Returns (status, found, conclusive): conclusive=false means we could
+// not prove either way (network/5xx) and must NOT pay or refund.
+func verifyTransfer(reference string) (string, bool, bool) {
+	out, code, err := paystackCall("GET", "/transfer/verify/"+reference, nil)
+	if err != nil || code >= 500 {
+		return "", false, false
+	}
+	if code == 404 {
+		return "", false, true
+	}
+	if code >= 300 {
+		// Paystack returns 400 "Transfer not found" for unknown refs.
+		msg, _ := out["message"].(string)
+		if strings.Contains(strings.ToLower(msg), "not found") {
+			return "", false, true
+		}
+		return "", false, false
+	}
+	st, _ := paystackData(out)["status"].(string)
+	if st == "" {
+		return "", false, false
+	}
+	return st, true, true
+}
+
+func transferLive(st string) bool {
+	return st == "success" || st == "pending" || st == "otp" || st == "processing"
+}
+
 // initiateCashoutTransfer pays an APPROVED cash-out via Paystack.
-// Idempotent: deterministic reference, verified before re-attempt.
+// Idempotent: deterministic reference, verified before re-attempt, and
+// a stale 'initiating'/'otp' claim is recoverable only when verify
+// proves no live transfer exists — never double-pay (gap 1).
 func (s *Server) initiateCashoutTransfer(cashoutID int64) (string, error) {
 	if err := s.migrateBank(); err != nil {
 		return "", err
 	}
 	var ownerID, amount, fee, bankAccountID int64
 	var status, transferStatus, transferRef string
-	if err := s.db.QueryRow(`SELECT user_id,amount_kobo,fee_kobo,status,bank_account_id,transfer_status,transfer_reference
+	var snapBankCode, snapNameEnc, snapNumEnc, snapRecipient string
+	if err := s.db.QueryRow(`SELECT user_id,amount_kobo,fee_kobo,status,bank_account_id,transfer_status,transfer_reference,
+		COALESCE(bank_code,''),COALESCE(account_name_enc,''),COALESCE(account_number_enc,''),COALESCE(recipient_code,'')
 		FROM cashout_requests WHERE id=?`, cashoutID).
-		Scan(&ownerID, &amount, &fee, &status, &bankAccountID, &transferStatus, &transferRef); err != nil {
+		Scan(&ownerID, &amount, &fee, &status, &bankAccountID, &transferStatus, &transferRef,
+			&snapBankCode, &snapNameEnc, &snapNumEnc, &snapRecipient); err != nil {
 		return "", fmt.Errorf("cash-out not found")
 	}
 	if status != "approved" {
@@ -343,52 +392,80 @@ func (s *Server) initiateCashoutTransfer(cashoutID int64) (string, error) {
 	if transferRef == "" {
 		transferRef = fmt.Sprintf("kc_cash_%d", cashoutID)
 	}
-	// If a transfer may already exist at Paystack, verify before paying again.
+	// If a transfer may already exist at Paystack, verify before paying.
 	if transferStatus != "" {
-		out, code, err := paystackCall("GET", "/transfer/verify/"+transferRef, nil)
-		if err == nil && code < 300 {
-			st, _ := paystackData(out)["status"].(string)
-			if st == "success" || st == "pending" || st == "otp" || st == "processing" {
-				_, _ = s.db.Exec(`UPDATE cashout_requests SET transfer_status=?,transfer_reference=?,updated_at=datetime('now') WHERE id=?`,
-					st, transferRef, cashoutID)
-				return st, nil
-			}
+		st, found, conclusive := verifyTransfer(transferRef)
+		if found && transferLive(st) {
+			_, _ = s.db.Exec(`UPDATE cashout_requests SET transfer_status=?,transfer_reference=?,updated_at=datetime('now') WHERE id=?`,
+				st, transferRef, cashoutID)
+			return st, nil
+		}
+		if !conclusive && transferStatus != "failed" && transferStatus != "reversed" {
+			// A transfer might exist; paying again could double-pay.
+			return transferStatus, fmt.Errorf("could not verify existing transfer with Paystack — not retrying yet, try again shortly")
+		}
+		if found && (st == "failed" || st == "reversed") {
+			transferStatus = st
 		}
 	}
-	var recipientCode string
-	if bankAccountID > 0 {
-		_ = s.db.QueryRow(`SELECT recipient_code FROM bank_accounts WHERE id=?`, bankAccountID).Scan(&recipientCode)
-	}
-	if recipientCode == "" {
-		// Recipient may be missing if bank was saved before Paystack was
-		// enabled; create it now from the encrypted details.
-		var bankCode, nameEnc, numEnc string
-		if err := s.db.QueryRow(`SELECT bank_code,account_name_enc,account_number_enc FROM bank_accounts WHERE user_id=?`,
-			ownerID).Scan(&bankCode, &nameEnc, &numEnc); err != nil {
-			return transferStatus, fmt.Errorf("user has no bank account on file")
-		}
-		name, err1 := decryptBankField(nameEnc)
-		number, err2 := decryptBankField(numEnc)
+	// Payout destination: immutable request-time snapshot first (gap 2).
+	recipientCode := snapRecipient
+	if recipientCode == "" && snapNumEnc != "" {
+		name, err1 := decryptBankField(snapNameEnc)
+		number, err2 := decryptBankField(snapNumEnc)
 		if err1 != nil || err2 != nil {
 			return transferStatus, fmt.Errorf("could not read bank details")
 		}
 		out, code, err := paystackCall("POST", "/transferrecipient", map[string]any{
-			"type": "nuban", "name": name, "account_number": number, "bank_code": bankCode, "currency": "NGN",
+			"type": "nuban", "name": name, "account_number": number, "bank_code": snapBankCode, "currency": "NGN",
 		})
 		recipientCode, _ = paystackData(out)["recipient_code"].(string)
 		if err != nil || code >= 300 || recipientCode == "" {
 			return transferStatus, fmt.Errorf("could not create payout recipient")
 		}
-		_, _ = s.db.Exec(`UPDATE bank_accounts SET recipient_code=?,updated_at=datetime('now') WHERE user_id=?`, recipientCode, ownerID)
+		_, _ = s.db.Exec(`UPDATE cashout_requests SET recipient_code=?,updated_at=datetime('now') WHERE id=?`, recipientCode, cashoutID)
+	}
+	if recipientCode == "" {
+		// Legacy cash-outs created before snapshots: fall back to the
+		// user's current bank row (only path that still can).
+		var bankCode, nameEnc, numEnc string
+		if bankAccountID > 0 {
+			_ = s.db.QueryRow(`SELECT recipient_code FROM bank_accounts WHERE id=?`, bankAccountID).Scan(&recipientCode)
+		}
+		if recipientCode == "" {
+			if err := s.db.QueryRow(`SELECT bank_code,account_name_enc,account_number_enc FROM bank_accounts WHERE user_id=?`,
+				ownerID).Scan(&bankCode, &nameEnc, &numEnc); err != nil {
+				return transferStatus, fmt.Errorf("user has no bank account on file")
+			}
+			name, err1 := decryptBankField(nameEnc)
+			number, err2 := decryptBankField(numEnc)
+			if err1 != nil || err2 != nil {
+				return transferStatus, fmt.Errorf("could not read bank details")
+			}
+			out, code, err := paystackCall("POST", "/transferrecipient", map[string]any{
+				"type": "nuban", "name": name, "account_number": number, "bank_code": bankCode, "currency": "NGN",
+			})
+			recipientCode, _ = paystackData(out)["recipient_code"].(string)
+			if err != nil || code >= 300 || recipientCode == "" {
+				return transferStatus, fmt.Errorf("could not create payout recipient")
+			}
+			_, _ = s.db.Exec(`UPDATE cashout_requests SET recipient_code=?,updated_at=datetime('now') WHERE id=?`, recipientCode, cashoutID)
+		}
 	}
 	// Claim the attempt so concurrent retries don't both call Paystack.
-	res, err := s.db.Exec(`UPDATE cashout_requests SET transfer_status='initiating',transfer_reference=?,updated_at=datetime('now')
-		WHERE id=? AND status='approved' AND transfer_status IN ('','failed','reversed')`, transferRef, cashoutID)
+	// A stale initiating/otp claim (crash mid-initiate) is reclaimable
+	// here only because verify above proved no live transfer exists.
+	res, err := s.db.Exec(`UPDATE cashout_requests SET transfer_status='initiating',transfer_reference=?,
+		transfer_claimed_at=datetime('now'),updated_at=datetime('now')
+		WHERE id=? AND status='approved' AND (transfer_status IN ('','failed','reversed')
+		  OR (transfer_status IN ('initiating','otp')
+		      AND COALESCE(NULLIF(transfer_claimed_at,''),updated_at) <= datetime('now', ?)))`,
+		transferRef, cashoutID, fmt.Sprintf("-%d minutes", staleClaimMinutes))
 	if err != nil {
 		return transferStatus, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return transferStatus, fmt.Errorf("transfer already in progress")
+		return transferStatus, fmt.Errorf("transfer already in progress — if it stays stuck, retry after %d minutes", staleClaimMinutes)
 	}
 	out, code, err := paystackCall("POST", "/transfer", map[string]any{
 		"source": "balance", "amount": amount - fee, "recipient": recipientCode,
@@ -398,6 +475,18 @@ func (s *Server) initiateCashoutTransfer(cashoutID int64) (string, error) {
 	transferCode, _ := data["transfer_code"].(string)
 	st, _ := data["status"].(string)
 	if err != nil || code >= 300 || transferCode == "" {
+		// The transfer may still have been created (timeout/5xx):
+		// verify before declaring failure, else keep the claim so the
+		// stale-claim recovery reconciles it — never mark failed and
+		// blindly re-pay (gap 1).
+		if vst, found, conclusive := verifyTransfer(transferRef); found && transferLive(vst) {
+			_, _ = s.db.Exec(`UPDATE cashout_requests SET transfer_status=?,transfer_reference=?,updated_at=datetime('now') WHERE id=?`,
+				vst, transferRef, cashoutID)
+			return vst, nil
+		} else if !conclusive {
+			emitOpsEvent(s.db, "payout_failed", 3, "cashout", opsEntityID(cashoutID), "transfer_unverified", "investigate")
+			return "initiating", fmt.Errorf("Paystack transfer result unknown — kept as initiating for safe verification, do not re-pay manually")
+		}
 		_, _ = s.db.Exec(`UPDATE cashout_requests SET transfer_status='failed',updated_at=datetime('now') WHERE id=?`, cashoutID)
 		emitOpsEvent(s.db, "payout_failed", 3, "cashout", opsEntityID(cashoutID), "transfer_failed", "investigate")
 		msg, _ := out["message"].(string)
@@ -442,6 +531,177 @@ func (s *Server) adminPayCashout(w http.ResponseWriter, r *http.Request, user *U
 	writeJSON(w, 200, map[string]any{"ok": true, "id": id, "transferStatus": st})
 }
 
+// adminFinalizeCashout completes an OTP-held transfer (gap 1): the
+// admin enters the Paystack OTP (sent to the business owner) here;
+// it is forwarded once and never stored or logged.
+func (s *Server) adminFinalizeCashout(w http.ResponseWriter, r *http.Request, user *User) {
+	if !user.IsAdmin {
+		fail(w, 403, "admins only")
+		return
+	}
+	if !s.moneyGuard(w, r, user, "cashout_finalize") {
+		return
+	}
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var in struct {
+		OTP           string `json:"otp"`
+		Password      string `json:"password"`
+		TotpCode      string `json:"totpCode"`
+		TwoFactorCode string `json:"twoFactorCode"`
+	}
+	_ = readJSON(r, &in)
+	in.OTP = strings.TrimSpace(in.OTP)
+	if in.OTP == "" || len(in.OTP) > 12 {
+		fail(w, 400, "enter the Paystack transfer OTP")
+		return
+	}
+	if !s.masterStepUp(w, r, user, "admin.cashout.finalize", in.Password, in.TotpCode, in.TwoFactorCode) {
+		return
+	}
+	_ = s.migrateBank()
+	var status, transferStatus, transferCode string
+	if err := s.db.QueryRow(`SELECT status,COALESCE(transfer_status,''),COALESCE(transfer_code,'') FROM cashout_requests WHERE id=?`, id).
+		Scan(&status, &transferStatus, &transferCode); err != nil {
+		fail(w, 404, "cash-out not found")
+		return
+	}
+	if status != "approved" || transferStatus != "otp" || transferCode == "" {
+		fail(w, 409, "this cash-out has no OTP-held transfer to finalize")
+		return
+	}
+	out, code, err := paystackCall("POST", "/transfer/finalize_transfer", map[string]any{
+		"transfer_code": transferCode, "otp": in.OTP,
+	})
+	st, _ := paystackData(out)["status"].(string)
+	if err != nil || code >= 300 {
+		msg, _ := out["message"].(string)
+		if msg == "" {
+			msg = "Paystack could not finalize the transfer"
+		}
+		s.recordAdminAudit(user.ID, "cashout.finalize_failed", "cashout", id, msg, r)
+		fail(w, 502, msg)
+		return
+	}
+	if st == "" {
+		st = "pending"
+	}
+	_, _ = s.db.Exec(`UPDATE cashout_requests SET transfer_status=?,updated_at=datetime('now') WHERE id=? AND transfer_status='otp'`, st, id)
+	s.recordAdminAudit(user.ID, "cashout.finalize", "cashout", id, "transfer status "+st, r)
+	writeJSON(w, 200, map[string]any{"ok": true, "id": id, "transferStatus": st})
+}
+
+// adminRefundCashout returns an APPROVED but definitively unpaid
+// cash-out to the user's wallet (gap 4): reverses fee+paidOut in one
+// balanced ledger tx. Refuses while any live transfer may exist.
+func (s *Server) adminRefundCashout(w http.ResponseWriter, r *http.Request, user *User) {
+	if !user.IsAdmin {
+		fail(w, 403, "admins only")
+		return
+	}
+	if !s.moneyGuard(w, r, user, "cashout_refund") {
+		return
+	}
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var in struct {
+		Reason         string `json:"reason"`
+		IdempotencyKey string `json:"idempotencyKey"`
+		Password       string `json:"password"`
+		TotpCode       string `json:"totpCode"`
+		TwoFactorCode  string `json:"twoFactorCode"`
+	}
+	_ = readJSON(r, &in)
+	in.Reason = strings.TrimSpace(in.Reason)
+	if in.Reason == "" || len(in.Reason) > 500 {
+		fail(w, 400, "a reason is required to refund a cash-out")
+		return
+	}
+	key := idempotencyKey(r, in.IdempotencyKey)
+	if !s.idempotentReplay(user.ID, "cashout_refund", key) &&
+		!s.masterStepUp(w, r, user, "admin.cashout.refund", in.Password, in.TotpCode, in.TwoFactorCode) {
+		return
+	}
+	_ = s.migrateBank()
+	var ownerID int64
+	var status, transferStatus, transferRef string
+	if err := s.db.QueryRow(`SELECT user_id,status,COALESCE(transfer_status,''),COALESCE(transfer_reference,'') FROM cashout_requests WHERE id=?`, id).
+		Scan(&ownerID, &status, &transferStatus, &transferRef); err != nil {
+		fail(w, 404, "cash-out not found")
+		return
+	}
+	if ownerID == user.ID {
+		fail(w, 403, "you cannot refund your own cash-out — another admin must do it")
+		return
+	}
+	if status != "approved" {
+		fail(w, 409, "only an approved cash-out can be refunded this way")
+		return
+	}
+	// Definitively-not-paid proof before re-crediting the wallet.
+	if transferRef != "" && paystackEnabled() {
+		st, found, conclusive := verifyTransfer(transferRef)
+		if found && transferLive(st) {
+			fail(w, 409, "Paystack shows this transfer as "+st+" — it may still pay out, refund refused")
+			return
+		}
+		if !conclusive {
+			fail(w, 502, "could not verify the transfer with Paystack — refund refused until verification succeeds")
+			return
+		}
+	} else if transferStatus != "" && transferStatus != "failed" && transferStatus != "reversed" {
+		// Covers payments-disabled with an unverifiable live claim.
+		fail(w, 409, "transfer status is "+transferStatus+" — refund refused")
+		return
+	}
+	s.runMoney(w, r, user, "cashout_refund", key,
+		func(tx *sql.Tx) (map[string]any, int, string) {
+			var owner, amount, fee int64
+			if err := tx.QueryRow(`SELECT user_id,amount_kobo,fee_kobo FROM cashout_requests WHERE id=?`, id).
+				Scan(&owner, &amount, &fee); err != nil {
+				return nil, 404, "cash-out not found"
+			}
+			res, err := tx.Exec(`UPDATE cashout_requests SET status='refunded',reason=?,reviewed_by=?,updated_at=datetime('now')
+				WHERE id=? AND status='approved' AND COALESCE(transfer_status,'') IN ('','failed','reversed','initiating','otp')`,
+				in.Reason, user.ID, id)
+			if err != nil {
+				return nil, 500, "could not refund cash-out"
+			}
+			if n, _ := res.RowsAffected(); n == 0 {
+				return nil, 409, "cash-out is no longer refundable"
+			}
+			txID, err := postLedger(tx, "cashout_refund", user.ID, 0, amount, 0,
+				"Cash-out refunded (payout not completed): "+in.Reason,
+				[]ledgerEntry{{acctPaidOut, -(amount - fee)}, {acctPlatform, -fee}, {userAccount(owner), amount}})
+			if err != nil {
+				return nil, 500, "refund failed"
+			}
+			notifyTx(tx, owner, user.ID, "cashout_refunded",
+				"Your cash-out payout could not be completed, so the full amount was returned to your KudiCircle wallet: "+in.Reason, id)
+			recordAdminAuditTx(tx, user.ID, "cashout.refunded", "cashout", id,
+				fmt.Sprintf("₦%d.%02d returned to user %d wallet (fee reversed). %s", amount/100, amount%100, owner, in.Reason))
+			return map[string]any{"ok": true, "id": id, "status": "refunded",
+				"reference": ledgerReferenceTx(tx, txID)}, 200, ""
+		})
+}
+
+// transferTransitionAllowed enforces monotonic webhook states (gap 3):
+// success is terminal except a genuine reversal; a late 'failed'
+// after success (out-of-order delivery) is ignored, never regresses.
+func transferTransitionAllowed(from, to string) bool {
+	if from == to {
+		return false // duplicate delivery: no-op
+	}
+	switch from {
+	case "success":
+		return to == "reversed"
+	case "reversed":
+		return false
+	case "failed":
+		return to == "success" || to == "reversed"
+	default: // '', initiating, pending, processing, otp
+		return to == "success" || to == "failed" || to == "reversed"
+	}
+}
+
 // handleTransferWebhook reconciles transfer.success/failed/reversed.
 func (s *Server) handleTransferWebhook(event string, data map[string]any) {
 	reference, _ := data["reference"].(string)
@@ -456,11 +716,27 @@ func (s *Server) handleTransferWebhook(event string, data map[string]any) {
 		return
 	}
 	var id, ownerID int64
-	if err := s.db.QueryRow(`SELECT id,user_id FROM cashout_requests WHERE transfer_reference=?`, reference).
-		Scan(&id, &ownerID); err != nil {
+	var current string
+	if err := s.db.QueryRow(`SELECT id,user_id,COALESCE(transfer_status,'') FROM cashout_requests WHERE transfer_reference=?`, reference).
+		Scan(&id, &ownerID, &current); err != nil {
 		return
 	}
-	_, _ = s.db.Exec(`UPDATE cashout_requests SET transfer_status=?,updated_at=datetime('now') WHERE id=?`, st, id)
+	if !transferTransitionAllowed(current, st) {
+		if current != st {
+			// Out-of-order/regressing event: keep state, leave a trail.
+			emitOpsEvent(s.db, "payout_failed", 2, "cashout", opsEntityID(id),
+				"transfer_webhook_ignored_"+current+"_to_"+st, "investigate")
+		}
+		return
+	}
+	res, err := s.db.Exec(`UPDATE cashout_requests SET transfer_status=?,updated_at=datetime('now')
+		WHERE id=? AND COALESCE(transfer_status,'')=?`, st, id, current)
+	if err != nil {
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return // raced with another update; that writer notifies
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return
@@ -471,7 +747,7 @@ func (s *Server) handleTransferWebhook(event string, data map[string]any) {
 	} else {
 		emitOpsEvent(tx, "payout_failed", 3, "cashout", opsEntityID(id), "transfer_"+st, "investigate")
 		notifyAdminsTx(tx, ownerID, "cashout_transfer_"+st,
-			fmt.Sprintf("Cash-out #%d transfer %s — check Paystack balance/details, then retry from the queue", id, st), id)
+			fmt.Sprintf("Cash-out #%d transfer %s — check Paystack balance/details, then retry or refund from the queue", id, st), id)
 		notifyTx(tx, ownerID, 0, "cashout_transfer_"+st, "Your cash-out payout hit a problem — support is on it", id)
 	}
 	_ = tx.Commit()

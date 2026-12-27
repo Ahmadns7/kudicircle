@@ -742,12 +742,21 @@ func (s *Server) createCashout(w http.ResponseWriter, r *http.Request, user *Use
 			if balanceTx(tx, userAccount(user.ID)) < amount {
 				return nil, 400, "insufficient balance"
 			}
+			// Immutable destination snapshot (gap 2): copy the full
+			// encrypted bank details + recipient onto the request so
+			// a later bank-account edit cannot move this payout.
 			var bankID int64
-			var bankName, last4 string
-			_ = tx.QueryRow(`SELECT id,bank_name,account_last4 FROM bank_accounts WHERE user_id=?`, user.ID).
-				Scan(&bankID, &bankName, &last4)
-			res, err := tx.Exec(`INSERT INTO cashout_requests(user_id,amount_kobo,fee_kobo,risk_flags,bank_account_id,bank_name,account_last4) VALUES(?,?,?,?,?,?,?)`,
-				user.ID, amount, fees.CashoutFlatKobo, riskFlags, bankID, bankName, last4)
+			var bankName, last4, bankCode, nameEnc, numEnc, recipient string
+			berr := tx.QueryRow(`SELECT id,bank_name,account_last4,bank_code,account_name_enc,account_number_enc,recipient_code
+				FROM bank_accounts WHERE user_id=?`, user.ID).
+				Scan(&bankID, &bankName, &last4, &bankCode, &nameEnc, &numEnc, &recipient)
+			if paystackEnabled() && (berr != nil || bankID == 0) {
+				return nil, 400, "add your bank account first so we can pay your cash-out"
+			}
+			res, err := tx.Exec(`INSERT INTO cashout_requests(user_id,amount_kobo,fee_kobo,risk_flags,bank_account_id,bank_name,account_last4,
+				bank_code,account_name_enc,account_number_enc,recipient_code) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+				user.ID, amount, fees.CashoutFlatKobo, riskFlags, bankID, bankName, last4,
+				bankCode, nameEnc, numEnc, recipient)
 			if err != nil {
 				return nil, 500, "could not create cash-out"
 			}
@@ -820,8 +829,8 @@ func (s *Server) adminCashouts(w http.ResponseWriter, r *http.Request, user *Use
 	if status == "" {
 		status = "pending"
 	}
-	if status != "pending" && status != "approved" && status != "rejected" && status != "cancelled" && status != "all" {
-		fail(w, 400, "status must be pending, approved, rejected, cancelled or all")
+	if status != "pending" && status != "approved" && status != "rejected" && status != "cancelled" && status != "refunded" && status != "all" {
+		fail(w, 400, "status must be pending, approved, rejected, cancelled, refunded or all")
 		return
 	}
 	search := strings.TrimSpace(q.Get("q"))
