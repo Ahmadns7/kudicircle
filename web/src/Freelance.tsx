@@ -1580,6 +1580,8 @@ function ContractDetail({ me, contract: c, refresh, openChat }: {
   const [statement, setStatement] = useState('')
   const [stars, setStars] = useState(5)
   const [reviewBody, setReviewBody] = useState('')
+  const [released, setReleased] = useState(false)
+  const { lang } = useI18n()
   const isClient = c.clientId === me.id
   const other = isClient
     ? { id: c.freelancerId, name: c.freelancer, username: '', avatarUrl: '' }
@@ -1593,6 +1595,26 @@ function ContractDetail({ me, contract: c, refresh, openChat }: {
         Escrow {naira(c.amountKobo)} · commission {(c.commissionBps / 100).toFixed(2)}% on release ·
         freelancer receives {naira(c.amountKobo - Math.floor(c.amountKobo * c.commissionBps / 10000))}
       </p>
+      {released && (
+        <div role="status" aria-live="polite"
+          className="escrow-success mt-3 flex items-start gap-3 rounded-2xl bg-emerald-50 p-4 dark:bg-emerald-950">
+          <span aria-hidden="true"
+            className="escrow-check flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-xl font-bold text-white">✓</span>
+          <div className="min-w-0 flex-1">
+            <p className="escrow-line escrow-line-1 font-bold text-emerald-900 dark:text-emerald-100">
+              {lang === 'ha' ? 'An saki escrow ✅' : 'Escrow released ✅'}
+            </p>
+            <p className="escrow-line escrow-line-2 mt-0.5 text-sm text-emerald-800 dark:text-emerald-200">
+              {lang === 'ha'
+                ? `${c.freelancer} ya karɓi ${naira(c.amountKobo - Math.floor(c.amountKobo * c.commissionBps / 10000))} a wallet ɗinsa.`
+                : `${c.freelancer} received ${naira(c.amountKobo - Math.floor(c.amountKobo * c.commissionBps / 10000))} in their wallet.`}
+            </p>
+          </div>
+          <button type="button" aria-label={lang === 'ha' ? 'Rufe' : 'Dismiss'}
+            className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full text-lg text-emerald-800 dark:text-emerald-200"
+            onClick={() => setReleased(false)}>✕</button>
+        </div>
+      )}
       {c.resolution && <p className="mt-1 text-sm"><b>Resolution:</b> {c.resolution}</p>}
       {c.deliveries?.map((d) => (
         <div key={d.id} className="mt-3 rounded-2xl bg-slate-50 p-4 dark:bg-slate-800">
@@ -1637,7 +1659,12 @@ function ContractDetail({ me, contract: c, refresh, openChat }: {
         {isClient && c.status === 'delivered' && (
           <button className={btn} onClick={() => {
             if (confirm('Approve and release escrow to the freelancer?'))
-              act(() => api(`/api/contracts/${c.id}/release`, { method: 'POST', body: '{}' }, idem()))
+              // Success panel only after server confirms — never imply
+              // money moved before the release call resolves.
+              act(async () => {
+                await api(`/api/contracts/${c.id}/release`, { method: 'POST', body: '{}' }, idem())
+                setReleased(true)
+              })
           }}>Approve & release</button>
         )}
         {canAskAdmin && (
