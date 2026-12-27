@@ -260,9 +260,11 @@ Contract escrow payments are processed via Paystack — see above.
   with a versioned knowledge base (`internal/app/support_kb.json`,
   English/Hausa) that also generates the public Help FAQ — every
   feature PR must update it (see `docs/support-kb.md`). Signed-in
-  (or Telegram-linked) users can check their own wallet, jobs, proposals,
-  escrow and profile read-only; money/dispute problems open a support
-  ticket and alert admins. It never moves money, bans/freezes anyone, or
+  (or Telegram-linked) users can check their own wallet, cash-out status,
+  jobs, proposals, escrow and profile read-only; a stuck cash-out opens a
+  sev3 ticket only if one is actually pending/failed (or the user insists),
+  and other money/dispute problems open a support ticket and alert admins.
+  It never moves money, bans/freezes anyone, or
   asks for passwords/OTPs/bank details
 - Fun hub: daily check-in streaks, quiz, bonus wheel, weekly challenges
   and a leaderboard using non-withdrawable Kudi Points
