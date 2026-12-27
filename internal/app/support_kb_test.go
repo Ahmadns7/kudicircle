@@ -114,3 +114,67 @@ func TestSupportKBDynamicFeesAndHelpSameSource(t *testing.T) {
 		t.Fatal("admin KB endpoint leaked to normal user")
 	}
 }
+
+// Exhaustive QA 27 Dec 2026: every canonical question routes to its
+// own topic EN+HA, quick chips work, paraphrases found live route
+// correctly, informational dispute/scam questions do NOT open sev3
+// tickets, and unknowns fall back instead of guessing.
+func TestSupportExhaustiveQA(t *testing.T) {
+	s, ts := newTestServer(t)
+	qa := signup(t, ts, "qa-exhaustive@example.com", "QA Exhaustive")
+	for _, e := range assistantKB {
+		for _, c := range []struct{ q, lang string }{{e.QuestionEN, "en"}, {e.QuestionHA, "ha"}} {
+			res := s.supportAnswer(context.Background(), qa.userID, "web", c.q, c.lang, nil)
+			if res.Topic != e.ID {
+				t.Fatalf("canonical %s %q -> topic %q source %q", e.ID, c.q, res.Topic, res.Source)
+			}
+			if res.TicketID != 0 {
+				t.Fatalf("canonical %s %q opened ticket %d", e.ID, c.q, res.TicketID)
+			}
+			if strings.Contains(res.Answer, "{") {
+				t.Fatalf("canonical %s unfilled placeholder: %q", e.ID, res.Answer)
+			}
+		}
+	}
+	cases := []struct{ q, lang, topic string }{
+		{"Matsayin escrow dina", "ha", "escrow"},
+		{"Cash out ya makale", "ha", "cashout"},
+		{"Menene cajin kuɗi?", "ha", "fees"},
+		{"Yaya zan ɗauki freelancer?", "ha", "jobs"},
+		{"How do I open a dispute?", "en", "dispute"},
+		{"How do I avoid scams?", "en", "safety-rules"},
+		{"add funds to wallet", "en", "deposit"},
+		{"find work", "en", "jobs"},
+		{"verify my email", "en", "verification-badge"},
+		{"blue tick", "en", "verification-badge"},
+		{"rate freelancer", "en", "ratings"},
+		{"demo jobs real", "en", "demo-content"},
+		{"What is AikiKudi at /earn?", "", "aikikudi"},
+		{"kungiya", "ha", "groups"},
+		{"change my password", "en", "security"},
+		{"featured job cost", "en", "plans"},
+		{"sell item", "en", "marketplace"},
+	}
+	for _, c := range cases {
+		res := s.supportAnswer(context.Background(), qa.userID, "web", c.q, c.lang, nil)
+		if res.Topic != c.topic || res.TicketID != 0 {
+			t.Fatalf("%q -> topic %q ticket %d, want %s no ticket (%q)", c.q, res.Topic, res.TicketID, c.topic, res.Answer)
+		}
+	}
+	// AikiKudi asked in English must answer English (lang detect).
+	if res := s.supportAnswer(context.Background(), qa.userID, "web", "What is AikiKudi at /earn?", "", nil); res.Lang != "en" || !strings.Contains(res.Answer, "test credits") {
+		t.Fatalf("aikikudi lang: %+v", res)
+	}
+	// Unknowns fall back with ticket, never a guessed topic.
+	for _, q := range []string{"weather in kano", "who won football", "quantum physics lattice"} {
+		res := s.supportAnswer(context.Background(), qa.userID, "web", q, "en", nil)
+		if res.Source != "fallback-ticket" {
+			t.Fatalf("unknown %q -> %q %q, want fallback-ticket", q, res.Source, res.Topic)
+		}
+	}
+	// Real harm still escalates sev3.
+	res := s.supportAnswer(context.Background(), qa.userID, "web", "client disappeared and did not pay me", "en", nil)
+	if !res.Escalated || res.Severity != 3 || res.TicketID == 0 {
+		t.Fatalf("harm escalation: %+v", res)
+	}
+}

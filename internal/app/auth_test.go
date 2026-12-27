@@ -389,8 +389,8 @@ func TestRememberMeAndSessions(t *testing.T) {
 	if st, _ := c.do("POST", "/api/auth/logout-all", nil, ""); st != 200 {
 		t.Fatalf("logout-all: %d", st)
 	}
-	if st, _ := c.do("GET", "/api/me", nil, ""); st != 401 {
-		t.Fatalf("me after logout-all: %d", st)
+	if st, body := c.do("GET", "/api/me", nil, ""); st != 200 || body["user"] != nil {
+		t.Fatalf("me after logout-all: %d %v, want guest probe 200 {user:null}", st, body)
 	}
 }
 
@@ -431,8 +431,8 @@ func TestPasswordResetAndVerifyFlow(t *testing.T) {
 		t.Fatalf("reset reuse: %d", status)
 	}
 	// old sessions revoked, old password dead, new password works
-	if st, _ := user.do("GET", "/api/me", nil, ""); st != 401 {
-		t.Fatalf("session after reset: %d", st)
+	if st, body := user.do("GET", "/api/me", nil, ""); st != 200 || body["user"] != nil {
+		t.Fatalf("session after reset: %d %v, want guest probe 200 {user:null}", st, body)
 	}
 	c2 := &testClient{t: t, server: ts}
 	if st, _ := c2.do("POST", "/api/auth/login", map[string]any{

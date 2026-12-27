@@ -645,12 +645,15 @@ function AppInner() {
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
   }, [])
 
-  // Boot: only a 401 from /api/me itself clears the session. Loading
-  // ends as soon as /api/me settles; feed + side loads run after and
-  // fail independently without signing the user out.
+  // Boot session probe: guests get 200 { user: null } (no 401 noise on
+  // the landing page); signed-in gets the user object. Loading ends as
+  // soon as /api/me settles; feed + side loads run after and fail
+  // independently without signing the user out.
   useEffect(() => {
-    api<User>('/api/me')
-      .then((user) => {
+    api<User | { user: null }>('/api/me')
+      .then((probe) => {
+        if (!('id' in probe)) { setMe(null); meRef.current = null; return }
+        const user = probe
         setMe(user)
         meRef.current = user
         if (profileRoute) {

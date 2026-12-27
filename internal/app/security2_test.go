@@ -359,8 +359,8 @@ func TestSecExportPasswordPrivacyAndChecks(t *testing.T) {
 		"confirmPassword": "Str0ng!Pass99"}, ""); status != 200 {
 		t.Fatalf("change pw: %d %v", status, body)
 	}
-	if status, _ := second.do("GET", "/api/me", nil, ""); status != 401 {
-		t.Fatalf("other session after pw change = %d, want 401", status)
+	if status, body := second.do("GET", "/api/me", nil, ""); status != 200 || body["user"] != nil {
+		t.Fatalf("other session after pw change = %d %v, want guest probe 200 {user:null}", status, body)
 	}
 	userMain := &testClient{t: t, server: mainTS, cookie: user.cookie}
 	if status, _ := userMain.do("GET", "/api/me", nil, ""); status != 200 {

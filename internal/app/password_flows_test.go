@@ -79,8 +79,9 @@ func TestPasswordFlowsSetChangeReset(t *testing.T) {
 	}, ""); st != 200 {
 		t.Fatalf("reset after bad confirm = %d, want 200 (token must survive)", st)
 	}
-	if st, _ := user.do("GET", "/api/me", nil, ""); st != 401 {
-		t.Fatalf("session after reset = %d, want 401", st)
+	// Guest probe: revoked session reads as 200 {user:null}, never a user.
+	if st, body := user.do("GET", "/api/me", nil, ""); st != 200 || body["user"] != nil {
+		t.Fatalf("session after reset = %d %v, want 200 {user:null}", st, body)
 	}
 	var verified, events int
 	_ = s.db.QueryRow(`SELECT email_verified FROM users WHERE id=?`, user.userID).Scan(&verified)

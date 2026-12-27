@@ -21,7 +21,7 @@ func TestSharePagesNeverAuthenticate(t *testing.T) {
 		"/share/profile/" + itoa(alice.userID),
 		"/share/jobs/1", "/share/services/1", "/share/profile/999999",
 	}
-	// Logged out: no Set-Cookie, and /api/me stays 401 afterwards.
+	// Logged out: no Set-Cookie, and /api/me stays guest {user:null} afterwards.
 	for _, p := range paths {
 		res, err := http.Get(ts.URL + p)
 		if err != nil {
@@ -37,8 +37,8 @@ func TestSharePagesNeverAuthenticate(t *testing.T) {
 		}
 	}
 	anon := &testClient{t: t, server: ts}
-	if status, _ := anon.do("GET", "/api/me", nil, ""); status != 401 {
-		t.Fatalf("/api/me after share pages = %d, want 401", status)
+	if status, body := anon.do("GET", "/api/me", nil, ""); status != 200 || body["user"] != nil {
+		t.Fatalf("/api/me after share pages = %d %v, want 200 {user:null}", status, body)
 	}
 
 	// Logged in as Alice, viewing Bob's share page must not switch identity.
