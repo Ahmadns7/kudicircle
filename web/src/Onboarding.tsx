@@ -48,6 +48,12 @@ export function OnboardingChecklist({ onNavigate }: {
     catch { setState(null) } // never block the feed on the checklist
   }, [])
   useEffect(() => { load() }, [load])
+  const [channelUrl, setChannelUrl] = useState('https://t.me/KudiCircleJobs')
+  useEffect(() => {
+    api<{ channel?: { channelUrl?: string } }>('/api/telegram/status')
+      .then((st) => { if (st.channel?.channelUrl) setChannelUrl(st.channel.channelUrl) })
+      .catch(() => {})
+  }, [])
 
   if (!state || state.dismissed) return null
 
@@ -98,12 +104,6 @@ export function OnboardingChecklist({ onNavigate }: {
     } finally { setBusy('') }
   }
 
-  const [channelUrl, setChannelUrl] = useState('https://t.me/KudiCircleJobs')
-  useEffect(() => {
-    api<{ channel?: { channelUrl?: string } }>('/api/telegram/status')
-      .then((st) => { if (st.channel?.channelUrl) setChannelUrl(st.channel.channelUrl) })
-      .catch(() => {})
-  }, [])
   async function claimChannel() {
     setBusy('follow_channel')
     try {
