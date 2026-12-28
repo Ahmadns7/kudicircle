@@ -1,13 +1,14 @@
 # KudiCircle
 
-[![Repo City](https://img.shields.io/badge/Repo%20City-explore%20the%20codebase%20as%20a%20city-583714?style=for-the-badge)](docs/repo-city/index.html)
+[![Repo City](https://img.shields.io/badge/Repo%20City-explore%20the%20codebase%20as%20a%20city-583714?style=for-the-badge)](https://ahmadns7.github.io/kudicircle/repo-city/)
 
 > **🏙️ KudiCircle Repo City** — an explorable Three.js city built from this
 > repository: one building per file (249 files), folders as districts,
 > taller buildings for larger files. Tap a building to see its file.
-> Open [`docs/repo-city/index.html`](docs/repo-city/index.html) in a browser
-> (download the single self-contained file, or serve the folder) to explore
-> it live. DEMO visualization — file names/sizes only, no code or secrets.
+> Explore it live: **https://ahmadns7.github.io/kudicircle/repo-city/**
+> (source: [`docs/repo-city/index.html`](docs/repo-city/index.html), a single
+> self-contained file you can also download and open offline).
+> DEMO visualization — file names/sizes only, no code or secrets.
 
 **English** | [Hausa](README.ha.md)
 
