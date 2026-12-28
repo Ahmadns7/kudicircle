@@ -299,10 +299,10 @@
     },
     {
       "category": "Telegram",
-      "en": "Use **@KudiCircleBot** for `/verify`, `/jobs`, `/services`, `/market`, `/fees`, `/ask` and `/support`. Link from signed-in KudiCircle Security → Telegram to unlock own `/balance`, `/escrow`, `/refer`, profile and alerts; never link by typing email/password in chat. @KudiCircleJobs posts job alerts; following is optional. Telegram support uses this same knowledge and ticket escalation.",
-      "ha": "Yi amfani da **@KudiCircleBot** don `/verify`, `/jobs`, `/services`, `/market`, `/fees`, `/ask` da `/support`. Haɗa daga KudiCircle da ka shiga Security → Telegram don buɗe `/balance`, `/escrow`, `/refer`, profile da alerts naka; kada ka haɗa ta rubuta email/password a chat. @KudiCircleJobs na wallafa job alerts; bi zaɓi ne. Support na Telegram na amfani da wannan ilimi da ticket escalation.",
+      "en": "Tap the floating **Telegram** button (bottom-left, dismissible) or use **@KudiCircleBot** for `/verify`, `/jobs`, `/services`, `/market`, `/fees`, `/ask` and `/support`. Link from signed-in KudiCircle Security → Telegram to unlock own `/balance`, `/escrow`, `/refer`, profile and alerts; never link by typing email/password in chat. @KudiCircleJobs posts job alerts; following is optional and never required to use KudiCircle. Telegram support uses this same knowledge and ticket escalation.",
+      "ha": "Danna maɓallin **Telegram** mai iyo (ƙasa-hagu, ana iya ɓoyewa) ko yi amfani da **@KudiCircleBot** don `/verify`, `/jobs`, `/services`, `/market`, `/fees`, `/ask` da `/support`. Haɗa daga KudiCircle da ka shiga Security → Telegram don buɗe `/balance`, `/escrow`, `/refer`, profile da alerts naka; kada ka haɗa ta rubuta email/password a chat. @KudiCircleJobs na wallafa job alerts; bi zaɓi ne, ba dole ba ne don amfani da KudiCircle. Support na Telegram na amfani da wannan ilimi da ticket escalation.",
       "id": "telegram",
-      "keywords": "telegram bot channel link jobs support ask verify alerts",
+      "keywords": "telegram bot channel link jobs support ask verify alerts widget floating",
       "questionEN": "How does KudiCircle on Telegram work?",
       "questionHA": "Yaya KudiCircle a Telegram ke aiki?"
     },
@@ -388,6 +388,6 @@
       "questionHA": "Yaya zan adana data ko amfani ba tare da internet ba?"
     }
   ],
-  "updatedAt": "2026-12-27",
-  "version": "2026.12.27.7"
+  "updatedAt": "2026-12-28",
+  "version": "2026.12.28.1"
 }
