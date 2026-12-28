@@ -1134,13 +1134,13 @@ function AppInner() {
         <section key={`${view.kind}-${view.kind === 'more' ? view.tab : view.kind === 'profile' ? 'profile' : view.kind === 'group' ? view.group.id : ''}`} className="view-in min-w-0">
           {view.kind === 'home' && <PullIndicator pull={pullRefresh.pull} refreshing={pullRefresh.refreshing} threshold={pullRefresh.threshold} />}
           {view.kind === 'home' && (
-            <OnboardingChecklist onNavigate={(target: OnboardingTarget) =>
+            <ErrorBoundary fallback={null}><OnboardingChecklist onNavigate={(target: OnboardingTarget) =>
               target === 'security' ? void go({ kind: 'more', tab: 'security' })
                 : target === 'escrow_game' ? void go({ kind: 'escrowGame' })
-                : goFreelance({ tab: target === 'freelance:jobs' ? 'jobs' : 'mine' })} />
+                : goFreelance({ tab: target === 'freelance:jobs' ? 'jobs' : 'mine' })} /></ErrorBoundary>
           )}
           {view.kind === 'home' && <ErrorBoundary fallback={null}><Suspense fallback={<ViewSkeleton label="Loading stories…" />}><StoryTray me={me} goProfile={goProfile} /></Suspense></ErrorBoundary>}
-          {view.kind === 'home' && <MemoriesCard me={me} reload={async () => { await loadPosts(view); await refreshSide() }} goProfile={goProfile} />}
+          {view.kind === 'home' && <ErrorBoundary fallback={null}><MemoriesCard me={me} reload={async () => { await loadPosts(view); await refreshSide() }} goProfile={goProfile} /></ErrorBoundary>}
           {view.kind === 'home' && <ErrorBoundary fallback={null}><Suspense fallback={null}><FunEntryCard /></Suspense></ErrorBoundary>}
           {view.kind === 'home' && newCount > 0 && (
             <button onClick={() => { setNewCount(0); void act(() => loadPosts({ kind: 'home' }), 'Could not refresh your feed') }} className="mb-4 min-h-11 w-full rounded-full bg-amber-700 py-2.5 text-sm font-bold text-white shadow-[0_1px_2px_rgb(217_119_6/0.25)]">
