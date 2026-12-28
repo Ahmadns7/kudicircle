@@ -1,0 +1,28 @@
+# Test-fixture findings only: password/confirmPassword/newPassword fields in *_test.go
+# plus the RFC TOTP example secret. Verified 28 Dec 2026: no Paystack/GitHub/AWS/
+# private-key rules triggered. Fingerprints pin exact historical lines, so any
+# new secret in any file still fails the scan.
+a3f082842135b7242b6bcf960f906fa0f7b0e842:internal/app/audit_fixes_test.go:generic-api-key:638
+a3f082842135b7242b6bcf960f906fa0f7b0e842:internal/app/auth_test.go:generic-api-key:421
+a3f082842135b7242b6bcf960f906fa0f7b0e842:internal/app/auth_test.go:generic-api-key:444
+a3f082842135b7242b6bcf960f906fa0f7b0e842:internal/app/password_flows_test.go:generic-api-key:18
+a3f082842135b7242b6bcf960f906fa0f7b0e842:internal/app/password_flows_test.go:generic-api-key:32
+a3f082842135b7242b6bcf960f906fa0f7b0e842:internal/app/password_flows_test.go:generic-api-key:38
+a3f082842135b7242b6bcf960f906fa0f7b0e842:internal/app/password_flows_test.go:generic-api-key:43
+a3f082842135b7242b6bcf960f906fa0f7b0e842:internal/app/password_flows_test.go:generic-api-key:60
+a3f082842135b7242b6bcf960f906fa0f7b0e842:internal/app/password_flows_test.go:generic-api-key:73
+a3f082842135b7242b6bcf960f906fa0f7b0e842:internal/app/password_flows_test.go:generic-api-key:78
+a3f082842135b7242b6bcf960f906fa0f7b0e842:internal/app/password_flows_test.go:generic-api-key:93
+a3f082842135b7242b6bcf960f906fa0f7b0e842:internal/app/totp_compat_test.go:generic-api-key:16
+c522be3fc0055ae100e58866a7cb828815a26177:internal/app/audit_fixes_test.go:generic-api-key:638
+c522be3fc0055ae100e58866a7cb828815a26177:internal/app/auth_test.go:generic-api-key:421
+c522be3fc0055ae100e58866a7cb828815a26177:internal/app/auth_test.go:generic-api-key:444
+c522be3fc0055ae100e58866a7cb828815a26177:internal/app/password_flows_test.go:generic-api-key:18
+c522be3fc0055ae100e58866a7cb828815a26177:internal/app/password_flows_test.go:generic-api-key:32
+c522be3fc0055ae100e58866a7cb828815a26177:internal/app/password_flows_test.go:generic-api-key:38
+c522be3fc0055ae100e58866a7cb828815a26177:internal/app/password_flows_test.go:generic-api-key:43
+c522be3fc0055ae100e58866a7cb828815a26177:internal/app/password_flows_test.go:generic-api-key:60
+c522be3fc0055ae100e58866a7cb828815a26177:internal/app/password_flows_test.go:generic-api-key:73
+c522be3fc0055ae100e58866a7cb828815a26177:internal/app/password_flows_test.go:generic-api-key:78
+c522be3fc0055ae100e58866a7cb828815a26177:internal/app/password_flows_test.go:generic-api-key:93
+c522be3fc0055ae100e58866a7cb828815a26177:internal/app/totp_compat_test.go:generic-api-key:16
