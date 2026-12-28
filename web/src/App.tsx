@@ -241,6 +241,7 @@ function RichText({ text }: { text: string }) {
 }
 
 const AssistantWidget = lazy(() => import('./Assistant'))
+const TelegramWidget = lazy(() => import('./TelegramWidget'))
 
 export default function App() {
   return (
@@ -249,6 +250,7 @@ export default function App() {
         <AppInner />
         <ErrorBoundary>
           <Suspense fallback={null}><AssistantWidget /></Suspense>
+          <Suspense fallback={null}><TelegramWidget /></Suspense>
         </ErrorBoundary>
       </ToastProvider>
     </LanguageProvider>
