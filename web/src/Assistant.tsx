@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from './ui'
 import { useI18n } from './i18n'
-import { VoiceInputButton, speakText, stopSpeaking } from './voice'
+import { VoiceInputButton, primeSpeech, speakText, stopSpeaking } from './voice'
 
 type Msg = { id: number; role: 'user' | 'assistant'; content: string; at: number }
 
@@ -186,6 +186,7 @@ export default function AssistantWidget() {
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [copiedId, setCopiedId] = useState<number | null>(null)
+  const [speakingId, setSpeakingId] = useState<number | null>(null)
   const [suggestions, setSuggestions] = useState<string[]>(SUGGESTIONS[lang] ?? SUGGESTIONS.en)
   const scrollRef = useRef<HTMLDivElement>(null)
   const idRef = useRef(1)
@@ -195,8 +196,10 @@ export default function AssistantWidget() {
   useEffect(() => {
     const el = scrollRef.current; if (el) requestAnimationFrame(() => el.scrollTo({ top: el.scrollHeight, behavior: 'auto' }))
   }, [msgs, busy, open])
+  useEffect(() => () => stopSpeaking(), [])
   useEffect(() => {
-    if (!open) return
+    if (!open) { stopSpeaking(); setSpeakingId(null); return }
+    primeSpeech()
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
     document.addEventListener('keydown', onKey)
     const prevOverflow = document.body.style.overflow
@@ -269,12 +272,23 @@ export default function AssistantWidget() {
         </header>
         <ChatMarkdown text={m.content} />
         <footer className="mt-2.5 flex justify-end gap-1 border-t border-slate-200/70 pt-2 dark:border-slate-700/60">
-          <button type="button" onClick={() => speakText(m.content.replace(/[*#`>]/g, ''), lang)}
-            aria-label={ha ? 'Saurari amsar Kudi' : "Listen to Kudi's answer"}
+          <button type="button" aria-pressed={speakingId === m.id}
+            onClick={() => {
+              if (speakingId === m.id) { stopSpeaking(); setSpeakingId(null); return }
+              setSpeakingId(m.id)
+              speakText(m.content, lang, {
+                onEnd: () => setSpeakingId((cur) => (cur === m.id ? null : cur)),
+                onError: () => setSpeakingId((cur) => (cur === m.id ? null : cur)),
+              })
+            }}
+            aria-label={speakingId === m.id
+              ? (ha ? 'Tsayar da murya' : 'Stop voice')
+              : (ha ? 'Saurari amsar Kudi' : "Listen to Kudi's answer")}
             className="flex min-h-11 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold text-slate-500 transition hover:bg-slate-200/60 hover:text-slate-700 active:scale-95 dark:text-slate-400 dark:hover:bg-slate-700/60 dark:hover:text-slate-200">
-            <span aria-hidden="true">🔊</span>{ha ? 'Saurara' : 'Listen'}
+            <span aria-hidden="true">{speakingId === m.id ? '⏹' : '🔊'}</span>
+            {speakingId === m.id ? (ha ? 'Ana sauraro…' : 'Playing…') : (ha ? 'Saurara' : 'Listen')}
           </button>
-          <button type="button" onClick={() => stopSpeaking()}
+          <button type="button" onClick={() => { stopSpeaking(); setSpeakingId(null) }}
             aria-label={ha ? 'Tsayar da murya' : 'Stop voice'}
             className="flex min-h-11 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold text-slate-500 transition hover:bg-slate-200/60 hover:text-slate-700 active:scale-95 dark:text-slate-400 dark:hover:bg-slate-700/60 dark:hover:text-slate-200">
             <span aria-hidden="true">⏹</span>{ha ? 'Tsayar' : 'Stop'}
