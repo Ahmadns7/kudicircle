@@ -1115,7 +1115,7 @@ function AppInner() {
             )}
           </div>
           {/* Mobile: Verify lives in the header (icon, 44px target) so
-              it's one tap away without crowding the 7-item bottom nav.
+              it's one tap away without crowding the 8-item bottom nav.
               Desktop gets the labelled link in the primary nav above;
               More also keeps its Verify chip. */}
           <a href="/verify" aria-label={t('nav.verifyTransaction')} title={t('nav.verifyTransaction')}
@@ -1605,16 +1605,17 @@ function MobileNav({ view, meId, meUsername, go, msgUnread }: { view: View; meId
   const { t } = useI18n()
   const items: { label: string; icon: string; target: View; active: boolean; badge?: number }[] = [
     { label: t('nav.feed'), icon: '🏠', target: { kind: 'home' }, active: view.kind === 'home' },
+    { label: t('nav.people'), icon: '🧑‍🤝‍🧑', target: { kind: 'people' }, active: view.kind === 'people' },
     { label: t('nav.chats'), icon: '💬', target: { kind: 'messages' }, active: view.kind === 'messages', badge: msgUnread },
     { label: t('nav.jobs'), icon: '💼', target: { kind: 'freelance' }, active: view.kind === 'freelance' },
     { label: t('nav.wallet'), icon: '👛', target: { kind: 'wallet' }, active: view.kind === 'wallet' },
     { label: t('nav.market'), icon: '🛍️', target: { kind: 'marketplace' }, active: view.kind === 'marketplace' },
-    { label: t('nav.more'), icon: '✦', target: { kind: 'more', tab: 'menu' }, active: view.kind === 'more' || view.kind === 'people' || view.kind === 'admin' },
+    { label: t('nav.more'), icon: '✦', target: { kind: 'more', tab: 'menu' }, active: view.kind === 'more' || view.kind === 'admin' },
     { label: t('nav.profile'), icon: '👤', target: { kind: 'profile', userId: meId, username: meUsername }, active: view.kind === 'profileSettings' || (view.kind === 'profile' && (view.userId === meId || view.username === meUsername.toLowerCase())) },
   ]
   return (
     <nav aria-label="Mobile" className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200/70 bg-white/92 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden dark:border-slate-800 dark:bg-slate-950/92">
-      <ul className="mx-auto grid max-w-full grid-cols-7 sm:max-w-lg">
+      <ul className="mx-auto grid max-w-full grid-cols-8 sm:max-w-lg">
         {items.map((item) => (
           <li key={item.label}>
             <button
@@ -1622,9 +1623,9 @@ function MobileNav({ view, meId, meUsername, go, msgUnread }: { view: View; meId
               {...prefetchProps(item.target)}
               aria-label={item.badge ? `${item.label}, ${item.badge} unread` : item.label}
               aria-current={item.active ? 'page' : undefined}
-              className={`flex min-h-14 w-full min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 py-1.5 text-[10px] font-semibold transition min-[360px]:px-1 min-[360px]:text-[11px] ${item.active ? 'text-amber-700 dark:text-amber-300' : 'text-slate-500 dark:text-slate-400'}`}
+              className={`flex min-h-14 w-full min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 py-1.5 text-[9px] font-semibold transition min-[400px]:px-1 min-[400px]:text-[11px] ${item.active ? 'text-amber-700 dark:text-amber-300' : 'text-slate-500 dark:text-slate-400'}`}
             >
-              <span aria-hidden="true" className={`relative grid h-7 w-10 max-w-full place-items-center rounded-full text-base leading-none transition min-[360px]:w-11 ${item.active ? 'bg-amber-50 ring-1 ring-inset ring-amber-200/70 dark:bg-amber-950 dark:ring-amber-900' : ''}`}>{item.icon}
+              <span aria-hidden="true" className={`relative grid h-7 w-8 max-w-full place-items-center rounded-full text-sm leading-none transition min-[400px]:w-10 min-[400px]:text-base ${item.active ? 'bg-amber-50 ring-1 ring-inset ring-amber-200/70 dark:bg-amber-950 dark:ring-amber-900' : ''}`}>{item.icon}
                 {!!item.badge && item.badge > 0 && (
                   <span className="absolute -right-0.5 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-red-500 px-1 text-[11px] font-bold text-white">{item.badge > 99 ? '99+' : item.badge}</span>
                 )}
