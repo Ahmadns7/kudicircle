@@ -14,9 +14,11 @@ export type OnboardingTarget = 'verify' | 'freelance:mine' | 'freelance:jobs' | 
 export type FreelanceTarget = { tab: 'jobs' | 'services' | 'mine'; jobId?: number; serviceId?: number }
 
 type Step = { key: string; label: string; hint: string; target: OnboardingTarget; done: boolean }
+type ProfileStep = { key: string; target: string; done: boolean; skipped: boolean }
 type OnboardingState = {
   steps: Step[]; completed: number; total: number; percent: number
   allDone: boolean; dismissed: boolean
+  profileChecklist?: { steps: ProfileStep[]; dismissed: boolean }
   escrowGame?: { completed: boolean; skipped: boolean; score: number; completedAt: string }
 }
 
@@ -28,6 +30,8 @@ const STEP_ICON: Record<string, string> = {
   set_password: '🔑',
   follow_channel: '📣',
   escrow_game: '🎮',
+  profile_photo: '📷', profile_bio: '✍️', profile_headline: '🏷️',
+  profile_skills: '🧰', profile_location: '📍', post_first_job: '📝',
 }
 
 export function OnboardingChecklist({ onNavigate }: {
@@ -55,7 +59,10 @@ export function OnboardingChecklist({ onNavigate }: {
       .catch(() => {})
   }, [])
 
-  if (!state || state.dismissed) return null
+  if (!state) return null
+  const profileSteps = (state.profileChecklist?.steps ?? []).filter((st) => !st.done && !st.skipped)
+  const showProfile = !state.profileChecklist?.dismissed && profileSteps.length > 0
+  if (state.dismissed && !showProfile) return null
 
   async function dismiss() {
     setBusy('dismiss')
@@ -136,6 +143,44 @@ export function OnboardingChecklist({ onNavigate }: {
     } finally { setBusy('') }
   }
 
+  async function skipProfileStep(key: string) {
+    setBusy(`profile:${key}`)
+    try {
+      setState(await api<OnboardingState>('/api/me/onboarding/profile/skip-step', {
+        method: 'POST', body: JSON.stringify({ step: key }),
+      }))
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not skip', 'error')
+    } finally { setBusy('') }
+  }
+
+  async function dismissProfile() {
+    setBusy('profile:dismiss')
+    try {
+      setState(await api<OnboardingState>('/api/me/onboarding/profile/dismiss', {
+        method: 'POST', body: JSON.stringify({ dismissed: true }),
+      }))
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not dismiss', 'error')
+    } finally { setBusy('') }
+  }
+
+  async function actProfile(step: ProfileStep) {
+    track('profile_checklist_step', { step: step.key, lang })
+    if (step.target === 'profile_settings') { window.location.assign('/settings/profile'); return }
+    if (step.target === 'verify') {
+      setBusy(`profile:${step.key}`)
+      try {
+        const r = await api<{ message: string }>('/api/auth/resend-verification', { method: 'POST' })
+        toast(r.message, 'success')
+      } catch (e) {
+        toast(e instanceof Error ? e.message : 'Could not resend the verification email', 'error')
+      } finally { setBusy('') }
+      return
+    }
+    onNavigate('freelance:jobs')
+  }
+
   async function act(step: Step) {
     if (step.target === 'set_password') { void openPasswordForm(); return }
     track('checklist_step', { step: step.key, lang })
@@ -155,6 +200,8 @@ export function OnboardingChecklist({ onNavigate }: {
   }
 
   return (
+    <>
+    {!state.dismissed && (
     <section className={`${card} mb-6`} aria-label="Getting started checklist">
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-0 flex-1">
@@ -316,6 +363,46 @@ export function OnboardingChecklist({ onNavigate }: {
         </button>
       )}
     </section>
+    )}
+    {showProfile && (
+      <section className={`${card} mb-6`} aria-label={t('onb.profile.title')}>
+        <div className="flex flex-wrap items-start gap-3">
+          <div className="min-w-0 flex-1">
+            <h2 className="font-extrabold text-slate-900 dark:text-white">{t('onb.profile.title')}</h2>
+            <p className="mt-0.5 text-sm text-slate-500">{t('onb.profile.hint')}</p>
+          </div>
+          <button type="button" aria-label={t('onb.hideChecklist')} disabled={busy === 'profile:dismiss'}
+            onClick={dismissProfile}
+            className="touch-target rounded-full px-2 text-slate-500 hover:text-slate-600 dark:hover:text-slate-200">✕</button>
+        </div>
+        <ol className="mt-3 space-y-2">
+          {profileSteps.map((step) => (
+            <li key={step.key} className="flex flex-wrap items-center gap-3 rounded-2xl bg-slate-50 px-3.5 py-3 dark:bg-slate-800/60">
+              <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white text-base dark:bg-slate-900">
+                {STEP_ICON[step.key] ?? '•'}
+              </span>
+              <span className="min-w-0 flex-1 font-bold text-slate-900 dark:text-white">
+                {step.key === 'verify_email'
+                  ? t('onb.step.verify_email')
+                  : t(`onb.profile.step.${step.key}` as I18nKey)}
+              </span>
+              <span className="flex w-full gap-2 sm:w-auto">
+                <button type="button" className={`${btn} min-h-11 flex-1 sm:flex-none`}
+                  disabled={busy === `profile:${step.key}`} onClick={() => actProfile(step)}>
+                  {step.key === 'post_first_job' ? t('onb.profile.postJob')
+                    : step.key === 'verify_email' ? t('onb.resendEmail') : t('onb.start')}
+                </button>
+                <button type="button" className={`${btnGhost} min-h-11 flex-1 sm:flex-none`}
+                  disabled={busy === `profile:${step.key}`} onClick={() => skipProfileStep(step.key)}>
+                  {t('onb.skip')}
+                </button>
+              </span>
+            </li>
+          ))}
+        </ol>
+      </section>
+    )}
+    </>
   )
 }
 
