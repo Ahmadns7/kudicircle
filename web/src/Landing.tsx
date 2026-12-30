@@ -640,6 +640,8 @@ export default function Landing({ onSignup, onLogin, onJobs }: { onSignup: () =>
               <li><a href="/verify" className="inline-flex min-h-11 items-center hover:text-amber-700 dark:hover:text-amber-400">🔎 Verify a transaction</a></li>
               <li><a href="/freelancers" className="inline-flex min-h-11 items-center hover:text-amber-700 dark:hover:text-amber-400">👥 Freelancers</a></li>
               <li><a href="/services" className="inline-flex min-h-11 items-center hover:text-amber-700 dark:hover:text-amber-400">🛠️ Services</a></li>
+              <li><a href="/privacy" className="inline-flex min-h-11 items-center hover:text-amber-700 dark:hover:text-amber-400">Privacy Policy</a></li>
+              <li><a href="/terms" className="inline-flex min-h-11 items-center hover:text-amber-700 dark:hover:text-amber-400">Terms of Use</a></li>
             </ul>
           </nav>
           <div>

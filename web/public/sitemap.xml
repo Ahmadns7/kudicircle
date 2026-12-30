@@ -24,6 +24,16 @@
     <priority>0.7</priority>
   </url>
   <url>
+    <loc>https://kudicircle.qd.je/privacy</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
+    <loc>https://kudicircle.qd.je/terms</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://kudicircle.qd.je/login</loc>
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
