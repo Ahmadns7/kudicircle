@@ -60,6 +60,8 @@ var seoPages = map[string][2]string{
 	"/services":    {"Freelance Services in Nigeria — KudiCircle", "Buy freelance services in Nigeria with escrow-protected payment via Paystack. Sayi ayyukan freelance cikin aminci a KudiCircle."},
 	"/signup":      {"Join KudiCircle — Free Freelancing Marketplace", "Create a free KudiCircle account to find jobs, hire freelancers and use an escrow wallet. Bude asusu kyauta a KudiCircle."},
 	"/login":       {"Log in — KudiCircle", "Log in to KudiCircle: freelance jobs, marketplace, social feed and escrow wallet."},
+	"/privacy":     {"Privacy Policy — KudiCircle", "KudiCircle by MercuReal Tech Solutions privacy policy: what we collect, sign-in providers, live Paystack money, your controls. Manufar sirri ta KudiCircle."},
+	"/terms":       {"Terms of Use — KudiCircle", "KudiCircle terms of use: live Paystack wallet, escrow and cash-out fees, disputes, Nigeria law. Sharuɗɗan amfani na KudiCircle."},
 }
 
 type shareMeta struct {

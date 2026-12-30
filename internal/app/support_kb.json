@@ -326,8 +326,8 @@
     },
     {
       "category": "Privacy",
-      "en": "Control profile-section visibility in Profile settings and discoverability/message policy in Security → Privacy. Security settings provide data export and deactivation; deactivation hides your profile and stops sign-in until you return. For permanent deletion help, use Feedback/support ticket. Draft privacy/terms pages are not final legal approval, so I will not invent legal promises — ask for a human ticket for legal/data questions. I cannot delete/export accounts myself.",
-      "ha": "Sarrafa ganuwar sassan profile a Profile settings, discoverability/message policy a Security → Privacy. Security settings na da data export da deactivation; deactivation na ɓoye profile ya dakatar da shiga har ka dawo. Don taimakon gogewa ta dindindin, yi Feedback/support ticket. Shafukan privacy/terms daftari ne ba amincewar doka ta ƙarshe ba, ba zan ƙirƙiri alkawarin doka ba — nemi human ticket don tambayar doka/data. Ba zan iya goge/export asusu da kaina ba.",
+      "en": "Control profile-section visibility in Profile settings and discoverability/message policy in Security → Privacy. Security settings provide data export and deactivation; deactivation hides your profile and stops sign-in until you return. For permanent deletion help, use Feedback/support ticket. The published Privacy Policy is at https://kudicircle.qd.je/privacy and Terms of Use at https://kudicircle.qd.je/terms (English and Hausa, updated 30 December 2026). I cannot delete/export accounts myself.",
+      "ha": "Sarrafa ganuwar sassan profile a Profile settings, discoverability/message policy a Security → Privacy. Security settings na da data export da deactivation; deactivation na ɓoye profile ya dakatar da shiga har ka dawo. Don taimakon gogewa ta dindindin, yi Feedback/support ticket. Manufar Sirri da aka wallafa tana https://kudicircle.qd.je/privacy, Sharuɗɗan Amfani https://kudicircle.qd.je/terms (Turanci da Hausa, an sabunta 30 Disamba 2026). Ba zan iya goge/export asusu da kaina ba.",
       "id": "privacy-data",
       "keywords": "privacy data export delete account deactivate close remove sirri goge asusu",
       "questionEN": "How do privacy, data export and deletion work?",
@@ -388,6 +388,6 @@
       "questionHA": "Yaya zan adana data ko amfani ba tare da internet ba?"
     }
   ],
-  "updatedAt": "2026-12-28",
-  "version": "2026.12.28.1"
+  "updatedAt": "2026-12-30",
+  "version": "2026.12.30.3"
 }

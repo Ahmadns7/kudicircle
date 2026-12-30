@@ -74,6 +74,7 @@ const ProfilePage = lazy(() => loadProfile().then((m) => ({ default: m.ProfilePa
 const ProfileSettingsPage = lazy(loadProfileSettings)
 const StoryTray = lazy(() => loadStories().then((m) => ({ default: m.StoryTray })))
 const PublicJobs = lazy(() => loadPublicPages().then((m) => ({ default: m.PublicJobs })))
+const LegalPage = lazy(() => loadPublicPages().then((m) => ({ default: m.LegalPage })))
 const NotFound = lazy(() => loadPublicPages().then((m) => ({ default: m.NotFound })))
 const EscrowGame = lazy(loadEscrowGame)
 
@@ -169,10 +170,17 @@ function isJobsRoute(pathname: string): boolean {
   return /^\/jobs\/?$/.test(pathname)
 }
 
+/** Public legal pages: /privacy and /terms (logged-out reachable). */
+function legalRouteOf(pathname: string): 'privacy' | 'terms' | null {
+  if (/^\/privacy\/?$/.test(pathname)) return 'privacy'
+  if (/^\/terms\/?$/.test(pathname)) return 'terms'
+  return null
+}
+
 /** Every path the SPA itself owns. Anything else is a real 404: the
  *  server returns the shell with HTTP 404 and we render NotFound. */
 function isKnownRoute(pathname: string): boolean {
-  return pathname === '/' || authRouteOf(pathname) !== null || isJobsRoute(pathname) || /^\/(freelancers|services)\/?$/.test(pathname)
+  return pathname === '/' || authRouteOf(pathname) !== null || isJobsRoute(pathname) || legalRouteOf(pathname) !== null || /^\/(freelancers|services)\/?$/.test(pathname)
     || isPeopleRoute(pathname) || parseProfileRoute(pathname) !== null || isProfileSettingsRoute(pathname) || isEscrowGameRoute(pathname)
     || /^\/share\/(jobs|services)\/\d+\/?$/.test(pathname)
     || /^\/share\/profile\/[A-Za-z0-9_]+\/?$/.test(pathname)
@@ -321,7 +329,9 @@ function AppInner() {
     () => authRouteOf(window.location.pathname),
   )
   // Public /jobs board and the 404 view for unknown routes.
-  const [publicRoute, setPublicRoute] = useState<'jobs' | 'freelancers' | 'notfound' | null>(() => {
+  const [publicRoute, setPublicRoute] = useState<'jobs' | 'freelancers' | 'privacy' | 'terms' | 'notfound' | null>(() => {
+    const legal = legalRouteOf(window.location.pathname)
+    if (legal) return legal
     if (/^\/(freelancers|services)\/?$/.test(window.location.pathname)) return 'freelancers'
     if (isJobsRoute(window.location.pathname)) return 'jobs'
     if (!isKnownRoute(window.location.pathname)) return 'notfound'
@@ -582,11 +592,13 @@ function AppInner() {
       const auth = authRouteOf(path)
       if (!meRef.current) {
         if (auth) { setPublicRoute(null); setAuthMode(auth) }
+        else if (legalRouteOf(path)) { setAuthMode(null); setAuthEntry(false); setPublicRoute(legalRouteOf(path)) }
         else if (isJobsRoute(path)) { setAuthMode(null); setAuthEntry(false); setPublicRoute('jobs') }
         else if (!isKnownRoute(path)) { setAuthMode(null); setPublicRoute('notfound') }
         else { setAuthMode(null); setAuthEntry(false); setPublicRoute(null) }
         return
       }
+      if (legalRouteOf(path)) { setPublicRoute(legalRouteOf(path)); return }
       if (isJobsRoute(path)) {
         setPublicRoute(null); setFreelanceTarget({ tab: 'jobs' }); setView({ kind: 'freelance' })
         return
@@ -950,7 +962,9 @@ function AppInner() {
     if (publicRoute) return (
       <ErrorBoundary>
         <Suspense fallback={<div className="min-h-dvh bg-slate-50 px-5 py-8 dark:bg-slate-950"><div className="mx-auto max-w-4xl"><ViewSkeleton label="Loading…" /></div></div>}>
-          {publicRoute === 'jobs'
+          {publicRoute === 'privacy' || publicRoute === 'terms'
+            ? <LegalPage kind={publicRoute} onHome={openPublicHome} />
+            : publicRoute === 'jobs'
             ? <PublicJobs onSignup={() => openAuth('signup')} onLogin={() => openAuth('login')} onHome={openPublicHome} />
             : publicRoute === 'freelancers'
               ? <div className="mx-auto grid max-w-5xl gap-5 px-3 py-6 sm:px-5"><button onClick={openPublicHome} className="justify-self-start min-h-11 rounded-full border border-slate-300 bg-white px-4 py-2 text-sm font-bold dark:border-slate-700 dark:bg-slate-900 dark:text-white">← KudiCircle home</button><PublicFreelancers lang={lang} /><TestimonialsWall lang={lang} /></div>
@@ -982,6 +996,14 @@ function AppInner() {
       </ErrorBoundary>
     )
   }
+
+  if (publicRoute === 'privacy' || publicRoute === 'terms') return (
+    <ErrorBoundary>
+      <Suspense fallback={null}>
+        <LegalPage kind={publicRoute} onHome={() => { setPublicRoute(null); window.history.pushState(null, '', '/'); void go({ kind: 'home' }) }} />
+      </Suspense>
+    </ErrorBoundary>
+  )
 
   if (publicRoute === 'freelancers') return (
     <div className="min-h-dvh bg-slate-50 px-3 py-6 dark:bg-slate-950 sm:px-5"><div className="mx-auto grid max-w-5xl gap-5">

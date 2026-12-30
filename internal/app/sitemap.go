@@ -24,7 +24,8 @@ func (s *Server) sitemapXML(w http.ResponseWriter, r *http.Request) {
 	entries := []entry{
 		{"/", "weekly", "1.0"}, {"/jobs", "daily", "0.9"},
 		{"/freelancers", "daily", "0.9"}, {"/services", "daily", "0.9"},
-		{"/verify", "monthly", "0.8"}, {"/signup", "monthly", "0.7"},
+		{"/verify", "monthly", "0.8"}, {"/privacy", "monthly", "0.5"},
+		{"/terms", "monthly", "0.5"}, {"/signup", "monthly", "0.7"},
 		{"/login", "monthly", "0.6"},
 	}
 	if rows, err := s.db.Query(`SELECT u.username FROM users u
