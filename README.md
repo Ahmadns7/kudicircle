@@ -1,5 +1,7 @@
 # KudiCircle
 
+[![Setup manual](https://gitmanual.com/Ahmadns7/kudicircle/badge.svg)](https://gitmanual.com/Ahmadns7/kudicircle)
+
 [![Repo City](https://img.shields.io/badge/Repo%20City-explore%20the%20codebase%20as%20a%20city-583714?style=for-the-badge)](https://ahmadns7.github.io/kudicircle/repo-city/)
 
 > **🏙️ KudiCircle Repo City** — an explorable Three.js city built from this
