@@ -4,7 +4,8 @@ import { EmptyState, ViewSkeleton, api, btn, card, chip, input, toast } from './
 // Batch B (features 21-40): profiles & discovery hub.
 // Completeness, availability/languages/timezone, response + repeat-client
 // stats, endorsements, recommendations, portfolio pins, profile views /
-// who-viewed-me, people you may know, trending skills, category tree,
+// who-viewed-me, trending skills, category tree, (friend discovery
+// lives in the Friends section, not here)
 // faceted search + recent searches + autocomplete, compare, saved
 // collections, and a shareable profile card. Shared api/style helpers
 // come from ui.tsx.
@@ -43,10 +44,6 @@ type SearchResult = {
 }
 type SkillAgg = { skill: string; category: string; freelancers: number; services: number; jobs: number; total: number; recent: number }
 type Category = { name: string; freelancers: number; services: number; jobs: number; total: number; children: SkillAgg[] }
-type Person = {
-  userId: number; name: string; username: string; avatarUrl: string; headline: string
-  mutualFriends: number; sharedSkills: string[]; reasons: string[]; score: number
-}
 type Recommendation = {
   id: number; authorId: number; author: string; username: string; avatarUrl: string
   subjectId: number; subject: string; body: string; status: string; createdAt: string
@@ -123,7 +120,6 @@ export default function DiscoveryHub({ user }: { user: any }) {
   const [recent, setRecent] = useState<{ id: number; query: string; category: string; kind: string }[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [trending, setTrending] = useState<SkillAgg[]>([])
-  const [people, setPeople] = useState<Person[]>([])
   const [compareIds, setCompareIds] = useState<number[]>([])
   const [compared, setCompared] = useState<Summary[]>([])
 
@@ -198,12 +194,11 @@ export default function DiscoveryHub({ user }: { user: any }) {
     let cancelled = false
     ;(async () => {
       try {
-        const [comp, ex, cats, trend, pymk, viewerData, views, share, pins] = await Promise.all([
+        const [comp, ex, cats, trend, viewerData, views, share, pins] = await Promise.all([
           api<Completeness>('/api/discovery/me/completeness'),
           api<Extras>('/api/discovery/me/profile-extras'),
           api<{ categories: Category[] }>('/api/discovery/categories'),
           api<{ skills: SkillAgg[] }>('/api/discovery/trending-skills?limit=15'),
-          api<{ people: Person[] }>('/api/discovery/people-you-may-know'),
           api<{ viewers: any[]; anonymousCount: number }>('/api/discovery/me/viewers'),
           api<any>(`/api/discovery/users/${meId}/views`),
           api<ShareCard>(`/api/discovery/users/${meId}/share-card`),
@@ -211,7 +206,7 @@ export default function DiscoveryHub({ user }: { user: any }) {
         ])
         if (cancelled) return
         setCompleteness(comp); setExtras(ex); setCategories(cats.categories)
-        setTrending(trend.skills); setPeople(pymk.people)
+        setTrending(trend.skills)
         setViewers(viewerData.viewers); setAnonymousCount(viewerData.anonymousCount)
         setMyViews(views); setMyShare(share)
         setPinnedIds(pins.pinned.map((p) => p.id))
@@ -699,21 +694,8 @@ export default function DiscoveryHub({ user }: { user: any }) {
             </section>
           )}
 
-          {/* 32 PYMK, 33 trending, 34 categories */}
-          <div className="grid gap-4 lg:grid-cols-3">
-            <section className={card} aria-label="People you may know">
-              <h2 className="font-extrabold text-slate-900 dark:text-white">People you may know</h2>
-              {people.length === 0
-                ? <p className="mt-2 text-sm text-slate-500">Add friends or skills and suggestions will appear here.</p>
-                : <ul className="mt-3 space-y-3">{people.map((p) => (
-                  <li key={p.userId}>
-                    <button className="font-bold hover:underline" onClick={() => openProfile(p.userId)}>{p.name}</button>
-                    <span className="text-sm text-slate-500"> @{p.username}</span>
-                    {p.headline && <p className="truncate text-sm text-slate-500">{p.headline}</p>}
-                    <p className="text-xs text-slate-500">{p.reasons.join(' · ')}</p>
-                  </li>
-                ))}</ul>}
-            </section>
+          {/* trending skills, categories (friend discovery: Friends section) */}
+          <div className="grid gap-4 lg:grid-cols-2">
             <section className={card} aria-label="Trending skills">
               <h2 className="font-extrabold text-slate-900 dark:text-white">🔥 Trending skills</h2>
               {trending.length === 0

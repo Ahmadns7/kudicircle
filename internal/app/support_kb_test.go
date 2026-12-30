@@ -59,6 +59,8 @@ func TestSupportKBRoutingENHA(t *testing.T) {
 		{"Menene AikiKudi a /earn?", "ha", "aikikudi", "test credits"},
 		{"How many real users does KudiCircle have?", "en", "users-count", "real registered users"},
 		{"Is KudiCircle in maintenance or test mode now?", "en", "maintenance", "off"},
+		{"Where do I find friends and friend requests?", "en", "friends", "Find friends"},
+		{"Ina zan nemo abokai da bukatun abota?", "ha", "friends", "Nemo abokai"},
 	}
 	for _, c := range cases {
 		res := s.supportAnswer(context.Background(), 0, "web", c.q, c.lang, nil)

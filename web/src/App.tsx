@@ -141,7 +141,7 @@ function parseProfileRoute(pathname: string): string | null {
   return m ? m[1].toLowerCase() : null
 }
 
-/** Direct Find People URL: /people. */
+/** Direct Friends section URL: /people. */
 function isPeopleRoute(pathname: string): boolean {
   return /^\/people\/?$/.test(pathname)
 }
@@ -268,7 +268,7 @@ export default function App() {
 // Item 11: desktop nav labels -> i18n keys (unknown labels, e.g. new
 // sections from other batches, fall back to their English label).
 const NAV_KEYS: Record<string, I18nKey> = {
-  Feed: 'nav.feed', Messages: 'nav.messages', People: 'nav.people', Groups: 'nav.groups', Saved: 'nav.saved',
+  Feed: 'nav.feed', Messages: 'nav.messages', Friends: 'nav.people', Groups: 'nav.groups', Saved: 'nav.saved',
   Events: 'nav.events', Marketplace: 'nav.marketplace',
   Freelance: 'nav.freelance', Wallet: 'nav.wallet',
   Discover: 'nav.discover', Work: 'nav.work', Social: 'nav.social',
@@ -384,7 +384,7 @@ function AppInner() {
   }, [])
 
   const go = useCallback(async (v: View) => {
-    // URL sync: profiles live at /@username, Find People at /people,
+    // URL sync: profiles live at /@username, Friends at /people,
     // everything else at /. Only the pathname is touched, so
     // ?reset/?verify/?ref auth entry and /share/... capture are never
     // clobbered here. A profile whose username is not known yet keeps
@@ -500,7 +500,7 @@ function AppInner() {
     }
     if (publicRoute === 'notfound') return // NotFound sets its own
     const titles: Record<string, string> = {
-      home: 'Feed', messages: 'Messages', people: 'Find people', groups: 'Groups',
+      home: 'Feed', messages: 'Messages', people: 'Friends', groups: 'Groups',
       group: view.kind === 'group' ? view.group.name : 'Group',
       profile: view.kind === 'profile' && view.username ? `@${view.username}` : 'Profile',
       saved: 'Saved posts', search: 'Search', events: 'Events', marketplace: 'Marketplace',
@@ -584,7 +584,7 @@ function AppInner() {
 
   // Back/forward across every route: /login + /signup reopen that auth
   // mode, /jobs the public board (or freelance jobs when signed in),
-  // /@username that profile, /people Find People, / home/landing, and
+  // /@username that profile, /people Friends, / home/landing, and
   // unknown paths the 404 view.
   useEffect(() => {
     const onPopState = () => {
@@ -887,11 +887,11 @@ function AppInner() {
               goProfile={goProfile}
               empty={view.kind === 'home' ? (
                 <GuidedEmptyState icon="👋" title="Your feed is quiet — start something"
-                  hint="Introduce yourself, browse open jobs, or invite friends to KudiCircle (you both earn ₦500 after their first contract)."
+                  hint="Introduce yourself or browse open jobs. Your friends live in the Friends section."
                   actions={[
                     { label: '✍️ Write your first post', primary: true, onClick: focusComposer },
                     { label: '💼 Browse jobs', onClick: () => goFreelance({ tab: 'jobs' }) },
-                    { label: '🎁 Invite friends', onClick: () => goProfile(me.id) },
+                    { label: '🧑‍🤝‍🧑 Friends', onClick: () => go({ kind: 'people' }) },
                   ]} />
               ) : view.kind === 'saved' ? (
                 <GuidedEmptyState icon="🔖" title="No saved posts yet"
@@ -1032,7 +1032,7 @@ function AppInner() {
           </button>
           <nav aria-label="Primary" className="hidden min-w-0 flex-nowrap gap-0.5 overflow-x-auto text-[13px] font-semibold text-slate-600 [scrollbar-width:none] md:order-last md:flex md:basis-full 2xl:order-2 2xl:basis-auto 2xl:flex-1 dark:text-slate-300">
             {([
-              ['Feed', { kind: 'home' }], ['Messages', { kind: 'messages' }], ['People', { kind: 'people' }], ['Groups', { kind: 'groups' }], ['Saved', { kind: 'saved' }],
+              ['Feed', { kind: 'home' }], ['Messages', { kind: 'messages' }], ['Friends', { kind: 'people' }], ['Groups', { kind: 'groups' }], ['Saved', { kind: 'saved' }],
               ['Events', { kind: 'events' }], ['Marketplace', { kind: 'marketplace' }],
               ['Freelance', { kind: 'freelance' }], ['Wallet', { kind: 'wallet' }], ['Verify', '/verify'], ['More', { kind: 'more', tab: 'menu' }],
               ['My profile', { kind: 'profile', userId: me.id, username: me.username }],
@@ -1093,12 +1093,11 @@ function AppInner() {
                 {notifs.length === 0 && (
                   <div className="mt-2">
                     <p className="text-sm text-slate-500">
-                      🔔 Nothing yet. Apply to a job, list a service or invite friends —
-                      replies, hires and referral bonuses will land here.
+                      🔔 Nothing yet. Apply to a job or list a service —
+                      replies and hires will land here.
                     </p>
                     <div className="mt-3 flex flex-wrap gap-2">
                       <button className={chip} onClick={() => { setShowNotifs(false); goFreelance({ tab: 'jobs' }) }}>💼 Browse jobs</button>
-                      <button className={chip} onClick={() => { setShowNotifs(false); goProfile(me.id) }}>🎁 Invite friends</button>
                     </div>
                   </div>
                 )}
@@ -1152,7 +1151,7 @@ function AppInner() {
           <button className="min-h-11 shrink-0 rounded-full bg-amber-700 px-5 py-2.5 font-bold text-white hover:bg-amber-600" onClick={async () => { track('verify_resend_click', { lang, surface: 'banner' }); try { const r = await api<{ message: string }>('/api/auth/resend-verification', { method: 'POST' }); toast(r.message, 'success') } catch (e) { toast(e instanceof Error ? e.message : 'Could not resend', 'error') } }}>{lang === 'ha' ? 'Sake aikawa' : 'Resend'}</button>
         </div>
       )}
-      <main id="main-content" tabIndex={-1} {...pullRefresh.handlers} className={`mx-auto grid max-w-6xl gap-5 px-3 pt-4 pb-[calc(6.75rem+env(safe-area-inset-bottom))] outline-none sm:px-5 md:pb-24 md:pt-6 lg:gap-6 ${view.kind === 'messages' ? 'lg:grid-cols-[minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1fr)_320px]'}`}>
+      <main id="main-content" tabIndex={-1} {...pullRefresh.handlers} className={`mx-auto grid max-w-6xl gap-5 px-3 pt-4 pb-[calc(6.75rem+env(safe-area-inset-bottom))] outline-none sm:px-5 md:pb-24 md:pt-6 lg:gap-6 ${view.kind === 'home' ? 'lg:grid-cols-[minmax(0,1fr)_320px]' : 'lg:grid-cols-[minmax(0,1fr)]'}`}>
         <section key={`${view.kind}-${view.kind === 'more' ? view.tab : view.kind === 'profile' ? 'profile' : view.kind === 'group' ? view.group.id : ''}`} className="view-in min-w-0">
           {view.kind === 'home' && <PullIndicator pull={pullRefresh.pull} refreshing={pullRefresh.refreshing} threshold={pullRefresh.threshold} />}
           {view.kind === 'home' && (
@@ -1170,7 +1169,7 @@ function AppInner() {
             </button>
           )}
           {view.kind === 'messages' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading messages…" />}><MessagesPage me={me} initialPeer={initialPeer} onInitialPeerConsumed={consumeInitialPeer} goProfile={goProfile} onUnreadTotal={onMsgUnreadTotal} /></Suspense></ErrorBoundary>}
-          {view.kind === 'people' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading people…" />}><PeoplePage me={me} openChat={(peer) => openChat(peer as User)} goProfile={goProfile} refreshSide={refreshSide} /></Suspense></ErrorBoundary>}
+          {view.kind === 'people' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading friends…" />}><PeoplePage me={me} openChat={(peer) => openChat(peer as User)} goProfile={goProfile} refreshSide={refreshSide} /></Suspense></ErrorBoundary>}
           {view.kind === 'events' && <EventsView me={me} />}
           {view.kind === 'marketplace' && <MarketplaceView me={me} openChat={openChat} goProfile={goProfile} />}
           {view.kind === 'freelance' && <ErrorBoundary><Suspense fallback={<ViewSkeleton label="Loading freelance…" />}><FreelanceView me={me} target={freelanceTarget} onTargetConsumed={clearFreelanceTarget} goProfile={goProfile} openChat={(u) => openChat(u as User)} /></Suspense></ErrorBoundary>}
@@ -1291,45 +1290,18 @@ function AppInner() {
           {view.kind !== 'profile' && <>{composerNode}{postSection}</>}
         </section>
 
-        <aside aria-label="People and shoutbox" className={`min-w-0 space-y-4 ${view.kind === 'messages' ? 'hidden' : ''}`}>
-          <section className={card}>
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-extrabold text-slate-900 dark:text-white">People</h2>
-              <button onClick={() => go({ kind: 'people' })}
-                className="-my-2 inline-flex min-h-11 shrink-0 items-center rounded-full px-2 text-sm font-bold text-amber-700 transition hover:bg-amber-50 hover:text-amber-800 dark:text-amber-300 dark:hover:bg-amber-950 dark:hover:text-amber-200">
-                Find people →
-              </button>
-            </div>
-            {people.length === 0 && (
-              <div className="mt-3">
-                <p className="text-sm text-slate-500">No other members yet — your circle starts with one invite.</p>
-                <button className={`${btn} mt-3`} onClick={() => goProfile(me.id)}>🎁 Invite friends & earn ₦500</button>
-              </div>
-            )}
-            <ul className="mt-3 space-y-3">
-              {people.map((person) => (
-                <li key={person.id} className="flex items-center gap-3">
-                  <button className="kc-compact -m-1.5 shrink-0 rounded-full p-1.5" aria-label={`View ${person.name}'s profile`} onClick={() => goProfile(person.id)}><Avatar user={person} size="h-9 w-9" /></button>
-                  <span className="min-w-0 flex-1">
-                    <button onClick={() => goProfile(person.id)} className="block truncate font-semibold text-slate-900 dark:text-white">{person.name}</button>
-                    <span className="block truncate text-xs text-slate-500">@{person.username}{person.status ? ` · ${person.status}` : ''}{person.online ? ' · online' : ''}</span>
-                  </span>
-                  <button onClick={() => openChat(person)} aria-label={`Message ${person.name}`} className="min-h-9 shrink-0 rounded-full bg-slate-100/80 px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-amber-50 hover:text-amber-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-amber-950 dark:hover:text-amber-200">Message</button>
-                </li>
-              ))}
-            </ul>
-          </section>
-
-          <Shoutbox shouts={shouts} refresh={refreshSide} goProfile={goProfile} />
-          <p className="px-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-            <a href="https://mercurealtechsolutions.gt.tc" target="_blank" rel="noreferrer"
-              className="font-bold text-amber-700 underline-offset-2 hover:underline dark:text-amber-400">
-              KudiCircle by MercuReal Tech Solutions
-            </a>
-            {' '}· © {new Date().getFullYear()} · Payments via Paystack escrow · <a href="/verify" className="font-bold text-amber-700 underline-offset-2 hover:underline dark:text-amber-400">🔎 Verify a transaction</a>
-          </p>
-
-        </aside>
+        {view.kind === 'home' && (
+          <aside aria-label="Shoutbox" className="hidden min-w-0 space-y-4 lg:block">
+            <Shoutbox shouts={shouts} refresh={refreshSide} goProfile={goProfile} />
+            <p className="px-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+              <a href="https://mercurealtechsolutions.gt.tc" target="_blank" rel="noreferrer"
+                className="font-bold text-amber-700 underline-offset-2 hover:underline dark:text-amber-400">
+                KudiCircle by MercuReal Tech Solutions
+              </a>
+              {' '}· © {new Date().getFullYear()} · Payments via Paystack escrow · <a href="/privacy" className="font-bold text-amber-700 underline-offset-2 hover:underline dark:text-amber-400">Privacy</a> · <a href="/terms" className="font-bold text-amber-700 underline-offset-2 hover:underline dark:text-amber-400">Terms</a> · <a href="/verify" className="font-bold text-amber-700 underline-offset-2 hover:underline dark:text-amber-400">🔎 Verify a transaction</a>
+            </p>
+          </aside>
+        )}
       </main>
       <MobileNav view={view} meId={me.id} meUsername={me.username} go={go} msgUnread={msgUnread} />
       <ErrorBoundary fallback={null}><Suspense fallback={null}><IncomingCalls lang={lang} /></Suspense></ErrorBoundary>
@@ -1409,7 +1381,7 @@ function moreCategories(me: User, isStaff: boolean, staffRole: string | null): M
       key: 'social', icon: '👥', title: 'Social',
       desc: 'People, groups, messages and events',
       items: [
-        { id: 'people', icon: '🧑‍🤝‍🧑', label: 'Find people', desc: 'Discover members to follow & friend', keywords: 'friends follow members', target: { kind: 'people' } },
+        { id: 'people', icon: '🧑‍🤝‍🧑', label: 'Friends', desc: 'Your friends, requests & find friends', keywords: 'friends find friends requests follow members abokai', target: { kind: 'people' } },
         { id: 'groups', icon: '👥', label: 'Groups', desc: 'Your communities', keywords: 'community join', target: { kind: 'groups' } },
         { id: 'messages', icon: '💬', label: 'Messages', desc: 'Private chats', keywords: 'chat dm inbox', target: { kind: 'messages' } },
         { id: 'events', icon: '🎉', label: 'Events', desc: 'Meetups and RSVPs', keywords: 'meetup party rsvp', target: { kind: 'events' } },

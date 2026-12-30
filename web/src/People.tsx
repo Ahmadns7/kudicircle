@@ -3,10 +3,13 @@ import { InfiniteSentinel, ViewSkeleton, act, api, btn, btnGhost, card, chip, in
 import { GuidedEmptyState } from './Onboarding'
 import type { ChatPeer } from './Messages'
 import { BadgeChips } from './Badges'
+import { useI18n } from './i18n'
 
-// Dedicated Find People page (/people). App owns routing; this module
-// owns the directory list, search/filter, and the friend/follow/message
-// actions on each person.
+// Dedicated Friends section (/people): three separate tabs — Friends,
+// Requests, Find friends — so friend discovery lives in one place
+// instead of cards scattered across the feed and other pages. App owns
+// routing; this module owns the directory list, search within the
+// active tab, and the friend/follow/message actions on each person.
 //
 // API contract: GET /api/users -> Person[] (headline/isDemo may be
 // absent until the backend ships them, so both are optional here),
@@ -24,7 +27,7 @@ export type Person = {
   followers: number; following: number; isFollowing: boolean
 }
 
-type Filter = 'all' | 'online' | 'friends'
+type Tab = 'friends' | 'requests' | 'find'
 type BusyAction = 'friend' | 'follow'
 
 function num(v: unknown): number { return typeof v === 'number' && Number.isFinite(v) ? v : 0 }
@@ -94,8 +97,11 @@ export default function PeoplePage({ me, openChat, goProfile, refreshSide }: {
   const [people, setPeople] = useState<Person[] | null>(null)
   const [loadError, setLoadError] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
+  const { lang } = useI18n()
+  const ha = lang === 'ha'
+  const tx = (en: string, haText: string) => (ha ? haText : en)
   const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState<Filter>('all')
+  const [tab, setTab] = useState<Tab>('friends')
   // Per-person busy state: one slow request never freezes the list.
   const [busy, setBusy] = useState<Record<number, BusyAction>>({})
 
@@ -109,31 +115,35 @@ export default function PeoplePage({ me, openChat, goProfile, refreshSide }: {
         setLoadError(true)
         // 401s are toasted by App's session-expired listener.
         if ((e as { status?: number })?.status !== 401) {
-          toast(e instanceof Error && e.message ? e.message : 'Could not load people', 'error')
+          toast(e instanceof Error && e.message ? e.message : tx('Could not load people', 'Ba a iya loda mutane ba'), 'error')
         }
       })
     return () => { cancelled = true }
   }, [me.id, reloadKey])
 
   const counts = useMemo(() => ({
-    all: people?.length ?? 0,
-    online: people?.filter((p) => p.online).length ?? 0,
     friends: people?.filter((p) => p.friendStatus === 'accepted').length ?? 0,
+    requests: people?.filter((p) => p.friendStatus === 'pending_in' || p.friendStatus === 'pending_out').length ?? 0,
+    incoming: people?.filter((p) => p.friendStatus === 'pending_in').length ?? 0,
+    find: people?.filter((p) => p.friendStatus === 'none').length ?? 0,
+    online: people?.filter((p) => p.friendStatus === 'accepted' && p.online).length ?? 0,
   }), [people])
 
   const visible = useMemo(() => {
     if (!people) return []
     const q = query.trim().toLowerCase().replace(/^@/, '')
     return people
-      .filter((p) => filter === 'all'
-        || (filter === 'online' ? p.online : p.friendStatus === 'accepted'))
+      .filter((p) => tab === 'friends' ? p.friendStatus === 'accepted'
+        : tab === 'requests' ? (p.friendStatus === 'pending_in' || p.friendStatus === 'pending_out')
+        : p.friendStatus === 'none')
       .filter((p) => !q || [p.name, p.username, p.headline, p.bio, p.location]
         .some((field) => field.toLowerCase().includes(q)))
-      .sort((a, b) => Number(b.online) - Number(a.online)
+      .sort((a, b) => Number(b.friendStatus === 'pending_in') - Number(a.friendStatus === 'pending_in')
+        || Number(b.online) - Number(a.online)
         || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
-  }, [people, query, filter])
+  }, [people, query, tab])
 
-  const windowed = useInfiniteList(visible, 20, `${filter}:${query}`)
+  const windowed = useInfiniteList(visible, 20, `${tab}:${query}`)
 
   function patchPerson(id: number, patch: Partial<Person>) {
     setPeople((prev) => prev?.map((p) => (p.id === id ? { ...p, ...patch } : p)) ?? prev)
@@ -174,7 +184,7 @@ export default function PeoplePage({ me, openChat, goProfile, refreshSide }: {
       case 'pending_out':
         return (
           <button type="button" disabled aria-label={`Friend request sent to ${person.name}`}
-            className={`${chip} ${sizing}`}>Requested</button>
+            className={`${chip} ${sizing}`}>{tx('Requested', 'An aika')}</button>
         )
       case 'pending_in':
         return (
@@ -185,13 +195,13 @@ export default function PeoplePage({ me, openChat, goProfile, refreshSide }: {
               await api(`/api/friends/${person.id}/accept`, { method: 'POST' })
               toast(`You and ${person.name} are now friends`, 'success')
             }, 'Could not accept friend request', { friendStatus: 'accepted' })}>
-            {busyHere ? 'Accepting…' : 'Accept'}
+            {busyHere ? tx('Accepting…', 'Ana karɓa…') : tx('Accept', 'Karɓa')}
           </button>
         )
       case 'accepted':
         // Static chip (like Profile), not a disabled button, so it
         // doesn't render faded by the disabled opacity.
-        return <span className={`${chip} ${sizing}`}>Friends ✓</span>
+        return <span className={`${chip} ${sizing}`}>{tx('Friends ✓', 'Abokai ✓')}</span>
       default:
         return (
           <button type="button" disabled={!!action} aria-busy={busyHere}
@@ -201,95 +211,110 @@ export default function PeoplePage({ me, openChat, goProfile, refreshSide }: {
               await api(`/api/friends/${person.id}`, { method: 'POST' })
               toast(`Friend request sent to ${person.name}`, 'success')
             }, 'Could not send friend request', { friendStatus: 'pending_out' })}>
-            {busyHere ? 'Sending…' : 'Add Friend'}
+            {busyHere ? tx('Sending…', 'Ana aikawa…') : tx('Add Friend', 'Ƙara aboki')}
           </button>
         )
     }
   }
 
   const inviteAction = {
-    label: '🎁 Invite friends from your profile',
+    label: tx('🎁 Invite friends from your profile', '🎁 Gayyaci abokai daga profile ɗinka'),
     primary: true,
     onClick: () => goProfile(me.id),
   }
 
+  const tabs: { key: Tab; label: string; count: number; badge?: number }[] = [
+    { key: 'friends', label: tx('Friends', 'Abokai'), count: counts.friends },
+    { key: 'requests', label: tx('Requests', 'Buƙatu'), count: counts.requests, badge: counts.incoming },
+    { key: 'find', label: tx('Find friends', 'Nemo abokai'), count: counts.find },
+  ]
+
   return (
     <div>
-      <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white">Find people</h1>
-      <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-        {people === null
-          ? 'Meet the KudiCircle community — add friends, follow people, or say hello.'
-          : `${counts.all} ${counts.all === 1 ? 'person' : 'people'} on KudiCircle${counts.online > 0 ? ` · ${counts.online} online now` : ''}. Add friends, follow people, or say hello.`}
-      </p>
-
-      <div className="relative mt-4">
-        <span aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-sm">🔍</span>
-        <input
-          type="search" inputMode="search" enterKeyHint="search" autoComplete="off"
-          aria-label="Search people by name, username, headline, bio or location"
-          placeholder="Search name, @username, headline, location…"
-          value={query} onChange={(e) => setQuery(e.target.value)}
-          className={`${input} pl-11 pr-12 [&::-webkit-search-cancel-button]:hidden`}
-        />
-        {query && (
-          <button type="button" aria-label="Clear people search" onClick={() => setQuery('')}
-            className="touch-target absolute right-1 top-1/2 -translate-y-1/2 rounded-full text-slate-500 dark:text-slate-400">✕</button>
-        )}
+      <div className="rounded-3xl bg-gradient-to-br from-amber-700 via-amber-600 to-orange-600 px-5 py-5 text-white shadow-[0_2px_10px_rgb(217_119_6/0.25)]">
+        <h1 className="text-2xl font-extrabold">{tx('Friends', 'Abokai')}</h1>
+        <p className="mt-1 max-w-xl text-sm text-amber-50">
+          {tab === 'friends'
+            ? tx('Your accepted friends in one place — message them from here.', 'Abokanka da aka karɓa a wuri ɗaya — aika musu saƙo daga nan.')
+            : tab === 'requests'
+              ? tx('Friend requests waiting for you, and ones you sent.', 'Buƙatun abota da ke jiranka, da waɗanda ka aika.')
+              : tx('Discover members, add friends and follow people.', 'Gano membobi, ƙara abokai, bi mutane.')}
+          {people !== null && counts.online > 0 && (
+            <span className="font-semibold"> · {counts.online} {tx('friend(s) online now', 'aboki a online yanzu')}</span>
+          )}
+        </p>
       </div>
 
-      <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Filter people">
-        {([['all', 'All'], ['online', 'Online'], ['friends', 'Friends']] as [Filter, string][]).map(([key, label]) => (
-          <button key={key} type="button" aria-pressed={filter === key}
-            onClick={() => setFilter(key)}
-            className={`min-h-11 rounded-full px-4 py-2 text-sm font-bold transition active:scale-[0.98] ${filter === key
+      <div className="mt-4 grid grid-cols-3 gap-1 rounded-full border border-slate-200/80 bg-white p-1 dark:border-slate-800 dark:bg-slate-900"
+        role="tablist" aria-label={tx('Friends sections', 'Sassan abokai')}>
+        {tabs.map(({ key, label, count, badge }) => (
+          <button key={key} type="button" role="tab" aria-selected={tab === key}
+            onClick={() => setTab(key)}
+            className={`relative min-h-11 min-w-0 rounded-full px-1.5 py-2 text-[13px] font-bold transition active:scale-[0.98] min-[400px]:text-sm ${tab === key
               ? 'bg-amber-700 text-white'
-              : 'border border-slate-200/80 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'}`}>
-            {key === 'online' && <span aria-hidden="true" className="mr-1.5 inline-block h-2 w-2 rounded-full bg-green-500 align-middle" />}
-            {label}
-            {people !== null && <span className="ml-1.5 font-semibold opacity-70">{counts[key]}</span>}
+              : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}>
+            <span className="block truncate">{label}</span>
+            {people !== null && (
+              <span className={`text-[11px] font-semibold ${tab === key ? 'text-amber-100' : 'text-slate-400'}`}>{count}</span>
+            )}
+            {!!badge && badge > 0 && (
+              <span aria-label={`${badge} ${tx('new friend requests', 'sabbin buƙatun abota')}`}
+                className="absolute -right-0.5 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-red-500 px-1 text-[11px] font-bold text-white">{badge}</span>
+            )}
           </button>
         ))}
       </div>
 
+      <div className="relative mt-3">
+        <span aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-sm">🔍</span>
+        <input
+          type="search" inputMode="search" enterKeyHint="search" autoComplete="off"
+          aria-label={tx('Search in this section by name, username, headline, bio or location', 'Nema a wannan sashe da suna, username, headline, bio ko wuri')}
+          placeholder={tx('Search name, @username, headline, location…', 'Nemi suna, @username, headline, wuri…')}
+          value={query} onChange={(e) => setQuery(e.target.value)}
+          className={`${input} pl-11 pr-12 [&::-webkit-search-cancel-button]:hidden`}
+        />
+        {query && (
+          <button type="button" aria-label={tx('Clear people search', 'Goge neman mutane')} onClick={() => setQuery('')}
+            className="touch-target absolute right-1 top-1/2 -translate-y-1/2 rounded-full text-slate-500 dark:text-slate-400">✕</button>
+        )}
+      </div>
+
       <div className="mt-4">
-        {people === null && !loadError && <ViewSkeleton label="Loading people…" />}
+        {people === null && !loadError && <ViewSkeleton label={tx('Loading people…', 'Ana loda mutane…')} />}
 
         {loadError && people === null && (
           <div role="alert" className={`${card} text-center`}>
-            <p className="font-extrabold text-slate-900 dark:text-white">People could not load.</p>
-            <p className="mt-1 text-sm text-slate-500">Check your connection and try again.</p>
+            <p className="font-extrabold text-slate-900 dark:text-white">{tx('People could not load.', 'Ba a iya loda mutane ba.')}</p>
+            <p className="mt-1 text-sm text-slate-500">{tx('Check your connection and try again.', 'Duba haɗin ka, sake gwadawa.')}</p>
             <button type="button" className={`${btn} mt-4`} onClick={() => setReloadKey((k) => k + 1)}>
-              Try again
+              {tx('Try again', 'Sake gwadawa')}
             </button>
           </div>
         )}
 
-        {people !== null && people.length === 0 && (
-          <GuidedEmptyState icon="👥" title="No other members yet"
-            hint="Your circle starts with one invite — share your profile link and you both earn ₦500 after their first contract."
-            actions={[inviteAction]} />
-        )}
-
-        {people !== null && people.length > 0 && visible.length === 0 && (
-          <GuidedEmptyState icon="🔍"
+        {people !== null && visible.length === 0 && (
+          <GuidedEmptyState icon={tab === 'find' ? '🧑‍🤝‍🧑' : tab === 'requests' ? '✉️' : '👥'}
             title={query.trim()
-              ? `No people match “${query.trim()}”`
-              : filter === 'online' ? 'Nobody is online right now'
-              : 'No friends yet'}
-            hint={filter === 'friends' && !query.trim()
-              ? 'Send a friend request and accepted friends will show up here.'
-              : 'Try a different search or filter — or invite someone new to KudiCircle.'}
-            actions={[
-              {
-                label: 'Show everyone', primary: true,
-                onClick: () => { setQuery(''); setFilter('all') },
-              },
-              inviteAction,
-            ]} />
+              ? tx(`No one matches “${query.trim()}” here`, `Babu wanda ya dace da “${query.trim()}” a nan`)
+              : tab === 'friends' ? tx('No friends yet', 'Babu abokai tukuna')
+              : tab === 'requests' ? tx('No friend requests', 'Babu buƙatun abota')
+              : tx('No new people to add right now', 'Babu sabbin mutane da za a ƙara yanzu')}
+            hint={query.trim()
+              ? tx('Try a shorter search, or check another tab above.', 'Gwada nema gajere, ko duba wani tab a sama.')
+              : tab === 'friends'
+                ? tx('Find people you know in Find friends — accepted friends will show up here.', 'Nemo waɗanda ka sani a Nemo abokai — abokan da aka karɓa za su bayyana a nan.')
+                : tab === 'requests'
+                  ? tx('When someone sends you a friend request, it will wait for you here.', 'Idan wani ya aika maka buƙatar abota, za ta jira ka a nan.')
+                  : tx('Invite someone new to KudiCircle — you both earn ₦500 after their first contract.', 'Gayyaci sabon mutum zuwa KudiCircle — dukanku za ku samu ₦500 bayan contract ɗinsa na farko.')}
+            actions={query.trim()
+              ? [{ label: tx('Clear search', 'Goge nema'), primary: true, onClick: () => setQuery('') }]
+              : tab === 'find' ? [inviteAction]
+              : [{ label: tx('🧑‍🤝‍🧑 Find friends', '🧑‍🤝‍🧑 Nemo abokai'), primary: true, onClick: () => setTab('find') }]} />
         )}
 
         {visible.length > 0 && (
-          <ul className="list-stagger space-y-3" aria-label="People on KudiCircle">
+          <ul className="list-stagger space-y-3" aria-label={tx('People in this section', 'Mutane a wannan sashe')}>
             {windowed.visible.map((person) => {
               const action = busy[person.id]
               const snippet = person.headline || person.status || person.bio
@@ -334,18 +359,27 @@ export default function PeoplePage({ me, openChat, goProfile, refreshSide }: {
                       )}
                       {(person.location || person.online || person.followers > 0) && (
                         <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
-                          {person.online && <span className="font-semibold text-green-700 dark:text-green-400">● Online now</span>}
+                          {person.online && <span className="font-semibold text-green-700 dark:text-green-400">● {tx('Online now', 'A online yanzu')}</span>}
                           {person.location && <span className="min-w-0 break-words">📍 {person.location}</span>}
                           {person.followers > 0 && (
-                            <span>{person.followers.toLocaleString()} follower{person.followers === 1 ? '' : 's'}</span>
+                            <span>{person.followers.toLocaleString()} {tx(person.followers === 1 ? 'follower' : 'followers', 'masu bi')}</span>
                           )}
                         </p>
                       )}
                     </div>
                   </div>
 
-                  <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                    {friendButton(person)}
+                  <div className={`mt-3 grid gap-2 ${person.friendStatus === 'accepted' ? 'grid-cols-2' : 'grid-cols-2'}`}>
+                    {person.friendStatus === 'accepted' ? (
+                      <button type="button" aria-label={`Message ${person.name}`}
+                        className={`${btn} w-full min-w-0 whitespace-nowrap px-1.5 text-xs min-[400px]:px-2 min-[400px]:text-[13px] sm:text-sm`}
+                        onClick={() => openChat({
+                          id: person.id, name: person.name, username: person.username,
+                          avatarUrl: person.avatarUrl, online: person.online, status: person.status,
+                        })}>
+                        {tx('Message', 'Saƙo')}
+                      </button>
+                    ) : friendButton(person)}
                     <button type="button" disabled={!!action} aria-busy={action === 'follow'}
                       aria-pressed={person.isFollowing}
                       aria-label={person.isFollowing ? `Unfollow ${person.name}` : `Follow ${person.name}`}
@@ -359,15 +393,7 @@ export default function PeoplePage({ me, openChat, goProfile, refreshSide }: {
                         isFollowing: !person.isFollowing,
                         followers: Math.max(0, person.followers + (person.isFollowing ? -1 : 1)),
                       })}>
-                      {action === 'follow' ? 'Updating…' : person.isFollowing ? 'Following ✓' : 'Follow'}
-                    </button>
-                    <button type="button" aria-label={`Message ${person.name}`}
-                      className={`${btnGhost} col-span-2 w-full min-w-0 whitespace-nowrap px-1.5 text-xs min-[400px]:px-2 min-[400px]:text-[13px] sm:col-span-1 sm:text-sm`}
-                      onClick={() => openChat({
-                        id: person.id, name: person.name, username: person.username,
-                        avatarUrl: person.avatarUrl, online: person.online, status: person.status,
-                      })}>
-                      Message
+                      {action === 'follow' ? tx('Updating…', 'Ana sabuntawa…') : person.isFollowing ? tx('Following ✓', 'Kana bi ✓') : tx('Follow', 'Bi')}
                     </button>
                   </div>
                 </li>
@@ -376,7 +402,7 @@ export default function PeoplePage({ me, openChat, goProfile, refreshSide }: {
           </ul>
         )}
         <InfiniteSentinel sentinelRef={windowed.sentinelRef} hasMore={windowed.hasMore}
-          showMore={windowed.showMore} label="Show more people" />
+          showMore={windowed.showMore} label={tx('Show more people', 'Nuna ƙarin mutane')} />
       </div>
     </div>
   )
