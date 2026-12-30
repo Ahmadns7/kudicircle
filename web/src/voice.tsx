@@ -8,29 +8,210 @@ import type { Language } from './i18n'
 const L = (lang: Language, en: string, ha: string) => (lang === 'ha' ? ha : en)
 
 
+export type SpeakCallbacks = {
+  onStart?: () => void
+  onEnd?: () => void
+  onError?: () => void
+}
+
+/** Strip markdown/links/emoji so TTS reads words, not symbols. */
+export function cleanForSpeech(text: string): string {
+  return text
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/https?:\/\/\S+/g, '')
+    .replace(/₦\s?/g, 'naira ')
+    .replace(/[*#`>_~|]/g, ' ')
+    .replace(/^\s*[-•]\s+/gm, '')
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 /**
- * Speak text aloud. Hausa tries a ha-NG (or any ha*) voice and falls
- * back to the device default voice with lang still set to ha-NG, so
- * engines with Hausa data but no listed voice can still pick it up.
+ * Android Chrome silently drops / truncates one long utterance, so
+ * queue sentence-sized chunks (<=160 chars) instead.
  */
-export function speakText(text: string, lang: Language = 'en'): void {
-  const clean = text.trim()
-  if (!clean || typeof window === 'undefined' || !('speechSynthesis' in window)) return
+export function chunkForSpeech(text: string, max = 160): string[] {
+  const sentences = text.match(/[^.!?…]+[.!?…]+["')\]]*\s*|[^.!?…]+$/g) ?? [text]
+  const chunks: string[] = []
+  let cur = ''
+  const push = () => { if (cur.trim()) chunks.push(cur.trim()); cur = '' }
+  for (const raw of sentences) {
+    let s = raw.trim()
+    while (s.length > max) {
+      const cut = s.lastIndexOf(' ', max)
+      const head = s.slice(0, cut > 40 ? cut : max).trim()
+      if (cur && cur.length + head.length + 1 > max) push()
+      cur = cur ? `${cur} ${head}` : head
+      push()
+      s = s.slice(head.length).trim()
+    }
+    if (!s) continue
+    if (cur && cur.length + s.length + 1 > max) push()
+    cur = cur ? `${cur} ${s}` : s
+  }
+  push()
+  return chunks
+}
+
+// Keep utterance objects referenced until they end: Chrome can GC a
+// queued utterance and then never speak it.
+let activeUtterances: SpeechSynthesisUtterance[] = []
+let speakGeneration = 0
+let keepAlive: number | undefined
+
+function clearKeepAlive() {
+  if (keepAlive !== undefined) { window.clearInterval(keepAlive); keepAlive = undefined }
+}
+
+/**
+ * Warm up the voice list. Android Chrome often returns [] from
+ * getVoices() until voiceschanged fires; call this from a tap
+ * (e.g. opening Ask Kudi) so Listen has voices ready.
+ */
+export function primeSpeech(): void {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return
   try {
-    window.speechSynthesis.cancel()
-    const utterance = new SpeechSynthesisUtterance(clean)
-    utterance.rate = 0.95
-    utterance.lang = lang === 'ha' ? 'ha-NG' : 'en-NG'
-    const voices = window.speechSynthesis.getVoices()
-    const prefix = lang === 'ha' ? 'ha' : 'en'
-    const voice = voices.find((v) => v.lang.toLowerCase() === utterance.lang.toLowerCase())
-      ?? voices.find((v) => v.lang.toLowerCase().startsWith(prefix))
-    if (voice) utterance.voice = voice
-    window.speechSynthesis.speak(utterance)
-  } catch { /* speech is best-effort */ }
+    window.speechSynthesis.getVoices()
+    window.speechSynthesis.addEventListener?.('voiceschanged', () => {
+      try { window.speechSynthesis.getVoices() } catch { /* ignore */ }
+    }, { once: true })
+  } catch { /* unsupported */ }
+}
+
+function pickVoice(lang: Language, fallback: boolean): { voice?: SpeechSynthesisVoice; langTag: string } {
+  const voices = window.speechSynthesis.getVoices()
+  const wanted = fallback ? 'en' : (lang === 'ha' ? 'ha' : 'en')
+  const exact = fallback ? 'en-us' : (lang === 'ha' ? 'ha-ng' : 'en-ng')
+  const voice = voices.find((v) => v.lang.toLowerCase().replace('_', '-') === exact)
+    ?? voices.find((v) => v.lang.toLowerCase().startsWith(wanted))
+    // Hausa with no Hausa voice, or English with no English voice:
+    // use any English/default voice rather than a lang tag Android
+    // rejects as language-unavailable (silent failure).
+    ?? voices.find((v) => v.lang.toLowerCase().startsWith('en'))
+    ?? voices.find((v) => v.default)
+    ?? voices[0]
+  // Match the utterance lang to the actual voice; a mismatch
+  // (en-NG/ha-NG with no such voice) is silently dropped on Android.
+  const langTag = voice?.lang || (fallback || lang === 'en' ? 'en-US' : 'ha-NG')
+  return { voice, langTag }
+}
+
+/**
+ * Speak text aloud (EN/Hausa). Fixes Android Chrome silent failures:
+ * no cancel()-then-speak() in the same tick, sentence chunks, voice
+ * lang matching, one automatic fallback retry, and visible errors.
+ */
+export function speakText(text: string, lang: Language = 'en', cb: SpeakCallbacks = {}): void {
+  const clean = cleanForSpeech(text)
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    toast(L(lang, 'Audio is not supported on this browser — you can read the answer instead.',
+      'Browser ɗinka ba ya goyon bayan sauti — za ka iya karanta amsar.'), 'error')
+    cb.onError?.()
+    return
+  }
+  if (!clean) { cb.onError?.(); return }
+  const synth = window.speechSynthesis
+  const generation = ++speakGeneration
+  const chunks = chunkForSpeech(clean)
+  let started = false
+  let finished = false
+  let retried = false
+
+  const finish = (ok: boolean) => {
+    if (finished || generation !== speakGeneration) return
+    finished = true
+    clearKeepAlive()
+    activeUtterances = []
+    if (ok) cb.onEnd?.()
+    else {
+      toast(L(lang,
+        'Audio could not play. Check your volume, then tap Listen again. If it keeps failing, install/enable a text-to-speech voice in your phone Settings → Accessibility → Text-to-speech.',
+        'Sauti bai yi aiki ba. Duba ƙarar sauti, sannan sake danna Saurara. Idan ya ci gaba, kunna murya a Settings → Accessibility → Text-to-speech.'), 'error')
+      cb.onError?.()
+    }
+  }
+
+  const enqueue = (fallback: boolean) => {
+    if (generation !== speakGeneration) return
+    const { voice, langTag } = pickVoice(lang, fallback)
+    let remaining = chunks.length
+    activeUtterances = chunks.map((chunk) => {
+      const u = new SpeechSynthesisUtterance(chunk)
+      u.rate = 0.95
+      u.pitch = 1
+      u.volume = 1
+      u.lang = langTag
+      if (voice) u.voice = voice
+      u.onstart = () => {
+        if (generation !== speakGeneration || started) return
+        started = true
+        cb.onStart?.()
+        // Android sometimes leaves the queue paused; nudge it.
+        clearKeepAlive()
+        keepAlive = window.setInterval(() => {
+          try { if (synth.paused) synth.resume() } catch { /* ignore */ }
+        }, 5000)
+      }
+      u.onend = () => {
+        remaining -= 1
+        if (remaining <= 0) finish(true)
+      }
+      u.onerror = (e) => {
+        if (generation !== speakGeneration) return
+        if (e.error === 'interrupted' || e.error === 'canceled') return
+        // First-chunk language/voice failure: retry once on the
+        // English/default voice before giving up visibly.
+        if (!started && !retried) {
+          retried = true
+          try { synth.cancel() } catch { /* ignore */ }
+          window.setTimeout(() => enqueue(true), 150)
+          return
+        }
+        finish(false)
+      }
+      return u
+    })
+    try {
+      if (synth.paused) synth.resume()
+      for (const u of activeUtterances) synth.speak(u)
+    } catch {
+      finish(false)
+      return
+    }
+    // Watchdog: if nothing started and nothing is speaking, the
+    // utterance was silently dropped — retry once, then tell the user.
+    window.setTimeout(() => {
+      if (generation !== speakGeneration || started || finished) return
+      if (synth.speaking || synth.pending) return
+      if (!retried) {
+        retried = true
+        enqueue(true)
+      } else {
+        finish(false)
+      }
+    }, 1800)
+  }
+
+  try {
+    if (synth.speaking || synth.pending) {
+      // cancel() + speak() in the same tick drops the new utterance
+      // on Android Chrome; give the engine a beat (still inside the
+      // tap's user-activation window).
+      synth.cancel()
+      window.setTimeout(() => enqueue(false), 150)
+    } else {
+      enqueue(false)
+    }
+  } catch {
+    finish(false)
+  }
 }
 
 export function stopSpeaking(): void {
+  speakGeneration += 1
+  clearKeepAlive()
+  activeUtterances = []
   try { window.speechSynthesis?.cancel() } catch { /* unsupported */ }
 }
 

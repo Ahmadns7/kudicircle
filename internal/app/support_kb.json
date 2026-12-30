@@ -361,6 +361,15 @@
       "questionHA": "Yaya zan samu taimakon mutum?"
     },
     {
+      "category": "Support",
+      "en": "**Ask Kudi audio:** tap **Listen** under any Kudi answer and your phone reads it aloud in English or Hausa; tap **Playing…/Stop** to stop. Audio uses your phone's own text-to-speech voice, so if you hear nothing: turn media volume up, tap Listen again, and check Settings → Accessibility → Text-to-speech has a voice installed/enabled (Hausa needs a Hausa voice, otherwise an English voice reads it). The **Voice** button lets you ask by speaking instead of typing; your browser may ask for microphone permission. Kudi audio never moves money or asks for passwords/OTPs.",
+      "ha": "**Sautin Ask Kudi:** danna **Saurara** a ƙarƙashin amsar Kudi, wayarka za ta karanta ta da murya da Turanci ko Hausa; danna **Ana sauraro…/Tsayar** don tsayawa. Sauti na amfani da muryar text-to-speech ta wayarka, idan ba ka ji komai: ƙara ƙarar sauti, sake danna Saurara, duba Settings → Accessibility → Text-to-speech akwai murya a kunne (Hausa na buƙatar muryar Hausa, in ba haka ba muryar Turanci za ta karanta). Maɓallin **Murya** na ba ka tambaya da murya maimakon rubutu; browser na iya neman izinin makirufo. Sautin Kudi ba ya motsa kuɗi ko neman password/OTP.",
+      "id": "ask-kudi-voice",
+      "keywords": "ask kudi audio listen voice sound speak text to speech tts saurara murya sauti karanta ba ya aiki not working silent",
+      "questionEN": "How do I listen to Kudi's answer / why is audio not working?",
+      "questionHA": "Yaya zan saurari amsar Kudi / me ya sa sauti ba ya aiki?"
+    },
+    {
       "category": "Getting started",
       "en": "Some early profiles/services/jobs are clearly labelled **(Demo)** so new users can see how KudiCircle works. Demo accounts cannot sign in and are excluded from real-user counts. Demo content does **not** mean KudiCircle money is demo: real deposits/escrow/cash-outs are live through Paystack. Always check the label before hiring or applying.",
       "ha": "Wasu profiles/services/jobs na farko an yi musu alamar **(Demo)** a sarari don sabbin masu amfani su ga yadda KudiCircle ke aiki. Demo accounts ba za su shiga ba, ba a haɗa su a ƙididdigar masu amfani na gaske ba. Demo content ba ya nufin kuɗin KudiCircle demo ne: deposit/escrow/cash-out na gaske na aiki ta Paystack. Duba alama koyaushe kafin ɗaukar aiki ko nema.",
@@ -389,5 +398,5 @@
     }
   ],
   "updatedAt": "2026-12-30",
-  "version": "2026.12.30.5"
+  "version": "2026.12.30.6"
 }
