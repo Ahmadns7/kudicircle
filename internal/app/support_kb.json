@@ -226,6 +226,15 @@
       "questionHA": "Yaya zan cika profile ɗina?"
     },
     {
+      "category": "Getting started",
+      "en": "**The profile checklist is optional.** On Home it shows only steps you have not finished: verify email, profile photo, bio, headline, skills, location, then post your first job.\n- Tap Start to open Profile settings, or Post a job for the final step (Freelance → Jobs).\n- Tap Skip on any step, or ✕ to hide the whole card. Skipping blocks nothing — you can use KudiCircle normally and finish your profile anytime in Profile settings.\nNext: https://kudicircle.qd.je/settings/profile",
+      "ha": "**Jerin cika bayani zaɓi ne.** A Home yana nuna matakan da ba ka gama ba kaɗai: tabbatar da imel, hoton bayani, gajeren bayani, taken aiki, ƙwarewa, wuri, sannan sanya aikinka na farko.\n- Danna Fara don buɗe Profile settings, ko Sanya aiki don matakin ƙarshe (Freelance → Jobs).\n- Danna Tsallake a kowane mataki, ko ✕ don ɓoye katin gaba ɗaya. Tsallakewa ba ta toshe komai — za ka iya amfani da KudiCircle yadda aka saba, ka cika bayananka kowane lokaci a Profile settings.\nNa gaba: https://kudicircle.qd.je/settings/profile",
+      "id": "profile-checklist",
+      "keywords": "profile checklist complete profile finish profile skip checklist post first job cika bayani jerin bayani tsallake sanya aiki na farko",
+      "questionEN": "How does the profile completion checklist work?",
+      "questionHA": "Yaya jerin cika bayani ke aiki?"
+    },
+    {
       "category": "Social",
       "en": "Find people in People/Search. **Add Friend** is two-way and opens messaging after acceptance; **Follow** is one-way for posts. New signups auto-follow the founder/admin and can unfollow. Block/mute from a profile or post menu; blocks stop messages. Privacy settings control discoverability and who can message you.",
       "ha": "Nemi mutane a People/Search. **Add Friend** na ɓangarori biyu ne, saƙo na buɗewa bayan karɓa; **Follow** na ɓangare ɗaya ne don posts. Sabbin masu rajista suna bin founder/admin ta atomatik, za su iya daina bi. Block/mute daga profile ko post menu; block na dakatar da saƙo. Privacy na sarrafa ganuwa da wanda zai iya aika maka saƙo.",
@@ -388,6 +397,6 @@
       "questionHA": "Yaya zan adana data ko amfani ba tare da internet ba?"
     }
   ],
-  "updatedAt": "2026-12-28",
-  "version": "2026.12.28.1"
+  "updatedAt": "2026-12-30",
+  "version": "2026.12.30.2"
 }

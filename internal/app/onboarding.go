@@ -16,6 +16,7 @@ package app
 // and s.registerOnboardingRoutes(mux) from Handler().
 
 import (
+	"encoding/json"
 	"net/http"
 )
 
@@ -28,6 +29,10 @@ func (s *Server) migrateOnboarding() error {
 	s.addColumn("users", "escrow_game_completed_at", "TEXT NOT NULL DEFAULT ''")
 	s.addColumn("users", "escrow_game_score", "INTEGER NOT NULL DEFAULT 0")
 	s.addColumn("users", "escrow_game_skipped", "INTEGER NOT NULL DEFAULT 0")
+	// Optional profile checklist: per-step skips (JSON array of step
+	// keys) + whole-card dismissal. Skipping never gates site use.
+	s.addColumn("users", "onboarding_profile_skipped_json", "TEXT NOT NULL DEFAULT '[]'")
+	s.addColumn("users", "onboarding_profile_dismissed", "INTEGER NOT NULL DEFAULT 0")
 	return nil
 }
 
@@ -38,6 +43,8 @@ func (s *Server) registerOnboardingRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/me/onboarding/skip-channel", s.requireAuth(s.skipOnboardingChannel))
 	mux.HandleFunc("POST /api/me/onboarding/escrow-game/complete", s.requireAuth(s.completeEscrowGame))
 	mux.HandleFunc("POST /api/me/onboarding/escrow-game/skip-game", s.requireAuth(s.skipEscrowGame))
+	mux.HandleFunc("POST /api/me/onboarding/profile/skip-step", s.requireAuth(s.skipProfileStep))
+	mux.HandleFunc("POST /api/me/onboarding/profile/dismiss", s.requireAuth(s.dismissProfileChecklist))
 	// Share-preview pages (sharemeta.go): server-rendered Open Graph /
 	// Twitter meta injected into the SPA shell so WhatsApp & co. render
 	// a rich card. Registered here so Handler() needs one call for both.
@@ -61,6 +68,21 @@ type escrowGameState struct {
 	CompletedAt string `json:"completedAt"`
 }
 
+// profileChecklistStep is one optional profile-completion step.
+// Done is derived from real profile/job rows; Skipped is the user's
+// own choice and never blocks anything.
+type profileChecklistStep struct {
+	Key     string `json:"key"`
+	Target  string `json:"target"`
+	Done    bool   `json:"done"`
+	Skipped bool   `json:"skipped"`
+}
+
+type profileChecklistState struct {
+	Steps     []profileChecklistStep `json:"steps"`
+	Dismissed bool                   `json:"dismissed"`
+}
+
 type onboardingState struct {
 	Steps      []onboardingStep `json:"steps"`
 	Completed  int              `json:"completed"`
@@ -68,7 +90,8 @@ type onboardingState struct {
 	Percent    int              `json:"percent"`
 	AllDone    bool             `json:"allDone"`
 	Dismissed  bool             `json:"dismissed"`
-	EscrowGame escrowGameState  `json:"escrowGame"`
+	EscrowGame escrowGameState       `json:"escrowGame"`
+	Profile    profileChecklistState `json:"profileChecklist"`
 }
 
 // onboardingFor computes the checklist from live rows. A paused service
@@ -157,6 +180,7 @@ FROM users WHERE id=?`, userID).
 		percent = completed * 100 / total
 	}
 	return onboardingState{
+		Profile:   s.profileChecklistFor(userID, verified == 1),
 		Steps:     steps,
 		Completed: completed,
 		Total:     total,
@@ -274,6 +298,106 @@ func (s *Server) completeEscrowGame(w http.ResponseWriter, r *http.Request, user
 func (s *Server) skipEscrowGame(w http.ResponseWriter, r *http.Request, user *User) {
 	if _, err := s.db.Exec(`UPDATE users SET escrow_game_skipped=1
 		WHERE id=? AND escrow_game_completed_at=''`, user.ID); err != nil {
+		fail(w, 500, "could not save")
+		return
+	}
+	writeJSON(w, 200, s.onboardingFor(user.ID))
+}
+
+// profileChecklistFor derives the optional EN/HA profile checklist
+// from real rows: avatar, bio, headline, skills, location, then
+// posting a first job as the final step. Only unfinished, unskipped
+// steps are shown by the client; every step is skippable and the
+// whole card is dismissible — nothing here gates normal site use.
+var profileChecklistKeys = map[string]bool{
+	"verify_email": true, "profile_photo": true, "profile_bio": true,
+	"profile_headline": true, "profile_skills": true,
+	"profile_location": true, "post_first_job": true,
+}
+
+func (s *Server) profileChecklistFor(userID int64, emailVerified bool) profileChecklistState {
+	var avatar, bio, headline, skillsJSON, location, skippedJSON string
+	var dismissed, hasJob int
+	_ = s.db.QueryRow(`
+SELECT COALESCE(avatar_url,''), COALESCE(bio,''), COALESCE(headline,''),
+ COALESCE(skills_json,'[]'), COALESCE(location,''),
+ COALESCE(onboarding_profile_skipped_json,'[]'),
+ onboarding_profile_dismissed,
+ EXISTS(SELECT 1 FROM jobs WHERE client_id=users.id)
+FROM users WHERE id=?`, userID).
+		Scan(&avatar, &bio, &headline, &skillsJSON, &location, &skippedJSON, &dismissed, &hasJob)
+	skipped := map[string]bool{}
+	var skippedList []string
+	if json.Unmarshal([]byte(skippedJSON), &skippedList) == nil {
+		for _, k := range skippedList {
+			skipped[k] = true
+		}
+	}
+	skillsDone := skillsJSON != "" && skillsJSON != "[]" && skillsJSON != "null"
+	raw := []profileChecklistStep{
+		{Key: "verify_email", Target: "verify", Done: emailVerified},
+		{Key: "profile_photo", Target: "profile_settings", Done: avatar != ""},
+		{Key: "profile_bio", Target: "profile_settings", Done: bio != ""},
+		{Key: "profile_headline", Target: "profile_settings", Done: headline != ""},
+		{Key: "profile_skills", Target: "profile_settings", Done: skillsDone},
+		{Key: "profile_location", Target: "profile_settings", Done: location != ""},
+		{Key: "post_first_job", Target: "freelance:jobs", Done: hasJob == 1},
+	}
+	for i := range raw {
+		raw[i].Skipped = skipped[raw[i].Key] && !raw[i].Done
+	}
+	return profileChecklistState{Steps: raw, Dismissed: dismissed == 1}
+}
+
+// skipProfileStep records one skipped profile-checklist step for the
+// signed-in user only. Unknown keys are rejected; skipping costs
+// nothing and blocks nothing.
+func (s *Server) skipProfileStep(w http.ResponseWriter, r *http.Request, user *User) {
+	var in struct {
+		Step string `json:"step"`
+	}
+	if err := readJSON(r, &in); err != nil || !profileChecklistKeys[in.Step] {
+		fail(w, 400, "unknown profile checklist step")
+		return
+	}
+	var skippedJSON string
+	_ = s.db.QueryRow(`SELECT COALESCE(onboarding_profile_skipped_json,'[]') FROM users WHERE id=?`, user.ID).Scan(&skippedJSON)
+	var list []string
+	_ = json.Unmarshal([]byte(skippedJSON), &list)
+	found := false
+	for _, k := range list {
+		if k == in.Step {
+			found = true
+		}
+	}
+	if !found {
+		list = append(list, in.Step)
+	}
+	encoded, _ := json.Marshal(list)
+	if _, err := s.db.Exec(`UPDATE users SET onboarding_profile_skipped_json=? WHERE id=?`, string(encoded), user.ID); err != nil {
+		fail(w, 500, "could not save")
+		return
+	}
+	writeJSON(w, 200, s.onboardingFor(user.ID))
+}
+
+// dismissProfileChecklist hides/shows the optional profile card for
+// the signed-in user only. {"dismissed":false} re-shows it.
+func (s *Server) dismissProfileChecklist(w http.ResponseWriter, r *http.Request, user *User) {
+	var in struct {
+		Dismissed *bool `json:"dismissed"`
+	}
+	dismissed := true
+	if r.ContentLength > 0 {
+		if err := readJSON(r, &in); err != nil {
+			fail(w, 400, "invalid request")
+			return
+		}
+		if in.Dismissed != nil {
+			dismissed = *in.Dismissed
+		}
+	}
+	if _, err := s.db.Exec(`UPDATE users SET onboarding_profile_dismissed=? WHERE id=?`, boolInt(dismissed), user.ID); err != nil {
 		fail(w, 500, "could not save")
 		return
 	}
