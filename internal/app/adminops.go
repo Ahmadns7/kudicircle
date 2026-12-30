@@ -691,7 +691,9 @@ func (s *Server) adminReleaseReferralReward(w http.ResponseWriter, r *http.Reque
 			// it releasable now. Eligibility (email + 24h) still applies
 			// inside the processor.
 			var existing int
-			_ = tx.QueryRow(`SELECT COUNT(*) FROM referral_rewards WHERE referral_id=? AND trigger_type='first_contract'`, id).Scan(&existing)
+			if err := tx.QueryRow(`SELECT COUNT(*) FROM referral_rewards WHERE referral_id=? AND trigger_kind='first_contract'`, id).Scan(&existing); err != nil {
+				return nil, 500, "could not check existing referral reward"
+			}
 			if existing == 0 {
 				amount := int64(referralBonusKobo)
 				if released < 2_000_000 {
@@ -710,7 +712,7 @@ func (s *Server) adminReleaseReferralReward(w http.ResponseWriter, r *http.Reque
 			}
 			_, _ = tx.Exec(`UPDATE referrals SET flagged=0,flag_reason='',flag_cleared_at=datetime('now'),contract_id=? WHERE id=?`, contractID, id)
 			_, _ = tx.Exec(`UPDATE referral_rewards SET status='pending',hold_reason='',release_at=datetime('now')
-				WHERE referral_id=? AND trigger_type='first_contract' AND status IN ('pending','held')`, id)
+				WHERE referral_id=? AND trigger_kind='first_contract' AND status IN ('pending','held')`, id)
 			processReferralRewardsTx(tx)
 			var newStatus string
 			_ = tx.QueryRow(`SELECT status FROM referrals WHERE id=?`, id).Scan(&newStatus)

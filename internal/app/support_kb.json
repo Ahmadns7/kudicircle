@@ -386,8 +386,22 @@
       "keywords": "data saver slow connection offline draft pwa install adana data",
       "questionEN": "How do I save data or use KudiCircle offline?",
       "questionHA": "Yaya zan adana data ko amfani ba tare da internet ba?"
+    },
+    {
+      "category": "Safety",
+      "en": "**Referral rewards are paid once** — duplicate first-contract referral rewards are checked and blocked. Database backups before deploys are compressed, private, rotated, and encrypted when the backup key is configured. This protects users from double credit and protects private account data if a server file is ever exposed. Ask Kudi support if a reward looks duplicated; never share passwords or OTPs with anyone claiming to fix it.",
+      "ha": "**Ana biyan ladan gayyata sau ɗaya** — ana duba kuma a toshe maimaituwar ladan kwangila ta farko. Ana matse kwafin bayanan kafin tura sabuntawa, a ɓoye shi, a juya shi, kuma a kulle shi idan an saita makullin ajiya. Wannan yana kare masu amfani daga ninki biyu na kudi kuma yana kare bayanan sirri idan fayil din sabar ya fito. Tambayi tallafin Kudi idan lada ya yi kama da ya maimaitu; kada ka raba kalmar sirri ko OTP da kowa.",
+      "id": "backup-security",
+      "keywords": [
+        "backup",
+        "snapshot",
+        "duplicate referral",
+        "security backup"
+      ],
+      "questionEN": "Are referral rewards paid once and backups protected?",
+      "questionHA": "Ana biyan ladan gayyata sau ɗaya kuma an kare ajiya?"
     }
   ],
-  "updatedAt": "2026-12-28",
-  "version": "2026.12.28.1"
+  "updatedAt": "2026-12-30",
+  "version": "2026.12.30.1"
 }

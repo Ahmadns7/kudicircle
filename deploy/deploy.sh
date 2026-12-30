@@ -25,7 +25,7 @@
 #      process, so low RAM alone does not abort)
 #   3. sha256 sidecar verify (if present)
 #   4. online DB backup via python3 sqlite3 backup API to
-#      backups/circle-pre-deploy-<ts>.db (WAL-safe; NEVER cp the live
+#      backups/circle-pre-deploy-<ts>.db.gz (WAL-safe; NEVER cp the live
 #      DB) + integrity_check. Failure aborts before any change.
 #   5. snapshot current circle-server -> circle-server.prev-<ts> and
 #      $DIST_TARGET -> $DIST_TARGET.prev-<ts> (whichever exist)
@@ -164,7 +164,7 @@ if [ "$DRY_RUN" = "1" ]; then
   log "dry-run: tarball OK: $(basename "$TARBALL") (circle-server + $DIST_PREFIX/index.html)"
   log "dry-run plan (nothing will be changed):"
   log "  1. flock $APP_DIR/.deploy.lock; preflight disk/RAM"
-  log "  2. online DB backup -> $BACKUP_DIR/circle-pre-deploy-$TS.db (sqlite backup API, never cp live WAL)"
+  log "  2. online DB backup -> $BACKUP_DIR/circle-pre-deploy-$TS.db.gz (sqlite backup API, never cp live WAL)"
   log "  3. snapshot $APP_DIR/circle-server -> circle-server.prev-$TS; $DIST_TARGET -> $DIST_TARGET.prev-$TS"
   log "  4. atomic-install new circle-server; rename-swap $DIST_PREFIX -> $DIST_TARGET"
   log "  5. $SYSTEMCTL restart $SERVICE; smoke: $SMOKE_SCRIPT $SMOKE_BASE"
@@ -242,14 +242,14 @@ chmod +x "$STAGE/circle-server" || { err "cannot chmod +x staged binary"; exit 1
 
 # Online DB backup (WAL-safe) BEFORE touching binary/dist.
 mkdir -p "$BACKUP_DIR" && chmod 700 "$BACKUP_DIR" 2>/dev/null || true
-DB_BACKUP="$BACKUP_DIR/circle-pre-deploy-$TS.db"
+DB_BACKUP="$BACKUP_DIR/circle-pre-deploy-$TS.db.gz"
 if [ -f "$DB_PATH" ]; then
   log "online DB backup -> $DB_BACKUP (sqlite backup API)"
   if ! DB_PATH="$DB_PATH" DB_BACKUP="$DB_BACKUP" python3 - <<'PYEOF'
 import os, sqlite3, sys
 src = sqlite3.connect("file:%s?mode=ro" % os.environ["DB_PATH"], uri=True,
                       timeout=30)
-dst = sqlite3.connect(os.environ["DB_BACKUP"])
+dst = sqlite3.connect(os.environ["DB_BACKUP"] + ".tmp")
 try:
     src.backup(dst)
     result = dst.execute("PRAGMA integrity_check").fetchone()[0]
@@ -261,10 +261,21 @@ if result != "ok":
 PYEOF
   then
     err "pre-deploy DB backup failed; aborting before any change"
-    rm -f "$DB_BACKUP"
+    rm -f "$DB_BACKUP" "$DB_BACKUP.tmp"
     exit 1
   fi
+  gzip -c "$DB_BACKUP.tmp" > "$DB_BACKUP" && rm -f "$DB_BACKUP.tmp" || { err "gzip pre-deploy backup failed"; rm -f "$DB_BACKUP" "$DB_BACKUP.tmp"; exit 1; }
   chmod 600 "$DB_BACKUP" 2>/dev/null || true
+  # Encrypt when an age recipient is configured (public key only on VM;
+  # MercuReal places it in deploy env himself, never in chat/PR).
+  if [ -n "${AGE_RECIPIENT:-}" ] && command -v age >/dev/null 2>&1; then
+    age -r "$AGE_RECIPIENT" -o "$DB_BACKUP.age" "$DB_BACKUP" && rm -f "$DB_BACKUP" && DB_BACKUP="$DB_BACKUP.age" && chmod 600 "$DB_BACKUP"
+    log "pre-deploy snapshot encrypted: $DB_BACKUP"
+  else
+    log "WARNING: AGE_RECIPIENT not set; pre-deploy snapshot is gzipped+0600 only, not encrypted"
+  fi
+  # Rotate compressed pre-deploy snapshots: keep newest 3.
+  ls -t "$BACKUP_DIR"/circle-pre-deploy-*.db.gz "$BACKUP_DIR"/circle-pre-deploy-*.db.gz.age 2>/dev/null | tail -n +4 | while IFS= read -r old; do rm -f "$old"; log "rotated pre-deploy snapshot: $old"; done
 else
   log "WARNING: no DB at $DB_PATH; skipping pre-deploy DB backup"
   DB_BACKUP="(none)"
