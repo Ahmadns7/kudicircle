@@ -82,6 +82,7 @@ import {
 } from './ui'
 import type { Language } from './i18n'
 import { isStepUpCancelled, useStepUp } from './StepUp'
+import { AdminVerificationQueue } from './Trust'
 
 export type AutopilotLang = Language
 
@@ -2341,6 +2342,7 @@ export function AutopilotHub({ lang = 'en', isStaff = false, referralLink }: {
       <BusinessVerification lang={lang} />
       <PublicFreelancers lang={lang} />
       <TestimonialsWall lang={lang} />
+      {isStaff && <AdminVerificationQueue />}
       {isStaff && <AdminBusinessVerifications lang={lang} />}
       {isStaff && <AdminClientErrors lang={lang} />}
     </div>

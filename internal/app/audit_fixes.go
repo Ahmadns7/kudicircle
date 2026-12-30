@@ -351,6 +351,7 @@ var fingerprintStripKeys = map[string]bool{
 	"confirmpassword": true, "totpcode": true, "twofactorcode": true,
 	"code": true, "idempotencykey": true, "captchatoken": true,
 	"captchaanswer": true, "formstartedat": true,
+	"nin": true, "phone": true, "regnumber": true, "tin": true,
 }
 
 func stripFingerprintValue(v any) any {
