@@ -12,7 +12,7 @@ import (
 // area loses coverage, stale test-mode money copy returns, or EN/HA
 // routing breaks — update support_kb.json in the same PR as features.
 func TestSupportKBCoverageAndMoneyLive(t *testing.T) {
-	required := []string{"what", "money-live", "maintenance", "users-count", "fees", "deposit", "cashout", "wallet", "escrow", "dispute", "protect", "jobs", "services", "contracts", "verify-txn", "invoice", "referral", "plans", "verification-badge", "badges", "signup", "login", "security", "profile", "friends", "messages", "calls", "groups", "posts-stories", "marketplace", "translate", "language", "telegram", "aikikudi", "notifications", "privacy-data", "safety-rules", "ratings", "support", "ask-kudi-voice", "demo-content", "admin", "data-saver"}
+	required := []string{"what", "money-live", "maintenance", "users-count", "fees", "deposit", "cashout", "wallet", "escrow", "dispute", "protect", "jobs", "services", "contracts", "verify-txn", "invoice", "referral", "plans", "verification-badge", "badges", "signup", "login", "security", "profile", "friends", "messages", "calls", "groups", "posts-stories", "marketplace", "translate", "language", "telegram", "aikikudi", "notifications", "privacy-data", "safety-rules", "ratings", "support", "ask-kudi-voice", "identity-verification", "demo-content", "admin", "data-saver"}
 	byID := map[string]kbEntry{}
 	for _, e := range assistantKB {
 		byID[e.ID] = e
@@ -63,6 +63,8 @@ func TestSupportKBRoutingENHA(t *testing.T) {
 		{"Ina zan nemo abokai da bukatun abota?", "ha", "friends", "Nemo abokai"},
 		{"Why is Ask Kudi audio not working?", "en", "ask-kudi-voice", "Listen"},
 		{"Me ya sa sautin Ask Kudi ba ya aiki?", "ha", "ask-kudi-voice", "Saurara"},
+		{"How do NIN verification tiers work?", "en", "identity-verification", "not switched on yet"},
+		{"Yaya matakan tabbatar da NIN ke aiki?", "ha", "identity-verification", "bai kunna ba tukuna"},
 	}
 	for _, c := range cases {
 		res := s.supportAnswer(context.Background(), 0, "web", c.q, c.lang, nil)

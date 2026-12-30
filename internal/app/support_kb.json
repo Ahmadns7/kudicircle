@@ -395,8 +395,17 @@
       "keywords": "data saver slow connection offline draft pwa install adana data",
       "questionEN": "How do I save data or use KudiCircle offline?",
       "questionHA": "Yaya zan adana data ko amfani ba tare da internet ba?"
+    },
+    {
+      "category": "Trust",
+      "en": "**Verification tiers are optional** in More → Verified badge: Tier 0 email, Tier 1 phone, Tier 2 NIN identity, Tier 3 business/CAC. Skip any tier and keep using KudiCircle. Phone, NIN and CAC provider checks are **not switched on yet**, so KudiCircle is not collecting those details today — never send your NIN to anyone in chat. Business document verification for admin review is in More → Grow. When a licensed provider is connected, consent comes first and KudiCircle stores only the result, a secure hash and last 4 digits, never the full number. Duplicate checks go to admin review only; they never auto-ban an account.",
+      "ha": "**Matakan tabbatarwa zaɓi ne** a More → Verified badge: Mataki 0 email, Mataki 1 waya, Mataki 2 NIN, Mataki 3 kasuwanci/CAC. Tsallake kowane mataki ka ci gaba da amfani da KudiCircle. Binciken waya, NIN da CAC ta provider **bai kunna ba tukuna**, don haka KudiCircle ba ya tattara waɗannan bayanai a yau — kada ka aika NIN ɗinka ga kowa a chat. Tabbatar da takardar kasuwanci don admin ya duba na nan a More → Grow. Idan an haɗa provider mai lasisi, izini zai zo da farko, KudiCircle zai adana sakamako, hash mai tsaro da lambobi 4 na ƙarshe kawai, ba cikakkiyar lamba ba. Binciken kwafi na zuwa admin ya duba kawai; ba ya hana asusu ta atomatik.",
+      "id": "identity-verification",
+      "keywords": "nin verification tiers phone cac business identity verify tabbatarwa lambar nin rajista",
+      "questionEN": "How do NIN, phone and business verification tiers work?",
+      "questionHA": "Yaya matakan tabbatar da NIN, waya da kasuwanci ke aiki?"
     }
   ],
   "updatedAt": "2026-12-30",
-  "version": "2026.12.30.6"
+  "version": "2026.12.30.7"
 }
