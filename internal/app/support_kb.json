@@ -227,10 +227,10 @@
     },
     {
       "category": "Social",
-      "en": "Find people in People/Search. **Add Friend** is two-way and opens messaging after acceptance; **Follow** is one-way for posts. New signups auto-follow the founder/admin and can unfollow. Block/mute from a profile or post menu; blocks stop messages. Privacy settings control discoverability and who can message you.",
-      "ha": "Nemi mutane a People/Search. **Add Friend** na ɓangarori biyu ne, saƙo na buɗewa bayan karɓa; **Follow** na ɓangare ɗaya ne don posts. Sabbin masu rajista suna bin founder/admin ta atomatik, za su iya daina bi. Block/mute daga profile ko post menu; block na dakatar da saƙo. Privacy na sarrafa ganuwa da wanda zai iya aika maka saƙo.",
+      "en": "Open the **Friends** section (nav/More → Friends, `/people`): **Friends** tab = your accepted friends, message them there; **Requests** tab = requests waiting for you and ones you sent; **Find friends** tab = discover members in that one place. The feed no longer shows find-friends cards. **Add Friend** is two-way and opens messaging after acceptance; **Follow** is one-way for posts. New signups auto-follow the founder/admin and can unfollow. Block/mute from a profile or post menu; blocks stop messages. Privacy settings control discoverability and who can message you.",
+      "ha": "Buɗe sashen **Abokai** (nav/More → Abokai, `/people`): tab ɗin **Abokai** = abokanka da aka karɓa, aika musu saƙo a nan; tab ɗin **Buƙatu** = buƙatun da ke jiranka da waɗanda ka aika; tab ɗin **Nemo abokai** = gano membobi a wuri ɗaya. Feed ba ya nuna katin nemo abokai kuma. **Ƙara aboki** na ɓangarori biyu ne, saƙo na buɗewa bayan karɓa; **Bi** na ɓangare ɗaya ne don posts. Sabbin masu rajista suna bin founder/admin ta atomatik, za su iya daina bi. Block/mute daga profile ko post menu; block na dakatar da saƙo. Privacy na sarrafa ganuwa da wanda zai iya aika maka saƙo.",
       "id": "friends",
-      "keywords": "friend friends follow request add people aboki bi mutane abokai",
+      "keywords": "friend friends find friends requests follow add people aboki abokai nemo abokai bukatu bi mutane",
       "questionEN": "How do friends and follows work?",
       "questionHA": "Yaya abokai da follow ke aiki?"
     },
@@ -389,5 +389,5 @@
     }
   ],
   "updatedAt": "2026-12-30",
-  "version": "2026.12.30.3"
+  "version": "2026.12.30.4"
 }
