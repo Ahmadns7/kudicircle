@@ -1,0 +1,14 @@
+[Unit]
+Description=Run KudiCircle security audit weekly (Mon 04:30 WAT)
+Documentation=file:/home/ubuntu/mercureal-chat/docs/security-audit-agent.md
+
+[Timer]
+OnCalendar=Mon *-*-* 03:30:00 UTC
+# Catch up after downtime/reboot instead of skipping a week.
+Persistent=true
+RandomizedDelaySec=15min
+AccuracySec=15min
+Unit=kudicircle-security-audit.service
+
+[Install]
+WantedBy=timers.target

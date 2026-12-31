@@ -16,3 +16,12 @@ Run: `python3 deploy/security-audit.py --repo . --out report.md`
 Exit 2 when a high finding exists (cron alerting). Fixes go through PR +
 MercuReal approval; the agent never bans, freezes, or moves money.
 Internal ops tool — not user-facing, so no support-KB entry.
+
+Weekly on the VM: `kudicircle-security-audit.timer` (Mon 03:30 UTC /
+04:30 WAT, persistent) runs `deploy/security-audit-weekly.sh`, which
+refreshes a shallow clone of the public repo at
+`~/mercureal-chat/security-audit-repo`, writes reports to
+`~/mercureal-chat/security-audit-reports/` (newest 12 kept), and emails
+MercuReal via `smtp.env` **only** when high findings exist. Units live
+in `deploy/kudicircle-security-audit.{service,timer}` and are installed
+to `/etc/systemd/system/`.
